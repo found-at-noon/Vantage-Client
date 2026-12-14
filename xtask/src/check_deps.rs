@@ -85,6 +85,7 @@ fn allowed_workspace_deps() -> BTreeMap<&'static str, &'static [&'static str]> {
                 "vantage-downloader",
                 "vantage-versions",
                 "vantage-java",
+                "vantage-loaders",
             ][..],
         ),
         (

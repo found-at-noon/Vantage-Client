@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 use thiserror::Error;
-use vantage_core::UiError;
+use vantage_core::{LoaderKind, UiError};
 use vantage_downloader::Downloader;
 use vantage_versions::{LaunchContext, LaunchSpec, VersionJson};
 
@@ -16,6 +16,10 @@ pub enum Error {
     Download(#[from] vantage_downloader::Error),
     #[error(transparent)]
     Java(#[from] vantage_java::Error),
+    #[error(transparent)]
+    Loaders(#[from] vantage_loaders::Error),
+    #[error("loader {0} is not supported yet")]
+    UnsupportedLoader(String),
     #[error("I/O error at {path}: {source}")]
     Io {
         path: String,
@@ -330,10 +334,48 @@ where
     Ok(files)
 }
 
+async fn download_libraries<P>(
+    downloader: &Downloader,
+    paths: &Paths,
+    version: &VersionJson,
+    on_progress: &P,
+) -> Result<(), Error>
+where
+    P: Fn(Progress) + Sync,
+{
+    let libraries = version.libraries();
+    let total = u32::try_from(libraries.len()).unwrap_or(u32::MAX);
+    for (index, library) in libraries.iter().enumerate() {
+        if let Some(artifact) = library.resolved_artifact() {
+            let dest = paths
+                .libraries_dir()
+                .join(vantage_versions::artifact_path(library, &artifact));
+            downloader
+                .fetch_sha1(&artifact.url, &artifact.sha1, &dest)
+                .await?;
+        } else if let Some((path, url)) = library.maven_artifact() {
+            // Fabric's loader entry has no inline sha1; Maven publishes a sidecar.
+            let checksum = downloader.bytes(&format!("{url}.sha1")).await?;
+            let sha1 = String::from_utf8_lossy(&checksum).trim().to_owned();
+            let dest = paths.libraries_dir().join(path);
+            downloader.fetch_sha1(&url, &sha1, &dest).await?;
+        }
+        let done = u32::try_from(index + 1).unwrap_or(u32::MAX);
+        on_progress(Progress {
+            phase: "loader",
+            done,
+            total,
+            label: library.name.clone(),
+        });
+    }
+    Ok(())
+}
+
 pub struct LaunchRequest<'a> {
     pub instance_id: &'a str,
     pub version_id: &'a str,
     pub ram_gb: u32,
+    pub loader: LoaderKind,
     pub account: &'a Account,
     pub launcher_version: &'a str,
 }
@@ -349,9 +391,21 @@ where
     P: Fn(Progress) + Sync,
 {
     let installed = install(downloader, paths, request.version_id, on_progress).await?;
-    let version = installed.version;
+    let parent = installed.version;
     let version_id = request.version_id;
 
+    let version = match request.loader {
+        LoaderKind::Fabric => {
+            let merged =
+                vantage_loaders::fabric_version(downloader, &parent, version_id, None).await?;
+            download_libraries(downloader, paths, &merged, on_progress).await?;
+            merged
+        }
+        LoaderKind::Vanilla | LoaderKind::VantageCore => parent,
+        other => {
+            return Err(Error::UnsupportedLoader(format!("{other:?}")));
+        }
+    };
     let era = vantage_versions::classify_era(version_id);
     let major = version.java_version.as_ref().map_or_else(
         || u32::from(vantage_java::required_java_major(era)),

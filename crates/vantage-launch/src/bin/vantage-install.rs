@@ -1,6 +1,7 @@
 use anyhow::Result;
 use std::process::{Command, Stdio};
 use std::time::Duration;
+use vantage_core::LoaderKind;
 use vantage_downloader::Downloader;
 use vantage_launch::Paths;
 
@@ -14,6 +15,11 @@ async fn main() -> Result<()> {
     let version = args.get(1).cloned().unwrap_or_else(|| "1.8.9".to_owned());
     let prepare = args.iter().any(|arg| arg == "--prepare" || arg == "--run");
     let run = args.iter().any(|arg| arg == "--run");
+    let loader = if args.iter().any(|arg| arg == "--fabric") {
+        LoaderKind::Fabric
+    } else {
+        LoaderKind::Vanilla
+    };
 
     let paths = Paths::new(Paths::default_root());
     println!("vantage-install {version}");
@@ -52,6 +58,7 @@ async fn main() -> Result<()> {
             instance_id: "smoke",
             version_id: &version,
             ram_gb: 2,
+            loader,
             account: &account,
             launcher_version: "0.1.0",
         },

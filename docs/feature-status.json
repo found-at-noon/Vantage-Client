@@ -95,10 +95,20 @@
       "evidence": { "paths": [], "bindings": [] }
     },
     {
-      "id": "loaders",
-      "name": "Fabric, Forge and NeoForge installs",
+      "id": "fabric",
+      "name": "Fabric loader installs",
+      "status": "shipped",
+      "note": "Fabric Meta resolution, version-JSON merge and Maven libraries with sidecar checksums. 1.21.4 verified.",
+      "evidence": {
+        "paths": ["crates/vantage-loaders", "crates/vantage-launch"],
+        "bindings": ["launchProfile"]
+      }
+    },
+    {
+      "id": "forge-neoforge",
+      "name": "Forge and NeoForge installs",
       "status": "planned",
-      "note": "Loader profiles are rejected at launch; only vanilla and Vantage Core profiles launch.",
+      "note": "Installer processor pipeline and loader profiles are not implemented.",
       "evidence": { "paths": [], "bindings": [] }
     },
     {

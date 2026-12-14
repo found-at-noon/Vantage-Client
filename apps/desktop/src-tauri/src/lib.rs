@@ -93,7 +93,7 @@ impl From<HostError> for UiError {
                 HostError::NotReady => Some("Wait a moment and try again.".to_owned()),
                 HostError::AlreadyRunning => Some("Close the running session first.".to_owned()),
                 HostError::LoaderNotInstalled(_) => {
-                    Some("Select a Vanilla or Vantage Core profile in Versions.".to_owned())
+                    Some("Use a Vanilla, Vantage Core or Fabric profile in Versions.".to_owned())
                 }
                 HostError::Storage(_) => {
                     Some("Check that the Vantage data folder is writable.".to_owned())
@@ -779,7 +779,7 @@ async fn launch_inner(profile_id: String) -> Result<ProfileSummary, UiError> {
 
     if !matches!(
         profile.loader,
-        LoaderKind::Vanilla | LoaderKind::VantageCore
+        LoaderKind::Vanilla | LoaderKind::VantageCore | LoaderKind::Fabric
     ) {
         return Err(HostError::LoaderNotInstalled(format!("{:?}", profile.loader)).into());
     }
@@ -804,6 +804,7 @@ async fn launch_inner(profile_id: String) -> Result<ProfileSummary, UiError> {
             instance_id: &profile.id,
             version_id: &profile.mc_version,
             ram_gb: profile.ram_gb,
+            loader: profile.loader,
             account: &vantage_launch::Account {
                 name: account.name.clone(),
                 uuid: account.uuid.clone(),

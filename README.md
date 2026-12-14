@@ -6,8 +6,9 @@
 ![Version](https://img.shields.io/badge/version-0.1.0-2E56FF?style=flat-square)
 
 An open-source Minecraft launcher written in Rust, with a Tauri v2 + React desktop UI
-("Cinematic Surface"). **Alpha:** vanilla **1.8.9** installs and launches end to end today.
-Microsoft sign-in, mod loaders, snapshots, bundles and the in-game HUD are **not built yet**.
+("Cinematic Surface"). **Alpha:** vanilla **1.8.9** and Fabric **1.21.4** install and launch
+end to end today. Microsoft sign-in, Forge/NeoForge, snapshots, bundles and the in-game HUD
+are **not built yet**.
 
 Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft.
 
@@ -19,6 +20,7 @@ Not an official Minecraft product. Not approved by or associated with Mojang or 
 | Status | Feature | What actually works today |
 | :--- | :--- | :--- |
 | ![shipped](https://img.shields.io/badge/shipped-2E56FF?style=flat-square) | **Cinematic Surface UI** | Frameless top-center navigation, era-keyed hero backdrop, token schema v2, 1200x740 and 1024x640 layouts. |
+| ![shipped](https://img.shields.io/badge/shipped-2E56FF?style=flat-square) | **Fabric loader installs** | Fabric Meta resolution, version-JSON merge and Maven libraries with sidecar checksums. 1.21.4 verified. |
 | ![shipped](https://img.shields.io/badge/shipped-2E56FF?style=flat-square) | **Live console and safe log export** | Streams stdout/stderr, replays the current session, redacts paths, usernames and tokens by default. |
 | ![shipped](https://img.shields.io/badge/shipped-2E56FF?style=flat-square) | **Local profiles and accounts** | SQLite profiles and offline accounts in %APPDATA%\Vantage. No account required to launch. |
 | ![shipped](https://img.shields.io/badge/shipped-2E56FF?style=flat-square) | **Per-profile memory allocation** | RAM is persisted in SQLite and applied to the JVM -Xmx flag on launch. |
@@ -27,7 +29,7 @@ Not an official Minecraft product. Not approved by or associated with Mojang or 
 | ![partial](https://img.shields.io/badge/partial-FBBF24?style=flat-square) | **HUD Studio (desktop)** | 8px snap grid, 9-point anchors and layout sync exist in the launcher. The in-game overlay is not built. |
 | ![partial](https://img.shields.io/badge/partial-FBBF24?style=flat-square) | **Preflight Guard** | Era-aware Java mapping and runtime/heap checks are real. Loader and mod conflict validation is not implemented. |
 | ![planned](https://img.shields.io/badge/planned-555D70?style=flat-square) | **Contextual auto-profiles** | Rule UI is a preview; server and version triggers are not wired. |
-| ![planned](https://img.shields.io/badge/planned-555D70?style=flat-square) | **Fabric, Forge and NeoForge installs** | Loader profiles are rejected at launch; only vanilla and Vantage Core profiles launch. |
+| ![planned](https://img.shields.io/badge/planned-555D70?style=flat-square) | **Forge and NeoForge installs** | Installer processor pipeline and loader profiles are not implemented. |
 | ![planned](https://img.shields.io/badge/planned-555D70?style=flat-square) | **In-game HUD (Right Shift)** | vantage-hud-core only carries generated token constants today. There is no renderer or JNI bridge. |
 | ![planned](https://img.shields.io/badge/planned-555D70?style=flat-square) | **Microsoft sign-in** | Device-code flow and keyring storage are not implemented. Offline accounts work today. |
 | ![planned](https://img.shields.io/badge/planned-555D70?style=flat-square) | **Time-Machine snapshots** | No snapshot store or rollback yet. The UI timeline is a preview. |
@@ -72,8 +74,11 @@ pnpm preview:ui
 The launch path was exercised against real Mojang metadata and assets:
 
 - `1.8.9` install: 766 files, 767 asset objects, every artifact SHA-1 verified.
+- `1.21.4 + Fabric` install: 4,127 assets, Temurin 21, Fabric loader 0.20.1.
 - Launch from the desktop UI: Temurin 8 spawned, `Minecraft 1.8.9` reached the title screen,
   and live logs streamed into Console.
+- Fabric launch: `net.fabricmc.loader.impl.launch.knot.KnotClient` started, Mixin and LWJGL
+  3.3.3 initialized, and the 1.21.4 client reached its resource/sound startup.
 
 ## Verification
 
@@ -119,13 +124,14 @@ pnpm readme:check                 # feature table matches the code
 - **M1 — Workspace + token pipeline** ✅
 - **M2 — Desktop UI + typed IPC** ✅
 - **M3 — Real vanilla launch (1.8.9)** ✅
-- **M4 — Microsoft auth + Fabric/Forge/NeoForge installs** ⏳
-- **M5 — Time-Machine snapshots + Vantage Bundles** ⏳
-- **M6 — In-game HUD (JNI) + Right Shift overlay + auto-profiles** ⏳
+- **M4 — Fabric loader support (1.21.4)** ✅
+- **M5 — Forge/NeoForge + Microsoft auth** ⏳ *(auth blocked on an Azure public client ID)*
+- **M6 — Time-Machine snapshots + Vantage Bundles** ⏳
+- **M7 — In-game HUD (JNI) + Right Shift overlay + auto-profiles** ⏳
 
-**Alpha → Beta** requires: Microsoft sign-in with keyring storage, at least Fabric and NeoForge
-launching, working snapshots and bundle import/export, real one-click Crash Doctor fixes, and
-an in-game HUD that matches HUD Studio. Until then: alpha.
+**Alpha → Beta** requires: Microsoft sign-in with keyring storage, NeoForge (or Forge) launching,
+working snapshots and bundle import/export, real one-click Crash Doctor fixes, and an in-game HUD
+that matches HUD Studio. Until then: alpha.
 
 ## License
 

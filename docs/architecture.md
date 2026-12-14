@@ -67,7 +67,8 @@ Events: `download://progress`, `game://log`, `game://state`, `game://diagnosis`.
 1. **Profiles** come from SQLite (`vantage-store`); the UI no longer uses seeded profile objects.
 2. **Resolve** `version_manifest_v2.json` → version JSON (Piston Meta).
 3. **Download** client jar, library artifacts, native classifiers and the asset index, verifying SHA-1 and reusing verified files.
-4. **Provision** Temurin per era via Adoptium (SHA-256 verified zip, extracted under `java/temurin-<major>`).
+4. **Loader merge (Fabric):** fetch the loader profile from Fabric Meta, flatten it onto the vanilla parent (child `mainClass` wins, arguments append, libraries dedupe by `group:artifact`), and resolve Maven libraries with `.sha1` sidecars when the profile omits a hash.
+5. **Provision** Temurin per era via Adoptium (SHA-256 verified zip, extracted under `java/temurin-<major>`).
 5. **Prepare** the instance dir, extract natives, build argv (legacy `minecraftArguments` or modern `arguments`).
 6. **Spawn** with `CREATE_NO_WINDOW`, pipe stdout/stderr into `game://log`, then emit `game://state` and `game://diagnosis` (Crash Doctor signature on non-zero exit).
 7. **Contributor smoke tool:** `cargo run -p vantage-launch --bin vantage-install -- 1.8.9 --run` installs and launches vanilla 1.8.9 headlessly.

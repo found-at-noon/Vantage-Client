@@ -77,6 +77,8 @@ pub struct VersionJson {
     pub id: String,
     pub main_class: String,
     #[serde(default)]
+    pub inherits_from: Option<String>,
+    #[serde(default)]
     pub assets: Option<String>,
     #[serde(default)]
     pub asset_index: Option<AssetIndexRef>,
@@ -125,6 +127,12 @@ pub struct Library {
     pub name: String,
     #[serde(default)]
     pub downloads: LibraryDownloads,
+    #[serde(default)]
+    pub url: Option<String>,
+    #[serde(default)]
+    pub sha1: Option<String>,
+    #[serde(default)]
+    pub size: Option<u64>,
     #[serde(default)]
     pub natives: Option<BTreeMap<String, String>>,
     #[serde(default)]
@@ -209,8 +217,12 @@ impl VersionJson {
         self.libraries()
             .into_iter()
             .filter_map(|library| {
-                let artifact = library.downloads.artifact.as_ref()?;
-                Some(libraries_dir.join(artifact_path(library, artifact)))
+                if let Some(artifact) = library.resolved_artifact() {
+                    return Some(libraries_dir.join(artifact_path(library, &artifact)));
+                }
+                library
+                    .maven_artifact()
+                    .map(|(path, _)| libraries_dir.join(path))
             })
             .collect()
     }
@@ -251,6 +263,98 @@ impl VersionJson {
             .map(|index| index.id.as_str())
             .or(self.assets.as_deref())
     }
+}
+
+impl Library {
+    /// Maven coordinates (`path`, `url`) for loader libraries that publish a
+    /// top-level `url` instead of a `downloads.artifact` block.
+    #[must_use]
+    pub fn maven_artifact(&self) -> Option<(String, String)> {
+        let base = self.url.as_ref()?;
+        let path = name_to_path(&self.name);
+        let url = format!("{}/{}", base.trim_end_matches('/'), path);
+        Some((path, url))
+    }
+
+    /// Returns the classpath artifact for this library, synthesizing it from the
+    /// Maven-style `url` + `sha1` used by Fabric/Quilt profiles when no
+    /// `downloads.artifact` block is present.
+    #[must_use]
+    pub fn resolved_artifact(&self) -> Option<Artifact> {
+        if let Some(artifact) = &self.downloads.artifact {
+            return Some(artifact.clone());
+        }
+        let sha1 = self.sha1.clone()?;
+        let (path, url) = self.maven_artifact()?;
+        Some(Artifact {
+            url,
+            path: Some(path),
+            sha1,
+            size: self.size.unwrap_or(0),
+        })
+    }
+}
+
+/// Flattens a loader profile (`child`) on top of its parent version (`parent`).
+///
+/// Loader JSONs use `inheritsFrom`: libraries are combined (child overrides by
+/// name), arguments are appended in parent-then-child order, and the loader's
+/// `mainClass` wins. Vanilla downloads and the asset index stay on the parent.
+#[must_use]
+pub fn merge(parent: &VersionJson, child: &VersionJson) -> VersionJson {
+    let mut libraries = parent.libraries.clone();
+    for library in &child.libraries {
+        if let Some(existing) = libraries.iter_mut().find(|existing| {
+            library_coordinate(&existing.name) == library_coordinate(&library.name)
+        }) {
+            *existing = library.clone();
+        } else {
+            libraries.push(library.clone());
+        }
+    }
+
+    let arguments = match (&parent.arguments, &child.arguments) {
+        (None, None) => None,
+        (Some(parent_args), None) => Some(parent_args.clone()),
+        (None, Some(child_args)) => Some(child_args.clone()),
+        (Some(parent_args), Some(child_args)) => Some(Arguments {
+            game: parent_args
+                .game
+                .iter()
+                .chain(child_args.game.iter())
+                .cloned()
+                .collect(),
+            jvm: parent_args
+                .jvm
+                .iter()
+                .chain(child_args.jvm.iter())
+                .cloned()
+                .collect(),
+        }),
+    };
+
+    VersionJson {
+        id: child.id.clone(),
+        main_class: child.main_class.clone(),
+        inherits_from: None,
+        assets: parent.assets.clone(),
+        asset_index: parent.asset_index.clone(),
+        downloads: parent.downloads.clone(),
+        libraries,
+        minecraft_arguments: parent.minecraft_arguments.clone(),
+        arguments,
+        java_version: child
+            .java_version
+            .clone()
+            .or_else(|| parent.java_version.clone()),
+    }
+}
+
+fn library_coordinate(name: &str) -> String {
+    let mut parts = name.split(':');
+    let group = parts.next().unwrap_or("unknown");
+    let artifact = parts.next().unwrap_or("artifact");
+    format!("{group}:{artifact}")
 }
 
 #[must_use]
@@ -395,6 +499,8 @@ pub fn build_launch(version: &VersionJson, ctx: &LaunchContext<'_>) -> LaunchSpe
         ("auth_uuid", ctx.player_uuid.to_owned()),
         ("auth_access_token", "0".to_owned()),
         ("user_type", "legacy".to_owned()),
+        ("clientid", String::new()),
+        ("auth_xuid", String::new()),
         ("version_name", version.id.clone()),
         ("version_type", "release".to_owned()),
         ("game_directory", ctx.game_dir.display().to_string()),
@@ -521,6 +627,127 @@ mod tests {
         assert_eq!(
             name_to_path("com.example:artifact:1.0:natives-windows"),
             "com/example/artifact/1.0/artifact-1.0-natives-windows.jar"
+        );
+    }
+
+    #[test]
+    fn merges_loader_profile_onto_parent() {
+        let parent = version(
+            r#"{
+                "id": "1.21.4", "mainClass": "net.minecraft.client.main.Main",
+                "assets": "19",
+                "assetIndex": {"id": "19", "sha1": "index", "url": "u"},
+                "arguments": {
+                    "game": ["--username", "${auth_player_name}"],
+                    "jvm": ["-cp", "${classpath}"]
+                },
+                "libraries": [
+                    {"name": "com.mojang:brigadier:1.0.18", "downloads": {"artifact": {"url": "u", "sha1": "s"}}},
+                    {"name": "org.ow2.asm:asm:9.6", "downloads": {"artifact": {"url": "u", "sha1": "s"}}}
+                ]
+            }"#,
+        );
+        let child = version(
+            r#"{
+                "id": "fabric-loader-0.16.9-1.21.4",
+                "inheritsFrom": "1.21.4",
+                "mainClass": "net.fabricmc.loader.impl.launch.knot.KnotClient",
+                "arguments": { "jvm": ["-DFabricMcEmu=net.minecraft.client.main.Main"] },
+                "libraries": [
+                    {
+                        "name": "net.fabricmc:fabric-loader:0.16.9",
+                        "url": "https://maven.fabricmc.net/",
+                        "sha1": "abc",
+                        "size": 42
+                    },
+                    {
+                        "name": "org.ow2.asm:asm:9.7.1",
+                        "url": "https://maven.fabricmc.net/",
+                        "sha1": "def",
+                        "size": 43
+                    }
+                ]
+            }"#,
+        );
+
+        let merged = merge(&parent, &child);
+        assert_eq!(
+            merged.main_class,
+            "net.fabricmc.loader.impl.launch.knot.KnotClient"
+        );
+        assert_eq!(
+            merged.asset_index.as_ref().map(|index| index.id.as_str()),
+            Some("19")
+        );
+        assert_eq!(merged.libraries.len(), 3);
+        assert!(
+            merged
+                .libraries
+                .iter()
+                .any(|library| library.name == "org.ow2.asm:asm:9.7.1")
+        );
+        assert!(
+            !merged
+                .libraries
+                .iter()
+                .any(|library| library.name == "org.ow2.asm:asm:9.6")
+        );
+        assert_eq!(
+            merged.arguments.as_ref().map(|args| args.jvm.len()),
+            Some(3)
+        );
+        assert_eq!(
+            merged.arguments.as_ref().map(|args| args.game.len()),
+            Some(2)
+        );
+
+        let fabric = merged
+            .libraries
+            .iter()
+            .find(|library| library.name.starts_with("net.fabricmc"))
+            .and_then(Library::resolved_artifact);
+        let Some(fabric) = fabric else {
+            panic!("fabric artifact missing");
+        };
+        assert_eq!(
+            fabric.url,
+            "https://maven.fabricmc.net/net/fabricmc/fabric-loader/0.16.9/fabric-loader-0.16.9.jar"
+        );
+    }
+
+    #[test]
+    fn classpath_includes_checksumless_maven_library() {
+        let parsed = version(
+            r#"{
+                "id": "fabric-loader-0.20.1-1.21.4",
+                "mainClass": "net.fabricmc.loader.impl.launch.knot.KnotClient",
+                "libraries": [
+                    {
+                        "name": "net.fabricmc:fabric-loader:0.20.1",
+                        "url": "https://maven.fabricmc.net/"
+                    }
+                ]
+            }"#,
+        );
+        let paths = parsed.classpath(Path::new("libs"));
+        assert_eq!(
+            paths,
+            vec![PathBuf::from(
+                "libs/net/fabricmc/fabric-loader/0.20.1/fabric-loader-0.20.1.jar"
+            )]
+        );
+        let library = &parsed.libraries[0];
+        assert!(library.resolved_artifact().is_none());
+        let (path, url) = library.maven_artifact().unwrap_or_else(|| {
+            panic!("maven artifact");
+        });
+        assert_eq!(
+            path,
+            "net/fabricmc/fabric-loader/0.20.1/fabric-loader-0.20.1.jar"
+        );
+        assert_eq!(
+            url,
+            "https://maven.fabricmc.net/net/fabricmc/fabric-loader/0.20.1/fabric-loader-0.20.1.jar"
         );
     }
 
