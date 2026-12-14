@@ -9,11 +9,11 @@ An open-source Minecraft launcher written in Rust, with a Tauri v2 + React deskt
 ("Cinematic Surface"). **Alpha:** vanilla **1.8.9** and Fabric **1.21.4** install and launch
 end to end today, and supported Fabric versions get **Vulkan via VulkanMod** by default.
 Fabric profiles can also switch to a one-click **Sodium performance preset**, and
-1.8.9 has a separate **Ornithe + Argentum** FPS profile.
-The Versions catalogue now comes from Mojang's Piston Meta manifest. Microsoft sign-in,
-Forge/NeoForge and the in-game HUD are **not built yet**; Time-Machine snapshots
-currently cover profile and HUD settings only. Bundles are file-based: the `VNT-XXXX`
-code identifies a `.vantage` manifest, which you share as a file.
+1.8.9 has a separate **Ornithe + Argentum** FPS profile. Modern **Forge and NeoForge**
+install through their official installers. The Versions catalogue comes from Mojang's
+Piston Meta manifest. Microsoft sign-in and the in-game HUD are **not built yet**;
+Time-Machine snapshots cover profile and HUD settings only. Bundles are file-based:
+the `VNT-XXXX` code identifies a `.vantage` manifest, which you share as a file.
 
 Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft.
 
@@ -35,12 +35,12 @@ Not an official Minecraft product. Not approved by or associated with Mojang or 
 | ![shipped](https://img.shields.io/badge/shipped-2E56FF?style=flat-square) | **Vanilla launch pipeline** | Piston Meta, SHA-1 assets, Temurin 8, JVM spawn and live logs. Verified on 1.8.9. |
 | ![shipped](https://img.shields.io/badge/shipped-2E56FF?style=flat-square) | **Vulkan renderer (VulkanMod)** | Auto installs and SHA-1 verifies VulkanMod for Fabric/Quilt 1.18.2+ when a Vulkan loader exists; 1.8.9 and 1.12.2 stay OpenGL. Verified on 1.21.4. |
 | ![partial](https://img.shields.io/badge/partial-FBBF24?style=flat-square) | **Crash Doctor** | Signatures and exit-code diagnosis are real. One-click fixes are UI-only and do not mutate the profile yet. |
+| ![partial](https://img.shields.io/badge/partial-FBBF24?style=flat-square) | **Forge and NeoForge installs** | Official installer pipeline for modern versions: SHA-1 verified installer, local version merge and launch. Verified on 1.21.4 with NeoForge 21.4.161 and Forge 54.1.22; NeoForge starts at 1.20.2 and legacy Forge installers are not enabled. |
 | ![partial](https://img.shields.io/badge/partial-FBBF24?style=flat-square) | **HUD Studio (desktop)** | 8px snap grid, 9-point anchors and layout sync exist in the launcher. The in-game overlay is not built. |
 | ![partial](https://img.shields.io/badge/partial-FBBF24?style=flat-square) | **Preflight Guard** | Era-aware Java mapping and runtime/heap checks are real. Loader and mod conflict validation is not implemented. |
 | ![partial](https://img.shields.io/badge/partial-FBBF24?style=flat-square) | **Time-Machine snapshots** | SQLite snapshots of profile settings and HUD layout with rollback and 20-snapshot retention. Instance files and mods are not captured yet. |
 | ![partial](https://img.shields.io/badge/partial-FBBF24?style=flat-square) | **Vantage Bundles (VNT-XXXX)** | Exports and imports .vantage JSON with profile, HUD layout and mod hashes, never JARs. The VNT-XXXX code identifies the file; there is no server-side code lookup. Imported mods re-download on first launch. |
 | ![planned](https://img.shields.io/badge/planned-555D70?style=flat-square) | **Contextual auto-profiles** | Rule UI is a preview; server and version triggers are not wired. |
-| ![planned](https://img.shields.io/badge/planned-555D70?style=flat-square) | **Forge and NeoForge installs** | Installer processor pipeline and loader profiles are not implemented. |
 | ![planned](https://img.shields.io/badge/planned-555D70?style=flat-square) | **In-game HUD (Right Shift)** | vantage-hud-core only carries generated token constants today. There is no renderer or JNI bridge. |
 | ![planned](https://img.shields.io/badge/planned-555D70?style=flat-square) | **Microsoft sign-in** | Device-code flow and keyring storage are not implemented. Offline accounts work today. |
 <!-- FEATURE_STATUS:END -->
@@ -136,14 +136,15 @@ pnpm readme:check                 # feature table matches the code
 - **M4 — Fabric loader support + Vulkan renderer** ✅ *(VulkanMod auto-selected on supported Fabric versions)*
 - **M5 — Sodium performance preset** ✅ *(Fabric 1.16.5+; OpenGL only)*
 - **M6 — Ornithe + Argentum profile (1.8.9)** ✅ *(Temurin 25, Pylon + OSL + Argentum)*
-- **M7 — Forge/NeoForge + Microsoft auth** ⏳ *(auth blocked on an Azure public client ID)*
-- **M8 — Time-Machine snapshots (profile + HUD)** ✅ *(partial: instance files/mods pending)*
-- **M9 — Vantage Bundles** ✅ *(partial: `.vantage` file sharing; code is a content ID, not a server lookup)*
-- **M10 — In-game HUD (JNI) + Right Shift overlay + auto-profiles** ⏳
+- **M7 — Forge/NeoForge installs** ✅ *(modern versions through official installers; 1.21.4 verified)*
+- **M8 — Microsoft auth** ⏳ *(blocked on an Azure public client ID)*
+- **M9 — Time-Machine snapshots (profile + HUD)** ✅ *(partial: instance files/mods pending)*
+- **M10 — Vantage Bundles** ✅ *(partial: `.vantage` file sharing; code is a content ID, not a server lookup)*
+- **M11 — In-game HUD (JNI) + Right Shift overlay + auto-profiles** ⏳
 
-**Alpha → Beta** requires: Microsoft sign-in with keyring storage, NeoForge (or Forge) launching,
-working snapshots and bundle import/export, real one-click Crash Doctor fixes, and an in-game HUD
-that matches HUD Studio. Until then: alpha.
+**Alpha → Beta** requires: Microsoft sign-in with keyring storage, full instance snapshots,
+cross-machine bundle sharing, real one-click Crash Doctor fixes, and an in-game HUD that
+matches HUD Studio. Until then: alpha.
 
 ## License
 

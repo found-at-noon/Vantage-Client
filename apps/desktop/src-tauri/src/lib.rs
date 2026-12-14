@@ -367,7 +367,7 @@ fn version_row(id: &str, released: &str, installed: bool, pinned: bool) -> Versi
     if id == "1.8.9" {
         loaders.push(LoaderKind::Ornithe);
     }
-    if matches!(era, McEra::Modern) {
+    if matches!(era, McEra::Modern) && vantage_loaders::neoforge_supported(id) {
         loaders.push(LoaderKind::NeoForge);
     }
     let hud = if id == "1.7.10" {
@@ -1106,9 +1106,27 @@ fn create_profile(
     }
     if !matches!(
         loader,
-        LoaderKind::Vanilla | LoaderKind::VantageCore | LoaderKind::Fabric | LoaderKind::Ornithe
+        LoaderKind::Vanilla
+            | LoaderKind::VantageCore
+            | LoaderKind::Fabric
+            | LoaderKind::Ornithe
+            | LoaderKind::Forge
+            | LoaderKind::NeoForge
     ) {
         return Err(HostError::InvalidInput(format!("loader {loader:?}")).into());
+    }
+    if matches!(loader, LoaderKind::Forge | LoaderKind::NeoForge)
+        && ease_era(&mc_version) != McEra::Modern
+    {
+        return Err(HostError::InvalidInput(
+            "Forge/NeoForge installer support is modern-only".to_owned(),
+        )
+        .into());
+    }
+    if loader == LoaderKind::NeoForge && !vantage_loaders::neoforge_supported(&mc_version) {
+        return Err(
+            HostError::InvalidInput("NeoForge needs Minecraft 1.20.2 or newer".to_owned()).into(),
+        );
     }
     if mc_version.is_empty()
         || mc_version.len() > 32
@@ -1122,6 +1140,8 @@ fn create_profile(
     let key = match loader {
         LoaderKind::Fabric => "fabric",
         LoaderKind::Ornithe => "ornithe",
+        LoaderKind::Forge => "forge",
+        LoaderKind::NeoForge => "neo-forge",
         LoaderKind::VantageCore => "vantage-core",
         _ => "vanilla",
     };
@@ -1490,7 +1510,12 @@ async fn launch_inner(profile_id: String) -> Result<ProfileSummary, UiError> {
 
     if !matches!(
         profile.loader,
-        LoaderKind::Vanilla | LoaderKind::VantageCore | LoaderKind::Fabric | LoaderKind::Ornithe
+        LoaderKind::Vanilla
+            | LoaderKind::VantageCore
+            | LoaderKind::Fabric
+            | LoaderKind::Ornithe
+            | LoaderKind::Forge
+            | LoaderKind::NeoForge
     ) {
         return Err(HostError::LoaderNotInstalled(format!("{:?}", profile.loader)).into());
     }

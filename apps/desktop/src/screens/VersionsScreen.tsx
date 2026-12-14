@@ -44,6 +44,16 @@ const eras: Array<{ value: EraFilter; label: string }> = [
 
 const PAGE_SIZE = 6;
 
+const baseLoaders: LoaderKind[] = ["vantage_core", "fabric", "ornithe", "vanilla"];
+const modernLoaders: LoaderKind[] = ["forge", "neo_forge"];
+
+function launchableLoaders(version: VersionRow): LoaderKind[] {
+  return version.loaders.filter((kind) => {
+    if (baseLoaders.includes(kind)) return true;
+    return version.era === "modern" && modernLoaders.includes(kind);
+  });
+}
+
 function defaultLoader(version: VersionRow): LoaderKind {
   if (version.era === "legacy_pvp" && version.loaders.includes("vantage_core")) {
     return "vantage_core";
@@ -420,21 +430,17 @@ export function VersionsScreen({
             placeholder="Profile name"
           />
           <div className="chip-row" role="group" aria-label="Profile loader">
-            {selected.loaders
-              .filter((kind) =>
-                ["vantage_core", "fabric", "ornithe", "vanilla"].includes(kind),
-              )
-              .map((kind) => (
-                <button
-                  key={kind}
-                  type="button"
-                  className="chip"
-                  aria-pressed={newProfileLoader === kind}
-                  onClick={() => setNewProfileLoader(kind)}
-                >
-                  {loaderLabels[kind]}
-                </button>
-              ))}
+            {launchableLoaders(selected).map((kind) => (
+              <button
+                key={kind}
+                type="button"
+                className="chip"
+                aria-pressed={newProfileLoader === kind}
+                onClick={() => setNewProfileLoader(kind)}
+              >
+                {loaderLabels[kind]}
+              </button>
+            ))}
           </div>
           <div className="chip-row">
             <button
@@ -578,19 +584,15 @@ export function VersionsScreen({
                   <div>
                     <div className="eyebrow mb-2">Launchable loaders</div>
                     <div className="chip-row" role="list" aria-label="Launchable loaders">
-                      {selected.loaders
-                        .filter((kind) =>
-                          ["vantage_core", "fabric", "ornithe", "vanilla"].includes(kind),
-                        )
-                        .map((kind) => (
-                          <span key={kind} className="chip" role="listitem">
-                            {loaderLabels[kind]}
-                          </span>
-                        ))}
+                      {launchableLoaders(selected).map((kind) => (
+                        <span key={kind} className="chip" role="listitem">
+                          {loaderLabels[kind]}
+                        </span>
+                      ))}
                     </div>
                     <div className="row-sub mt-1">
-                      Create a profile to choose a loader; Forge, NeoForge and Quilt remain
-                      planned.
+                      Create a profile to choose a loader. Forge/NeoForge use their official
+                      installers; Quilt remains planned.
                     </div>
                   </div>
 

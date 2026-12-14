@@ -151,9 +151,12 @@
     {
       "id": "forge-neoforge",
       "name": "Forge and NeoForge installs",
-      "status": "planned",
-      "note": "Installer processor pipeline and loader profiles are not implemented.",
-      "evidence": { "paths": [], "bindings": [] }
+      "status": "partial",
+      "note": "Official installer pipeline for modern versions: SHA-1 verified installer, local version merge and launch. Verified on 1.21.4 with NeoForge 21.4.161 and Forge 54.1.22; NeoForge starts at 1.20.2 and legacy Forge installers are not enabled.",
+      "evidence": {
+        "paths": ["crates/vantage-loaders", "crates/vantage-launch"],
+        "bindings": ["createProfile", "launchProfile"]
+      }
     },
     {
       "id": "time-machine",

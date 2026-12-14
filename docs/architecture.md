@@ -18,7 +18,7 @@
 - **Layer 2 (Domain Engines):**
   - `vantage-versions` (`core`, `downloader`) — Piston Meta v2, era classification, asset index & rules.
   - `vantage-java` (`core`, `downloader`) — Isolated Adoptium Temurin JREs (Java 8/17/21+), system discovery, GC presets.
-  - `vantage-loaders` (`core`, `downloader`, `versions`, `java`) — Loader installers + **Preflight Compatibility Guard**.
+  - `vantage-loaders` (`core`, `downloader`, `versions`, `java`) - Fabric/Ornithe profile resolution plus official modern Forge/NeoForge installer orchestration.
   - `vantage-mods` (`core`, `downloader`) - Modrinth metadata, verified mod jars, instance `mods` management, `VulkanMod` resolution and named performance presets.
   - `vantage-bundles` (`core`) - `.vantage` JSON schema, validation and content-derived bundle IDs (zero JARs).
 - **Layer 3 (Entrypoints):**
@@ -75,7 +75,7 @@ Events: `download://progress`, `game://log`, `game://state`, `game://diagnosis`.
 2. **Profiles** come from SQLite (`vantage-store`); the UI no longer uses seeded profile objects.
 3. **Resolve** `version_manifest_v2.json` → version JSON (Piston Meta).
 4. **Download** client jar, library artifacts, native classifiers and the asset index, verifying SHA-1 and reusing verified files.
-5. **Loader merge (Fabric/Ornithe):** fetch the loader profile (Fabric Meta or Ornithe Meta v3), flatten it onto the vanilla parent (child `mainClass` wins, arguments append, libraries dedupe by `group:artifact`), and resolve Maven libraries with `.sha1` sidecars when the profile omits a hash. Ornithe Gen 2 additionally appends the `/v3/versions/gen2/libraries/<mc>` logging/Math upgrades and uses Fabric Loader with Calamus mappings.
+5. **Loader merge (Fabric/Ornithe/Forge/NeoForge):** fetch the loader profile (Fabric Meta, Ornithe Meta v3, or run the official Forge/NeoForge installer), flatten it onto the vanilla parent (child `mainClass` wins, arguments append, libraries dedupe by `group:artifact`, including classifier variants), and resolve Maven libraries with `.sha1` sidecars when the profile omits a hash. Ornithe Gen 2 additionally appends the `/v3/versions/gen2/libraries/<mc>` logging/Math upgrades and uses Fabric Loader with Calamus mappings. Forge/NeoForge installer profiles are read back from `versions/<id>/<id>.json` and launched without the vanilla jar on the classpath.
 6. **Provision** Temurin per era via Adoptium (SHA-256 verified zip, extracted under `java/temurin-<major>`). Ornithe profiles use Temurin 25 so Argentum's `JAVA_25` Mixin config can load.
 7. **Apply the renderer** (see section 6), then prepare the instance dir, extract natives and build argv (legacy `minecraftArguments` or modern `arguments`). JVM profiles that supply only partial `arguments.jvm` still get `-cp` and `-Djava.library.path` injected.
 8. **Spawn** with `CREATE_NO_WINDOW`, pipe stdout/stderr into `game://log`, then emit `game://state` and `game://diagnosis` (Crash Doctor signature on non-zero exit).

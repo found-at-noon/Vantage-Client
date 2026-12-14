@@ -11,6 +11,7 @@ use vantage_launch::Paths;
 ///   cargo run -p vantage-launch --bin vantage-install -- 1.8.9 --run
 ///   cargo run -p vantage-launch --bin vantage-install -- 1.21.4 --fabric --performance --run
 ///   cargo run -p vantage-launch --bin vantage-install -- 1.8.9 --ornithe --argentum --run
+///   cargo run -p vantage-launch --bin vantage-install -- 1.21.4 --neoforge --run
 #[tokio::main]
 async fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().collect();
@@ -21,6 +22,10 @@ async fn main() -> Result<()> {
         LoaderKind::Ornithe
     } else if args.iter().any(|arg| arg == "--fabric") {
         LoaderKind::Fabric
+    } else if args.iter().any(|arg| arg == "--neoforge") {
+        LoaderKind::NeoForge
+    } else if args.iter().any(|arg| arg == "--forge") {
+        LoaderKind::Forge
     } else {
         LoaderKind::Vanilla
     };

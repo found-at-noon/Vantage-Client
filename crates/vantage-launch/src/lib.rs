@@ -395,6 +395,58 @@ pub struct LaunchRequest<'a> {
     pub launcher_version: &'a str,
 }
 
+/// Resolves the requested loader into a launchable version profile.
+async fn resolve_loader_version<P>(
+    downloader: &Downloader,
+    paths: &Paths,
+    parent: &VersionJson,
+    version_id: &str,
+    loader: LoaderKind,
+    on_progress: &P,
+) -> Result<VersionJson, Error>
+where
+    P: Fn(Progress) + Sync,
+{
+    let merged = match loader {
+        LoaderKind::Fabric => {
+            vantage_loaders::fabric_version(downloader, parent, version_id, None).await?
+        }
+        LoaderKind::Ornithe => {
+            vantage_loaders::ornithe_version(downloader, parent, version_id, None).await?
+        }
+        LoaderKind::Forge | LoaderKind::NeoForge => {
+            let installer_java = vantage_java::ensure(downloader, &paths.java_dir(), 21).await?;
+            let installed = if matches!(loader, LoaderKind::NeoForge) {
+                vantage_loaders::install_neoforge(
+                    downloader,
+                    paths.root(),
+                    &paths.versions_dir(),
+                    version_id,
+                    &installer_java,
+                )
+                .await?
+            } else {
+                vantage_loaders::install_forge(
+                    downloader,
+                    paths.root(),
+                    &paths.versions_dir(),
+                    version_id,
+                    &installer_java,
+                )
+                .await?
+            };
+            let profile = vantage_loaders::read_local_version(&paths.versions_dir(), &installed)?;
+            vantage_versions::merge(parent, &profile)
+        }
+        LoaderKind::Vanilla | LoaderKind::VantageCore => return Ok(parent.clone()),
+        LoaderKind::Quilt => {
+            return Err(Error::UnsupportedLoader(format!("{loader:?}")));
+        }
+    };
+    download_libraries(downloader, paths, &merged, on_progress).await?;
+    Ok(merged)
+}
+
 /// Downloads the version, provisions Java, extracts natives and builds argv.
 pub async fn prepare<P>(
     downloader: &Downloader,
@@ -409,24 +461,15 @@ where
     let parent = installed.version;
     let version_id = request.version_id;
 
-    let version = match request.loader {
-        LoaderKind::Fabric => {
-            let merged =
-                vantage_loaders::fabric_version(downloader, &parent, version_id, None).await?;
-            download_libraries(downloader, paths, &merged, on_progress).await?;
-            merged
-        }
-        LoaderKind::Ornithe => {
-            let merged =
-                vantage_loaders::ornithe_version(downloader, &parent, version_id, None).await?;
-            download_libraries(downloader, paths, &merged, on_progress).await?;
-            merged
-        }
-        LoaderKind::Vanilla | LoaderKind::VantageCore => parent,
-        other => {
-            return Err(Error::UnsupportedLoader(format!("{other:?}")));
-        }
-    };
+    let version = resolve_loader_version(
+        downloader,
+        paths,
+        &parent,
+        version_id,
+        request.loader,
+        on_progress,
+    )
+    .await?;
     let era = vantage_versions::classify_era(version_id);
     let major = if request.loader == LoaderKind::Ornithe {
         // Argentum's Mixin config targets JAVA_25 even on 1.8.9.
@@ -469,14 +512,15 @@ where
     )
     .await?;
 
-    let version_jar = paths.version_jar(version_id);
+    let version_jar = (!matches!(request.loader, LoaderKind::Forge | LoaderKind::NeoForge))
+        .then(|| paths.version_jar(version_id));
     let ctx = LaunchContext {
         java: &java,
         game_dir: &game_dir,
         libraries_dir: &paths.libraries_dir(),
         assets_dir: &paths.assets_dir(),
         natives_dir: &natives,
-        version_jar: &version_jar,
+        version_jar: version_jar.as_deref(),
         player_name: &request.account.name,
         player_uuid: &request.account.uuid,
         ram_gb: request.ram_gb,
@@ -542,7 +586,15 @@ where
                 "argentum" => ("Argentum preset", "Argentum"),
                 _ => ("managed preset", "Preset mods"),
             };
-            if preset.active {
+            let compatible = match preset.preset.as_str() {
+                "performance" => vantage_mods::performance_supported(version_id, loader),
+                "argentum" => vantage_mods::argentum_supported(version_id, loader),
+                _ => true,
+            };
+            if !compatible {
+                let _ = vantage_mods::remove_preset(&mods_dir);
+                detail = format!("OpenGL · incompatible {label} removed");
+            } else if preset.active {
                 detail = format!("OpenGL · {label} ({} mods)", preset.mods.len());
             } else {
                 on_progress(Progress {

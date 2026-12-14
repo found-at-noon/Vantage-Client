@@ -356,10 +356,17 @@ pub fn merge(parent: &VersionJson, child: &VersionJson) -> VersionJson {
 }
 
 fn library_coordinate(name: &str) -> String {
-    let mut parts = name.split(':');
+    let (coordinates, _extension) = name.split_once('@').unwrap_or((name, ""));
+    let mut parts = coordinates.split(':');
     let group = parts.next().unwrap_or("unknown");
     let artifact = parts.next().unwrap_or("artifact");
-    format!("{group}:{artifact}")
+    let _version = parts.next().unwrap_or_default();
+    let classifier = parts.next().unwrap_or_default();
+    if classifier.is_empty() {
+        format!("{group}:{artifact}")
+    } else {
+        format!("{group}:{artifact}:{classifier}")
+    }
 }
 
 #[must_use]
@@ -475,7 +482,7 @@ pub struct LaunchContext<'a> {
     pub libraries_dir: &'a Path,
     pub assets_dir: &'a Path,
     pub natives_dir: &'a Path,
-    pub version_jar: &'a Path,
+    pub version_jar: Option<&'a Path>,
     pub player_name: &'a str,
     pub player_uuid: &'a str,
     pub ram_gb: u32,
@@ -496,7 +503,9 @@ pub fn build_launch(version: &VersionJson, ctx: &LaunchContext<'_>) -> LaunchSpe
         .into_iter()
         .map(|path| path.display().to_string())
         .collect();
-    classpath.push(ctx.version_jar.display().to_string());
+    if let Some(version_jar) = ctx.version_jar {
+        classpath.push(version_jar.display().to_string());
+    }
     let classpath = classpath.join(separator);
 
     let vars: BTreeMap<&str, String> = BTreeMap::from([
@@ -738,6 +747,26 @@ mod tests {
     }
 
     #[test]
+    fn library_coordinate_keeps_classifier_and_strips_extension() {
+        assert_eq!(
+            library_coordinate("net.minecraftforge:forge:1.21.4-54.1.22:universal"),
+            "net.minecraftforge:forge:universal"
+        );
+        assert_eq!(
+            library_coordinate("net.minecraftforge:forge:1.21.4-54.1.22:client"),
+            "net.minecraftforge:forge:client"
+        );
+        assert_eq!(
+            library_coordinate("com.mojang:brigadier:1.3.10"),
+            "com.mojang:brigadier"
+        );
+        assert_eq!(
+            library_coordinate("org.lwjgl:lwjgl:3.3.3:natives-windows@jar"),
+            "org.lwjgl:lwjgl:natives-windows"
+        );
+    }
+
+    #[test]
     fn classpath_includes_checksumless_maven_library() {
         let parsed = version(
             r#"{
@@ -790,7 +819,7 @@ mod tests {
             libraries_dir: dir,
             assets_dir: dir,
             natives_dir: dir,
-            version_jar: Path::new("C:/vantage/1.8.9.jar"),
+            version_jar: Some(Path::new("C:/vantage/1.8.9.jar")),
             player_name: "Player",
             player_uuid: "uuid-1",
             ram_gb: 4,
@@ -831,7 +860,7 @@ mod tests {
             libraries_dir: dir,
             assets_dir: dir,
             natives_dir: dir,
-            version_jar: Path::new("C:/vantage/1.8.9.jar"),
+            version_jar: Some(Path::new("C:/vantage/1.8.9.jar")),
             player_name: "Player",
             player_uuid: "uuid-1",
             ram_gb: 2,
