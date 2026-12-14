@@ -25,8 +25,10 @@ export const commands = {
 	performancePresetStatus: (profileId: string, options?: InvokeOptions) => __TAURI_INVOKE<PerformancePresetStatus | null>("performance_preset_status", { profileId }, options),
 	installPerformancePreset: (profileId: string, options?: InvokeOptions) => __TAURI_INVOKE<PerformancePresetStatus>("install_performance_preset", { profileId }, options),
 	removePerformancePreset: (profileId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("remove_performance_preset", { profileId }, options),
+	createOrnitheProfile: (options?: InvokeOptions) => __TAURI_INVOKE<ProfileSummary_Serialize>("create_ornithe_profile", undefined, options),
+	installArgentumPreset: (profileId: string, options?: InvokeOptions) => __TAURI_INVOKE<PerformancePresetStatus>("install_argentum_preset", { profileId }, options),
 	/** Preflight Guard: validates JRE era, memory and mod load before launch. */
-	preflight: (mcVersion: string, ramGb: number, modCount: number, options?: InvokeOptions) => __TAURI_INVOKE<PreflightReport>("preflight", { mcVersion, ramGb, modCount }, options),
+	preflight: (mcVersion: string, ramGb: number, modCount: number, loader: LoaderKind, options?: InvokeOptions) => __TAURI_INVOKE<PreflightReport>("preflight", { mcVersion, ramGb, modCount, loader }, options),
 	/** The shipped Crash Doctor ruleset, rendered in Console. */
 	crashSignatures: (options?: InvokeOptions) => __TAURI_INVOKE<CrashSignatureDto[]>("crash_signatures", undefined, options),
 	/** Matches a pasted log against the Crash Doctor ruleset. */
@@ -181,7 +183,7 @@ export type HudWidgetDto = {
 };
 
 /**  Supported mod loader ecosystems. */
-export type LoaderKind = "vantage_core" | "fabric" | "neo_forge" | "forge" | "quilt" | "vanilla";
+export type LoaderKind = "vantage_core" | "fabric" | "ornithe" | "neo_forge" | "forge" | "quilt" | "vanilla";
 
 /**  Minecraft release era used by Preflight Guard and Version filtering. */
 export type McEra = 

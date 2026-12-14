@@ -5,6 +5,7 @@ export type McEra = "legacy_pvp" | "classic" | "modern" | "snapshot";
 export type LoaderKind =
   | "vantage_core"
   | "fabric"
+  | "ornithe"
   | "neo_forge"
   | "forge"
   | "quilt"

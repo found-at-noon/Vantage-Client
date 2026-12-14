@@ -40,6 +40,7 @@ const eras: Array<{ value: EraFilter; label: string }> = [
 const loaderChoices: Array<{ value: LoaderKind; label: string }> = [
   { value: "vantage_core", label: "Vantage Core" },
   { value: "fabric", label: "Fabric" },
+  { value: "ornithe", label: "Ornithe" },
   { value: "forge", label: "Forge" },
   { value: "neo_forge", label: "NeoForge" },
   { value: "quilt", label: "Quilt" },
@@ -80,6 +81,8 @@ export function VersionsScreen({
   const [rendererStatus, setRendererStatus] = useState<RendererStatus | null>(null);
   const [presetStatus, setPresetStatus] = useState<PerformancePresetStatus | null>(null);
   const [presetBusy, setPresetBusy] = useState(false);
+  const [argentumStatus, setArgentumStatus] = useState<PerformancePresetStatus | null>(null);
+  const [argentumBusy, setArgentumBusy] = useState(false);
 
   const filtered = useMemo(() => {
     const needle = query.trim().toLowerCase();
@@ -106,6 +109,12 @@ export function VersionsScreen({
   const selectedProfileId = selectedProfile?.id ?? null;
   const selectedRenderer = selectedProfile?.renderer ?? "auto";
   const selectedLoader = selectedProfile?.loader ?? "vanilla";
+  const selectedRuntime =
+    selectedProfile?.loader === "ornithe" ? "Temurin 25" : (selected?.runtime ?? "Temurin");
+  const ornitheProfile =
+    profiles.find(
+      (profile) => profile.mcVersion === "1.8.9" && profile.loader === "ornithe",
+    ) ?? null;
 
   const loadSnapshots = () => {
     if (!selectedProfileId) {
@@ -139,13 +148,13 @@ export function VersionsScreen({
     if (!selected) return;
     let alive = true;
     setReport(null);
-    void api.preflight(selected.id, 4, modCount).then((next) => {
+    void api.preflight(selected.id, 4, modCount, selectedLoader).then((next) => {
       if (alive) setReport(next);
     });
     return () => {
       alive = false;
     };
-  }, [selected, modCount]);
+  }, [selected, modCount, selectedLoader]);
 
   useEffect(() => {
     if (!selected) return;
@@ -173,6 +182,55 @@ export function VersionsScreen({
       alive = false;
     };
   }, [selectedProfileId]);
+
+  useEffect(() => {
+    if (!ornitheProfile) {
+      setArgentumStatus(null);
+      return;
+    }
+    let alive = true;
+    void api.performancePresetStatus(ornitheProfile.id).then((next) => {
+      if (alive) setArgentumStatus(next);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [ornitheProfile]);
+
+  const installArgentum = () => {
+    if (argentumBusy) return;
+    setArgentumBusy(true);
+    const profilePromise = ornitheProfile
+      ? Promise.resolve(ornitheProfile)
+      : api.createOrnitheProfile();
+    void profilePromise
+      .then((profile) => api.installArgentumPreset(profile.id))
+      .then((status) => {
+        setArgentumStatus(status);
+        onProfileRestored();
+        onNotify("Argentum installed · launch Hypixel 1.8.9 · Argentum from Home");
+      })
+      .catch((err: unknown) =>
+        onNotify(err instanceof Error ? err.message : "Argentum install failed"),
+      )
+      .finally(() => setArgentumBusy(false));
+  };
+
+  const removeArgentum = () => {
+    if (!ornitheProfile || argentumBusy) return;
+    setArgentumBusy(true);
+    void api
+      .removePerformancePreset(ornitheProfile.id)
+      .then(() => {
+        setArgentumStatus(null);
+        onProfileRestored();
+        onNotify("Argentum removed");
+      })
+      .catch((err: unknown) =>
+        onNotify(err instanceof Error ? err.message : "Argentum removal failed"),
+      )
+      .finally(() => setArgentumBusy(false));
+  };
 
   const applyPreset = (next: "none" | "performance") => {
     if (!selectedProfile) {
@@ -418,7 +476,7 @@ export function VersionsScreen({
                   <div>
                     <div className="kv-row">
                       <span className="kv-k">Isolated Runtime</span>
-                      <span className="kv-v mono">{selected.runtime}</span>
+                      <span className="kv-v mono">{selectedRuntime}</span>
                     </div>
                     <div className="kv-row">
                       <span className="kv-k">Renderer</span>
@@ -510,33 +568,82 @@ export function VersionsScreen({
                     </div>
                   </div>
 
-                  <div>
-                    <div className="flex items-center justify-between mb-1">
-                      <span className="eyebrow">Performance preset</span>
-                      {presetStatus ? (
-                        <Pill tone={presetStatus.active ? "ready" : "guide"} dot mono>
-                          {presetStatus.active ? "Active" : "Inactive"}
-                        </Pill>
-                      ) : (
-                        <Pill>Optional</Pill>
-                      )}
+                  {selectedProfile?.loader === "fabric" ? (
+                    <div>
+                      <div className="flex items-center justify-between mb-1">
+                        <span className="eyebrow">Performance preset</span>
+                        {presetStatus ? (
+                          <Pill tone={presetStatus.active ? "ready" : "guide"} dot mono>
+                            {presetStatus.active ? "Active" : "Inactive"}
+                          </Pill>
+                        ) : (
+                          <Pill>Optional</Pill>
+                        )}
+                      </div>
+                      <Segmented<"none" | "performance">
+                        options={[
+                          { value: "none", label: "None" },
+                          { value: "performance", label: "Sodium" },
+                        ]}
+                        value={presetStatus ? "performance" : "none"}
+                        onChange={applyPreset}
+                      />
+                      <div className="row-sub mt-1">
+                        Sodium + Lithium + FerriteCore + Krypton for Fabric. Uses OpenGL, so it
+                        replaces VulkanMod while active.
+                        {presetStatus && !presetStatus.active
+                          ? " Currently inactive because Vulkan is selected."
+                          : ""}
+                      </div>
                     </div>
-                    <Segmented<"none" | "performance">
-                      options={[
-                        { value: "none", label: "None" },
-                        { value: "performance", label: "Sodium" },
-                      ]}
-                      value={presetStatus ? "performance" : "none"}
-                      onChange={applyPreset}
-                    />
-                    <div className="row-sub mt-1">
-                      Sodium + Lithium + FerriteCore + Krypton for Fabric. Uses OpenGL, so it replaces
-                      VulkanMod while active.
-                      {presetStatus && !presetStatus.active
-                        ? " Currently inactive because Vulkan is selected."
-                        : ""}
+                  ) : null}
+
+                  {selected.id === "1.8.9" ? (
+                    <div>
+                      <div className="flex items-center justify-between mb-1">
+                        <span className="eyebrow">Argentum (Ornithe)</span>
+                        {argentumStatus ? (
+                          <Pill tone={argentumStatus.active ? "ready" : "guide"} dot mono>
+                            {argentumStatus.active ? "Active" : "Inactive"}
+                          </Pill>
+                        ) : (
+                          <Pill>Legacy FPS</Pill>
+                        )}
+                      </div>
+                      <div className="row-sub">
+                        Celeritas renderer for 1.8.9 with 2–5× reported FPS. All Rights Reserved;
+                        downloaded from Modrinth on demand. Runs on Temurin 25.
+                      </div>
+                      <div className="chip-row mt-2">
+                        <button
+                          type="button"
+                          className="btn btn--sm"
+                          disabled={argentumBusy}
+                          onClick={installArgentum}
+                        >
+                          {ornitheProfile
+                            ? argentumStatus?.active
+                              ? "Reinstall Argentum"
+                              : "Install Argentum"
+                            : "Create Argentum profile"}
+                        </button>
+                        {argentumStatus ? (
+                          <button
+                            type="button"
+                            className="btn btn--ghost btn--sm"
+                            disabled={argentumBusy}
+                            onClick={removeArgentum}
+                          >
+                            Remove
+                          </button>
+                        ) : null}
+                      </div>
+                      <div className="row-sub mt-1">
+                        Creates a separate “Hypixel 1.8.9 · Argentum” profile. Vanilla 1.8.9 stays
+                        untouched.
+                      </div>
                     </div>
-                  </div>
+                  ) : null}
 
                   <div>
                     <div className="flex items-center justify-between mb-1">
@@ -696,7 +803,7 @@ export function VersionsScreen({
                 onClick={() => onLaunch(selected.id)}
               >
                 <Play size={14} fill="currentColor" strokeWidth={0} />
-                Launch {selected.id} · {selected.runtime}
+                Launch {selected.id} · {selectedRuntime}
               </button>
               <button
                 type="button"

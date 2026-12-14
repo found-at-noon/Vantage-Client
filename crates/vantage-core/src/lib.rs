@@ -31,6 +31,7 @@ pub enum McEra {
 pub enum LoaderKind {
     VantageCore,
     Fabric,
+    Ornithe,
     NeoForge,
     Forge,
     Quilt,

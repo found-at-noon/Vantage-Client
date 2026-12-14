@@ -215,6 +215,27 @@ impl Store {
             .ok_or_else(|| Error::ProfileNotFound(id.to_owned()))
     }
 
+    /// Inserts a new profile (used by the Ornithe/Argentum profile action).
+    pub fn insert_profile(&self, profile: &StoredProfile) -> Result<(), Error> {
+        let conn = self.conn()?;
+        conn.execute(
+            "INSERT INTO profiles (id, name, mc_version, loader, ram_gb, hud_preset, renderer, last_played, pinned, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, unixepoch())",
+            params![
+                profile.id,
+                profile.name,
+                profile.mc_version,
+                loader_key(profile.loader),
+                profile.ram_gb,
+                profile.hud_preset,
+                renderer_key(profile.renderer),
+                profile.last_played,
+                i64::from(profile.pinned)
+            ],
+        )?;
+        Ok(())
+    }
+
     pub fn set_ram_gb(&self, id: &str, ram_gb: u32) -> Result<(), Error> {
         let conn = self.conn()?;
         let changed = conn.execute(
@@ -334,6 +355,7 @@ fn parse_loader(value: &str) -> LoaderKind {
     match value {
         "vantage_core" => LoaderKind::VantageCore,
         "fabric" => LoaderKind::Fabric,
+        "ornithe" => LoaderKind::Ornithe,
         "neo_forge" => LoaderKind::NeoForge,
         "forge" => LoaderKind::Forge,
         "quilt" => LoaderKind::Quilt,
@@ -345,6 +367,7 @@ fn loader_key(loader: LoaderKind) -> &'static str {
     match loader {
         LoaderKind::VantageCore => "vantage_core",
         LoaderKind::Fabric => "fabric",
+        LoaderKind::Ornithe => "ornithe",
         LoaderKind::NeoForge => "neo_forge",
         LoaderKind::Forge => "forge",
         LoaderKind::Quilt => "quilt",

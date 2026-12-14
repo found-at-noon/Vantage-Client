@@ -129,6 +129,16 @@
       }
     },
     {
+      "id": "ornithe-argentum",
+      "name": "Ornithe + Argentum (1.8.9)",
+      "status": "shipped",
+      "note": "Separate Ornithe Gen 2 1.8.9 profile with OSL, Argentum and Pylon (LWJGL 3), running on Temurin 25. Jars are SHA-1 verified; Argentum is All Rights Reserved and downloaded on demand. Verified on 1.8.9.",
+      "evidence": {
+        "paths": ["crates/vantage-loaders", "crates/vantage-mods"],
+        "bindings": ["createOrnitheProfile", "installArgentumPreset"]
+      }
+    },
+    {
       "id": "forge-neoforge",
       "name": "Forge and NeoForge installs",
       "status": "planned",

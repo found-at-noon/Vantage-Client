@@ -24,6 +24,9 @@ const PRESET_MANIFEST: &str = ".vantage-preset.json";
 pub const PERFORMANCE_SLUGS: &[&str] =
     &["fabric-api", "sodium", "lithium", "ferrite-core", "krypton"];
 
+/// Modrinth projects installed by the Ornithe/Argentum preset.
+pub const ARGENTUM_SLUGS: &[&str] = &["osl", "argentum", "pylon"];
+
 #[derive(Debug, Error)]
 pub enum Error {
     #[error("{project} has no build for Minecraft {mc_version} on {loader:?}")]
@@ -141,6 +144,12 @@ pub fn performance_supported(mc_version: &str, loader: LoaderKind) -> bool {
         && release_tuple(mc_version).is_some_and(|version| version >= PERFORMANCE_MIN)
 }
 
+/// True when the Ornithe/Argentum preset is available.
+#[must_use]
+pub fn argentum_supported(mc_version: &str, loader: LoaderKind) -> bool {
+    loader == LoaderKind::Ornithe && mc_version == "1.8.9"
+}
+
 /// True when the operating system exposes a Vulkan loader.
 #[must_use]
 pub fn vulkan_runtime_available() -> bool {
@@ -218,6 +227,7 @@ async fn latest_project(
     loader: LoaderKind,
 ) -> Result<ModBuild, Error> {
     let loader_key = match loader {
+        LoaderKind::Ornithe => "ornithe",
         LoaderKind::Quilt => "quilt",
         _ => "fabric",
     };
@@ -288,14 +298,53 @@ pub async fn ensure_performance(
     if !performance_supported(mc_version, LoaderKind::Fabric) {
         return Err(Error::PresetUnsupported);
     }
+    ensure_preset(
+        downloader,
+        mods_dir,
+        "performance",
+        PERFORMANCE_SLUGS,
+        mc_version,
+        LoaderKind::Fabric,
+    )
+    .await
+}
+
+/// Downloads the Ornithe Standard Libraries + Argentum preset for 1.8.9.
+pub async fn ensure_argentum(
+    downloader: &vantage_downloader::Downloader,
+    mods_dir: &Path,
+    mc_version: &str,
+) -> Result<PresetManifest, Error> {
+    if !argentum_supported(mc_version, LoaderKind::Ornithe) {
+        return Err(Error::PresetUnsupported);
+    }
+    ensure_preset(
+        downloader,
+        mods_dir,
+        "argentum",
+        ARGENTUM_SLUGS,
+        mc_version,
+        LoaderKind::Ornithe,
+    )
+    .await
+}
+
+async fn ensure_preset(
+    downloader: &vantage_downloader::Downloader,
+    mods_dir: &Path,
+    preset: &str,
+    slugs: &[&str],
+    mc_version: &str,
+    loader: LoaderKind,
+) -> Result<PresetManifest, Error> {
     std::fs::create_dir_all(mods_dir).map_err(|source| Error::Io {
         path: mods_dir.display().to_string(),
         source,
     })?;
 
-    let mut preset_mods = Vec::with_capacity(PERFORMANCE_SLUGS.len());
-    for slug in PERFORMANCE_SLUGS {
-        let build = latest_project(downloader, slug, mc_version, LoaderKind::Fabric).await?;
+    let mut preset_mods = Vec::with_capacity(slugs.len());
+    for slug in slugs {
+        let build = latest_project(downloader, slug, mc_version, loader).await?;
         install(downloader, mods_dir, &build).await?;
         preset_mods.push(PresetMod {
             slug: build.slug,
@@ -307,7 +356,7 @@ pub async fn ensure_performance(
 
     let manifest = PresetManifest {
         schema: 1,
-        preset: "performance".to_owned(),
+        preset: preset.to_owned(),
         mods: preset_mods,
     };
     if let Some(previous) = read_manifest(mods_dir)? {

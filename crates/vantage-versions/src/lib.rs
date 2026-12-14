@@ -531,6 +531,21 @@ pub fn build_launch(version: &VersionJson, ctx: &LaunchContext<'_>) -> LaunchSpe
         args.push("-cp".to_owned());
         args.push(classpath);
     } else {
+        // Some loader profiles (e.g. Ornithe Gen 2) supply partial JVM args
+        // without a classpath. Add the missing pieces before their flags.
+        if !jvm_args
+            .iter()
+            .any(|arg| arg.starts_with("-Djava.library.path="))
+        {
+            args.push(format!("-Djava.library.path={}", ctx.natives_dir.display()));
+        }
+        if !jvm_args
+            .iter()
+            .any(|arg| arg == "-cp" || arg == "-classpath")
+        {
+            args.push("-cp".to_owned());
+            args.push(classpath);
+        }
         args.extend(jvm_args);
     }
 
@@ -785,5 +800,48 @@ mod tests {
         assert!(spec.args.iter().any(|arg| arg == "C:/vantage"));
         assert_eq!(spec.cwd, dir);
         assert_eq!(spec.java, Path::new("java.exe"));
+    }
+
+    #[test]
+    fn injects_classpath_for_partial_jvm_profiles() {
+        let parsed = version(
+            r#"{
+                "id": "fabric-loader-0.20.1-1.8.9-ornithe-gen2",
+                "mainClass": "net.fabricmc.loader.impl.launch.knot.KnotClient",
+                "minecraftArguments": "--username ${auth_player_name} --gameDir ${game_directory}",
+                "arguments": {
+                    "jvm": ["-Dfabric.fixPackageAccess=true", "-Dfabric.gameVersion=1.8.9"],
+                    "game": []
+                },
+                "assets": "1.8",
+                "libraries": []
+            }"#,
+        );
+        let dir = Path::new("C:/vantage");
+        let ctx = LaunchContext {
+            java: Path::new("java.exe"),
+            game_dir: dir,
+            libraries_dir: dir,
+            assets_dir: dir,
+            natives_dir: dir,
+            version_jar: Path::new("C:/vantage/1.8.9.jar"),
+            player_name: "Player",
+            player_uuid: "uuid-1",
+            ram_gb: 2,
+            launcher_version: "0.1.0",
+        };
+        let spec = build_launch(&parsed, &ctx);
+        assert!(spec.args.iter().any(|arg| arg == "-cp"));
+        assert!(
+            spec.args
+                .iter()
+                .any(|arg| arg == "-Djava.library.path=C:/vantage")
+        );
+        assert!(spec.args.iter().any(|arg| arg == "C:/vantage/1.8.9.jar"));
+        assert!(
+            spec.args
+                .iter()
+                .any(|arg| arg == "-Dfabric.gameVersion=1.8.9")
+        );
     }
 }

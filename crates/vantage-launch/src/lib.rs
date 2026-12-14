@@ -416,16 +416,27 @@ where
             download_libraries(downloader, paths, &merged, on_progress).await?;
             merged
         }
+        LoaderKind::Ornithe => {
+            let merged =
+                vantage_loaders::ornithe_version(downloader, &parent, version_id, None).await?;
+            download_libraries(downloader, paths, &merged, on_progress).await?;
+            merged
+        }
         LoaderKind::Vanilla | LoaderKind::VantageCore => parent,
         other => {
             return Err(Error::UnsupportedLoader(format!("{other:?}")));
         }
     };
     let era = vantage_versions::classify_era(version_id);
-    let major = version.java_version.as_ref().map_or_else(
-        || u32::from(vantage_java::required_java_major(era)),
-        |java| java.major_version,
-    );
+    let major = if request.loader == LoaderKind::Ornithe {
+        // Argentum's Mixin config targets JAVA_25 even on 1.8.9.
+        25
+    } else {
+        version.java_version.as_ref().map_or_else(
+            || u32::from(vantage_java::required_java_major(era)),
+            |java| java.major_version,
+        )
+    };
 
     on_progress(Progress {
         phase: "java",
@@ -525,29 +536,42 @@ where
             "OpenGL".to_owned()
         };
 
-        if let Some(preset) = vantage_mods::preset_status(&mods_dir)?
-            && preset.preset == "performance"
-        {
+        if let Some(preset) = vantage_mods::preset_status(&mods_dir)? {
+            let (label, phase_label) = match preset.preset.as_str() {
+                "performance" => ("performance preset", "Performance mods"),
+                "argentum" => ("Argentum preset", "Argentum"),
+                _ => ("managed preset", "Preset mods"),
+            };
             if preset.active {
-                detail = format!("OpenGL · performance preset ({} mods)", preset.mods.len());
+                detail = format!("OpenGL · {label} ({} mods)", preset.mods.len());
             } else {
                 on_progress(Progress {
                     phase: "renderer",
                     done: 0,
                     total: 1,
-                    label: "Performance mods".to_owned(),
+                    label: phase_label.to_owned(),
                 });
-                match vantage_mods::ensure_performance(downloader, &mods_dir, version_id).await {
-                    Ok(manifest) => {
-                        detail =
-                            format!("OpenGL · performance preset ({} mods)", manifest.mods.len());
+                let ensured = match preset.preset.as_str() {
+                    "performance" => Some(
+                        vantage_mods::ensure_performance(downloader, &mods_dir, version_id).await,
+                    ),
+                    "argentum" => {
+                        Some(vantage_mods::ensure_argentum(downloader, &mods_dir, version_id).await)
                     }
-                    Err(error) if preference == RendererPreference::Opengl => {
-                        return Err(error.into());
-                    }
-                    Err(error) => {
-                        let _ = vantage_mods::disable_preset(&mods_dir);
-                        detail = format!("OpenGL · performance preset unavailable ({error})");
+                    _ => None,
+                };
+                if let Some(ensured) = ensured {
+                    match ensured {
+                        Ok(manifest) => {
+                            detail = format!("OpenGL · {label} ({} mods)", manifest.mods.len());
+                        }
+                        Err(error) if preference == RendererPreference::Opengl => {
+                            return Err(error.into());
+                        }
+                        Err(error) => {
+                            let _ = vantage_mods::disable_preset(&mods_dir);
+                            detail = format!("OpenGL · {label} unavailable ({error})");
+                        }
                     }
                 }
             }

@@ -10,6 +10,7 @@ export const eraLabels: Record<McEra, string> = {
 export const loaderLabels: Record<LoaderKind, string> = {
   vantage_core: "Vantage Core",
   fabric: "Fabric",
+  ornithe: "Ornithe",
   neo_forge: "NeoForge",
   forge: "Forge",
   quilt: "Quilt",

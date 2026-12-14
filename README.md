@@ -8,7 +8,8 @@
 An open-source Minecraft launcher written in Rust, with a Tauri v2 + React desktop UI
 ("Cinematic Surface"). **Alpha:** vanilla **1.8.9** and Fabric **1.21.4** install and launch
 end to end today, and supported Fabric versions get **Vulkan via VulkanMod** by default.
-Fabric profiles can also switch to a one-click **Sodium performance preset**.
+Fabric profiles can also switch to a one-click **Sodium performance preset**, and
+1.8.9 has a separate **Ornithe + Argentum** FPS profile.
 Microsoft sign-in, Forge/NeoForge, bundles and the in-game HUD are **not built yet**;
 Time-Machine snapshots currently cover profile and HUD settings only.
 
@@ -25,6 +26,7 @@ Not an official Minecraft product. Not approved by or associated with Mojang or 
 | ![shipped](https://img.shields.io/badge/shipped-2E56FF?style=flat-square) | **Fabric loader installs** | Fabric Meta resolution, version-JSON merge and Maven libraries with sidecar checksums. 1.21.4 verified. |
 | ![shipped](https://img.shields.io/badge/shipped-2E56FF?style=flat-square) | **Live console and safe log export** | Streams stdout/stderr, replays the current session, redacts paths, usernames and tokens by default. |
 | ![shipped](https://img.shields.io/badge/shipped-2E56FF?style=flat-square) | **Local profiles and accounts** | SQLite profiles and offline accounts in %APPDATA%\Vantage. No account required to launch. |
+| ![shipped](https://img.shields.io/badge/shipped-2E56FF?style=flat-square) | **Ornithe + Argentum (1.8.9)** | Separate Ornithe Gen 2 1.8.9 profile with OSL, Argentum and Pylon (LWJGL 3), running on Temurin 25. Jars are SHA-1 verified; Argentum is All Rights Reserved and downloaded on demand. Verified on 1.8.9. |
 | ![shipped](https://img.shields.io/badge/shipped-2E56FF?style=flat-square) | **Per-profile memory allocation** | RAM is persisted in SQLite and applied to the JVM -Xmx flag on launch. |
 | ![shipped](https://img.shields.io/badge/shipped-2E56FF?style=flat-square) | **Performance preset (Sodium)** | Fabric 1.16.5+ preset with Sodium, Lithium, FerriteCore, Krypton and Fabric API. Jars are SHA-1 verified and tracked in mods/.vantage-preset.json; Vulkan and the preset disable each other. Verified on 1.21.4. |
 | ![shipped](https://img.shields.io/badge/shipped-2E56FF?style=flat-square) | **Vanilla launch pipeline** | Piston Meta, SHA-1 assets, Temurin 8, JVM spawn and live logs. Verified on 1.8.9. |
@@ -130,10 +132,11 @@ pnpm readme:check                 # feature table matches the code
 - **M3 — Real vanilla launch (1.8.9)** ✅
 - **M4 — Fabric loader support + Vulkan renderer** ✅ *(VulkanMod auto-selected on supported Fabric versions)*
 - **M5 — Sodium performance preset** ✅ *(Fabric 1.16.5+; OpenGL only)*
-- **M6 — Forge/NeoForge + Microsoft auth** ⏳ *(auth blocked on an Azure public client ID)*
-- **M7 — Time-Machine snapshots (profile + HUD)** ✅ *(partial: instance files/mods pending)*
-- **M8 — Vantage Bundles** ⏳
-- **M9 — In-game HUD (JNI) + Right Shift overlay + auto-profiles** ⏳
+- **M6 — Ornithe + Argentum profile (1.8.9)** ✅ *(Temurin 25, Pylon + OSL + Argentum)*
+- **M7 — Forge/NeoForge + Microsoft auth** ⏳ *(auth blocked on an Azure public client ID)*
+- **M8 — Time-Machine snapshots (profile + HUD)** ✅ *(partial: instance files/mods pending)*
+- **M9 — Vantage Bundles** ⏳
+- **M10 — In-game HUD (JNI) + Right Shift overlay + auto-profiles** ⏳
 
 **Alpha → Beta** requires: Microsoft sign-in with keyring storage, NeoForge (or Forge) launching,
 working snapshots and bundle import/export, real one-click Crash Doctor fixes, and an in-game HUD

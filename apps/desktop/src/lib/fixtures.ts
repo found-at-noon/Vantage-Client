@@ -52,14 +52,15 @@ const makeProfile = (
   pinned: boolean,
 ): ProfileSummary => {
   const era = classifyEra(mcVersion);
+  const javaMajor = loader === "ornithe" ? 25 : requiredJava(era);
   return {
     id,
     name,
     mcVersion,
     era,
     loader,
-    javaMajor: requiredJava(era),
-    runtime: runtimeLabel(era),
+    javaMajor,
+    runtime: javaMajor === 25 ? "Temurin 25" : runtimeLabel(era),
     modCount,
     ramGb,
     hudPreset,
@@ -75,6 +76,7 @@ export const profiles: ProfileSummary[] = [
   makeProfile("tech-1122", "GTNH 1.12.2 Tech", "1.12.2", "forge", 82, 8, "Tech Grid", "4 days ago", true),
   makeProfile("vanilla-204", "Vanilla+ 1.20.4", "1.20.4", "fabric", 12, 4, "Clean", "Last week", false),
   makeProfile("legacy-1710", "Old Survival 1.7.10", "1.7.10", "forge", 26, 4, "Legacy Core", "3 weeks ago", false),
+  makeProfile("ornithe-189", "Hypixel 1.8.9 · Argentum", "1.8.9", "ornithe", 2, 3, "Minimal PvP", "Never", false),
 ];
 
 export const accounts: AccountSummary[] = [
@@ -99,6 +101,7 @@ const versionRow = (id: string, released: string, installed: boolean, pinned: bo
   const modern = era !== "legacy_pvp";
   const loaders: LoaderKind[] = ["vanilla", "forge", "vantage_core"];
   if (modern) loaders.push("fabric", "quilt");
+  if (id === "1.8.9") loaders.push("ornithe");
   if (era === "modern") loaders.push("neo_forge");
   return {
     id,
@@ -202,10 +205,15 @@ export function detectSignature(text: string): CrashSignature | null {
   return crashSignatures.find((sig) => sig.needles.some((needle) => haystack.includes(needle))) ?? null;
 }
 
-export function preflight(mcVersion: string, ramGb: number, modCount: number): PreflightReport {
+export function preflight(
+  mcVersion: string,
+  ramGb: number,
+  modCount: number,
+  loader: LoaderKind = "vanilla",
+): PreflightReport {
   const era = classifyEra(mcVersion);
-  const javaMajor = requiredJava(era);
-  const runtime = runtimeLabel(era);
+  const javaMajor = loader === "ornithe" ? 25 : requiredJava(era);
+  const runtime = javaMajor === 25 ? "Temurin 25" : runtimeLabel(era);
   const checks: PreflightReport["checks"] = [];
 
   checks.push({

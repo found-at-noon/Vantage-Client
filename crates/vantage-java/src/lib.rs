@@ -47,10 +47,18 @@ pub const fn required_java_major(era: McEra) -> u8 {
 /// Marketing-friendly runtime label used in the Preflight pill and inspector.
 #[must_use]
 pub const fn runtime_label(era: McEra) -> &'static str {
-    match era {
-        McEra::LegacyPvp => "Temurin 8",
-        McEra::Classic => "Temurin 17",
-        McEra::Modern | McEra::Snapshot => "Temurin 21",
+    runtime_label_for_major(required_java_major(era))
+}
+
+/// Runtime label for a resolved JVM major (loader overrides included).
+#[must_use]
+pub const fn runtime_label_for_major(major: u8) -> &'static str {
+    match major {
+        8 => "Temurin 8",
+        17 => "Temurin 17",
+        21 => "Temurin 21",
+        25 => "Temurin 25",
+        _ => "Temurin",
     }
 }
 

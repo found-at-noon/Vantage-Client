@@ -357,6 +357,9 @@ fn version_row(id: &str, released: &str, installed: bool, pinned: bool) -> Versi
         loaders.push(LoaderKind::Fabric);
         loaders.push(LoaderKind::Quilt);
     }
+    if id == "1.8.9" {
+        loaders.push(LoaderKind::Ornithe);
+    }
     if matches!(era, McEra::Modern) {
         loaders.push(LoaderKind::NeoForge);
     }
@@ -470,17 +473,39 @@ fn seed_widgets() -> Vec<HudWidgetDto> {
 // Commands
 // ---------------------------------------------------------------------------
 
+fn profile_java_major(loader: LoaderKind, era: McEra) -> u8 {
+    if loader == LoaderKind::Ornithe {
+        25
+    } else {
+        vantage_java::required_java_major(era)
+    }
+}
+
 fn summary_from(profile: &vantage_store::StoredProfile) -> ProfileSummary {
     let era = ease_era(&profile.mc_version);
+    let major = profile_java_major(profile.loader, era);
+    let mod_count = SERVICES.get().map_or(0, |services| {
+        let mods = services
+            .paths
+            .instances_dir()
+            .join(&profile.id)
+            .join("mods");
+        vantage_mods::preset_status(&mods)
+            .ok()
+            .flatten()
+            .map_or(0, |preset| {
+                u32::try_from(preset.mods.len()).unwrap_or(u32::MAX)
+            })
+    });
     ProfileSummary {
         id: profile.id.clone(),
         name: profile.name.clone(),
         mc_version: profile.mc_version.clone(),
         era,
         loader: profile.loader,
-        java_major: vantage_java::required_java_major(era),
-        runtime: vantage_java::runtime_label(era).to_owned(),
-        mod_count: 0,
+        java_major: major,
+        runtime: vantage_java::runtime_label_for_major(major).to_owned(),
+        mod_count,
         ram_gb: profile.ram_gb,
         hud_preset: profile.hud_preset.clone(),
         renderer: profile.renderer,
@@ -824,6 +849,62 @@ async fn install_performance_preset(
 }
 
 #[tauri::command]
+fn create_ornithe_profile() -> Result<ProfileSummary, UiError> {
+    let services = services()?;
+    if let Ok(existing) = services.store.profile("ornithe-189") {
+        return Ok(summary_from(&existing));
+    }
+    let profile = vantage_store::StoredProfile {
+        id: "ornithe-189".to_owned(),
+        name: "Hypixel 1.8.9 · Argentum".to_owned(),
+        mc_version: "1.8.9".to_owned(),
+        loader: LoaderKind::Ornithe,
+        ram_gb: 3,
+        hud_preset: "Minimal PvP".to_owned(),
+        renderer: RendererPreference::Auto,
+        last_played: "Never".to_owned(),
+        pinned: true,
+    };
+    services
+        .store
+        .insert_profile(&profile)
+        .map_err(|err| HostError::Storage(err.to_string()))?;
+    Ok(summary_from(&profile))
+}
+
+#[tauri::command]
+async fn install_argentum_preset(profile_id: String) -> Result<PerformancePresetStatus, UiError> {
+    let services = services()?;
+    let profile = services
+        .store
+        .profile(&profile_id)
+        .map_err(|err| HostError::Storage(err.to_string()))?;
+    let _ = capture_profile_snapshot(services, &profile, "Before Argentum preset");
+    let mods = mods_dir_for(services, &profile);
+    let manifest = vantage_mods::ensure_argentum(&services.downloader, &mods, &profile.mc_version)
+        .await
+        .map_err(UiError::from)?;
+    services
+        .store
+        .set_renderer(&profile.id, RendererPreference::Opengl)
+        .map_err(|err| HostError::Storage(err.to_string()))?;
+    Ok(PerformancePresetStatus {
+        preset: manifest.preset,
+        active: true,
+        mods: manifest
+            .mods
+            .into_iter()
+            .map(|item| PerformancePresetMod {
+                slug: item.slug,
+                version: item.version,
+                filename: item.filename,
+                sha1: item.sha1,
+            })
+            .collect(),
+    })
+}
+
+#[tauri::command]
 fn remove_performance_preset(profile_id: String) -> Result<(), UiError> {
     let services = services()?;
     let profile = services
@@ -841,10 +922,15 @@ fn remove_performance_preset(profile_id: String) -> Result<(), UiError> {
 
 /// Preflight Guard: validates JRE era, memory and mod load before launch.
 #[tauri::command]
-fn preflight(mc_version: String, ram_gb: u32, mod_count: u32) -> PreflightReport {
+fn preflight(
+    mc_version: String,
+    ram_gb: u32,
+    mod_count: u32,
+    loader: LoaderKind,
+) -> PreflightReport {
     let era = ease_era(&mc_version);
-    let major = vantage_loaders::preflight_java_major(&mc_version);
-    let runtime = vantage_java::runtime_label(era).to_owned();
+    let major = profile_java_major(loader, era);
+    let runtime = vantage_java::runtime_label_for_major(major).to_owned();
 
     let mut checks = Vec::new();
 
@@ -1070,7 +1156,7 @@ async fn launch_inner(profile_id: String) -> Result<ProfileSummary, UiError> {
 
     if !matches!(
         profile.loader,
-        LoaderKind::Vanilla | LoaderKind::VantageCore | LoaderKind::Fabric
+        LoaderKind::Vanilla | LoaderKind::VantageCore | LoaderKind::Fabric | LoaderKind::Ornithe
     ) {
         return Err(HostError::LoaderNotInstalled(format!("{:?}", profile.loader)).into());
     }
@@ -1304,6 +1390,8 @@ pub fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             performance_preset_status,
             install_performance_preset,
             remove_performance_preset,
+            create_ornithe_profile,
+            install_argentum_preset,
             preflight,
             crash_signatures,
             analyze_log,
@@ -1378,14 +1466,17 @@ mod tests {
 
     #[test]
     fn preflight_matches_era_rules() {
-        let legacy = preflight("1.8.9".to_owned(), 2, 0);
+        let legacy = preflight("1.8.9".to_owned(), 2, 0, LoaderKind::VantageCore);
         assert_eq!(legacy.java_major, 8);
         assert!(legacy.can_launch);
 
-        let modern = preflight("1.21.4".to_owned(), 6, 34);
+        let ornithe = preflight("1.8.9".to_owned(), 2, 2, LoaderKind::Ornithe);
+        assert_eq!(ornithe.java_major, 25);
+
+        let modern = preflight("1.21.4".to_owned(), 6, 34, LoaderKind::Fabric);
         assert_eq!(modern.java_major, 21);
 
-        let no_ram = preflight("1.21.4".to_owned(), 0, 0);
+        let no_ram = preflight("1.21.4".to_owned(), 0, 0, LoaderKind::Fabric);
         assert!(!no_ram.can_launch);
     }
 

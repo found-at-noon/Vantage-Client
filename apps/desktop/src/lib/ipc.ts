@@ -72,10 +72,10 @@ export const api = {
 
   versions: () => live<VersionRow[]>(() => commands.listVersions(), () => fx.versions),
 
-  preflight: (mcVersion: string, ramGb: number, modCount: number) =>
+  preflight: (mcVersion: string, ramGb: number, modCount: number, loader: LoaderKind) =>
     live<PreflightReport>(
-      () => commands.preflight(mcVersion, ramGb, modCount),
-      () => fx.preflight(mcVersion, ramGb, modCount),
+      () => commands.preflight(mcVersion, ramGb, modCount, loader),
+      () => fx.preflight(mcVersion, ramGb, modCount, loader),
     ),
 
   crashSignatures: () =>
@@ -154,6 +154,22 @@ export const api = {
     live<null>(
       () => commands.removePerformancePreset(profileId),
       () => null,
+    ),
+
+  createOrnitheProfile: () =>
+    live<ProfileSummary>(
+      () => commands.createOrnitheProfile(),
+      () => fx.profiles.find((profile) => profile.loader === "ornithe") ?? fx.profiles[0],
+    ),
+
+  installArgentumPreset: (profileId: string) =>
+    live<PerformancePresetStatus>(
+      () => commands.installArgentumPreset(profileId),
+      () => ({
+        preset: "argentum",
+        active: true,
+        mods: [],
+      }),
     ),
 
   rendererStatus: (

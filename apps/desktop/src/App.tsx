@@ -87,7 +87,12 @@ export default function App() {
     if (!activeProfile) return;
     let alive = true;
     void api
-      .preflight(activeProfile.mcVersion, activeProfile.ramGb, activeProfile.modCount)
+      .preflight(
+        activeProfile.mcVersion,
+        activeProfile.ramGb,
+        activeProfile.modCount,
+        activeProfile.loader,
+      )
       .then((report) => {
         if (alive) setPreflight(report);
       });

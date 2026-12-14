@@ -10,18 +10,22 @@ use vantage_launch::Paths;
 ///   cargo run -p vantage-launch --bin vantage-install -- 1.8.9 --prepare
 ///   cargo run -p vantage-launch --bin vantage-install -- 1.8.9 --run
 ///   cargo run -p vantage-launch --bin vantage-install -- 1.21.4 --fabric --performance --run
+///   cargo run -p vantage-launch --bin vantage-install -- 1.8.9 --ornithe --argentum --run
 #[tokio::main]
 async fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().collect();
     let version = args.get(1).cloned().unwrap_or_else(|| "1.8.9".to_owned());
     let prepare = args.iter().any(|arg| arg == "--prepare" || arg == "--run");
     let run = args.iter().any(|arg| arg == "--run");
-    let loader = if args.iter().any(|arg| arg == "--fabric") {
+    let loader = if args.iter().any(|arg| arg == "--ornithe") {
+        LoaderKind::Ornithe
+    } else if args.iter().any(|arg| arg == "--fabric") {
         LoaderKind::Fabric
     } else {
         LoaderKind::Vanilla
     };
     let performance = args.iter().any(|arg| arg == "--performance");
+    let argentum = args.iter().any(|arg| arg == "--argentum");
     let renderer = if performance || args.iter().any(|arg| arg == "--opengl") {
         RendererPreference::Opengl
     } else if args.iter().any(|arg| arg == "--vulkan") {
@@ -56,19 +60,8 @@ async fn main() -> Result<()> {
         return Ok(());
     }
 
-    if performance {
-        let mods = paths.instances_dir().join("smoke").join("mods");
-        let manifest = vantage_mods::ensure_performance(&downloader, &mods, &version).await?;
-        println!(
-            "performance preset: {} mods ({})",
-            manifest.mods.len(),
-            manifest
-                .mods
-                .iter()
-                .map(|item| item.slug.as_str())
-                .collect::<Vec<_>>()
-                .join(", ")
-        );
+    if performance || argentum {
+        install_preset(&downloader, &paths, &version, performance, argentum).await?;
     }
 
     let account = vantage_launch::Account {
@@ -118,5 +111,34 @@ async fn main() -> Result<()> {
         println!("smoke window elapsed");
     }
 
+    Ok(())
+}
+
+async fn install_preset(
+    downloader: &Downloader,
+    paths: &Paths,
+    version: &str,
+    performance: bool,
+    argentum: bool,
+) -> Result<()> {
+    let mods = paths.instances_dir().join("smoke").join("mods");
+    let manifest = if argentum {
+        vantage_mods::ensure_argentum(downloader, &mods, version).await?
+    } else if performance {
+        vantage_mods::ensure_performance(downloader, &mods, version).await?
+    } else {
+        return Ok(());
+    };
+    println!(
+        "{} preset: {} mods ({})",
+        manifest.preset,
+        manifest.mods.len(),
+        manifest
+            .mods
+            .iter()
+            .map(|item| item.slug.as_str())
+            .collect::<Vec<_>>()
+            .join(", ")
+    );
     Ok(())
 }

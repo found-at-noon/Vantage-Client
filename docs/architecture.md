@@ -69,9 +69,9 @@ Events: `download://progress`, `game://log`, `game://state`, `game://diagnosis`.
 1. **Profiles** come from SQLite (`vantage-store`); the UI no longer uses seeded profile objects.
 2. **Resolve** `version_manifest_v2.json` → version JSON (Piston Meta).
 3. **Download** client jar, library artifacts, native classifiers and the asset index, verifying SHA-1 and reusing verified files.
-4. **Loader merge (Fabric):** fetch the loader profile from Fabric Meta, flatten it onto the vanilla parent (child `mainClass` wins, arguments append, libraries dedupe by `group:artifact`), and resolve Maven libraries with `.sha1` sidecars when the profile omits a hash.
-5. **Provision** Temurin per era via Adoptium (SHA-256 verified zip, extracted under `java/temurin-<major>`).
-6. **Apply the renderer** (see section 6), then prepare the instance dir, extract natives and build argv (legacy `minecraftArguments` or modern `arguments`).
+4. **Loader merge (Fabric/Ornithe):** fetch the loader profile (Fabric Meta or Ornithe Meta v3), flatten it onto the vanilla parent (child `mainClass` wins, arguments append, libraries dedupe by `group:artifact`), and resolve Maven libraries with `.sha1` sidecars when the profile omits a hash. Ornithe Gen 2 additionally appends the `/v3/versions/gen2/libraries/<mc>` logging/Math upgrades and uses Fabric Loader with Calamus mappings.
+5. **Provision** Temurin per era via Adoptium (SHA-256 verified zip, extracted under `java/temurin-<major>`). Ornithe profiles use Temurin 25 so Argentum's `JAVA_25` Mixin config can load.
+6. **Apply the renderer** (see section 6), then prepare the instance dir, extract natives and build argv (legacy `minecraftArguments` or modern `arguments`). JVM profiles that supply only partial `arguments.jvm` still get `-cp` and `-Djava.library.path` injected.
 7. **Spawn** with `CREATE_NO_WINDOW`, pipe stdout/stderr into `game://log`, then emit `game://state` and `game://diagnosis` (Crash Doctor signature on non-zero exit).
 8. **Contributor smoke tool:** `cargo run -p vantage-launch --bin vantage-install -- 1.8.9 --run` installs and launches vanilla 1.8.9 headlessly. Add `--fabric`, `--vulkan` or `--opengl` for the modern path.
 
@@ -86,13 +86,15 @@ Events: `download://progress`, `game://log`, `game://state`, `game://diagnosis`.
 - VulkanMod 0.5.x overflows LWJGL's 64 KiB scratch stack on newer drivers, so Vulkan launches add `-Dorg.lwjgl.system.stackSize=256`.
 - Nothing is bundled: jars are fetched only on an explicit launch, and the UI states the third-party nature of VulkanMod.
 
-### Performance preset
+### Performance presets
 
 - The Fabric preset installs Fabric API, Sodium, Lithium, FerriteCore and Krypton from Modrinth for the exact game version, SHA-1 verified.
+- The 1.8.9 preset creates a separate Ornithe Gen 2 profile and installs Ornithe Standard Libraries, **Argentum** and **Pylon** (LWJGL 3), SHA-1 verified.
 - Ownership is recorded in `mods/.vantage-preset.json`; Vantage only removes jars it owns.
-- Installing the preset forces OpenGL and moves `VulkanMod` out of `mods`; selecting Vulkan moves the managed preset jars to `mods-disabled`. The two renderers never run together.
-- Removing the preset deletes its jars and returns the profile to `Auto`.
-- A Time-Machine snapshot is captured before installing or removing the preset.
+- Installing the Fabric preset forces OpenGL and moves `VulkanMod` out of `mods`; selecting Vulkan moves the managed preset jars to `mods-disabled`. The two renderers never run together.
+- Removing a preset deletes its jars and returns the profile to `Auto`; Ornithe profiles resolve back to OpenGL.
+- A Time-Machine snapshot is captured before installing or removing a preset.
+- Argentum is **All Rights Reserved**: it is downloaded on demand from Modrinth, never bundled or copied into Vantage manifests.
 - Mods are not yet part of the snapshot payload; the UI keeps that limitation explicit.
 
 ## 7. Time-Machine Snapshots
