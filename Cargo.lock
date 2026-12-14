@@ -4044,6 +4044,7 @@ dependencies = [
  "vantage-java",
  "vantage-launch",
  "vantage-loaders",
+ "vantage-mods",
  "vantage-snapshots",
  "vantage-store",
  "vantage-versions",
@@ -4117,6 +4118,7 @@ dependencies = [
  "vantage-downloader",
  "vantage-java",
  "vantage-loaders",
+ "vantage-mods",
  "vantage-versions",
  "zip",
 ]
@@ -4131,6 +4133,16 @@ dependencies = [
  "vantage-downloader",
  "vantage-java",
  "vantage-versions",
+]
+
+[[package]]
+name = "vantage-mods"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "thiserror 2.0.21",
+ "vantage-core",
+ "vantage-downloader",
 ]
 
 [[package]]

@@ -19,16 +19,17 @@
   - `vantage-versions` (`core`, `downloader`) — Piston Meta v2, era classification, asset index & rules.
   - `vantage-java` (`core`, `downloader`) — Isolated Adoptium Temurin JREs (Java 8/17/21+), system discovery, GC presets.
   - `vantage-loaders` (`core`, `downloader`, `versions`, `java`) — Loader installers + **Preflight Compatibility Guard**.
-  - `vantage-bundles` (`core`, `downloader`, `loaders`, `snapshots`) — `.vantage` JSON manifests + 6-char share codes (zero JARs), automatic pre-import snapshot.
+  - `vantage-mods` (`core`, `downloader`) - Modrinth metadata, verified mod jars, instance `mods` management and `VulkanMod` resolution.
+  - `vantage-bundles` (`core`, `downloader`, `loaders`, `snapshots`) - `.vantage` JSON manifests + 6-char share codes (zero JARs), automatic pre-import snapshot.
 - **Layer 3 (Entrypoints):**
-  - `vantage-launch` (`core`, `downloader`, `versions`, `java`) — Resolves a version, downloads it, extracts natives, provisions Temurin, builds the JVM argv and prepares a launch.
+  - `vantage-launch` (`core`, `downloader`, `versions`, `java`, `loaders`, `mods`) - Resolves a version, downloads it, extracts natives, provisions Temurin, applies the renderer, builds the JVM argv and prepares a launch.
   - `vantage-hud-core` (`core`, `ipc`) — Lean native HUD renderer (`tokio`/`reqwest`/`rusqlite`/`tauri` strictly banned).
   - `vantage-desktop` (`apps/desktop/src-tauri`) — Thin Tauri host wiring L0–L2 + `ipc`.
 
 ## 3. Signature Feature Data Flows
 1. **Preflight Guard:** `vantage-loaders` validates selected MC version era → required JRE (`vantage-java`) + loader/mod semver conflicts before launch; surfaces green `Ready` or amber inline fix.
 2. **Crash Doctor:** `vantage-desktop` pipes JVM stdout/stderr + exit code into `vantage-diagnostics` in real time, emitting structured root cause + 1-click fix actions.
-3. **Time-Machine Snapshots:** `vantage-snapshots` automatically records pre-mutation snapshots before mod updates, bundle imports, or HUD preset overwrites.
+3. **Time-Machine Snapshots:** `vantage-snapshots` records profile + HUD state before version installs and on manual capture; mod updates and bundle imports will hook in when those land.
 4. **Vantage Bundles:** `vantage-bundles` exports/imports Modrinth/CurseForge IDs + SHA hashes + HUD layout without copyrighted JARs.
 5. **Live HUD Sync & Auto-Profiles:** Desktop HUD Studio and `vantage-hud-core` exchange versioned `HudLayout` updates over authenticated `vantage-ipc`; `vantage-hud-core` auto-switches presets on server address or MC version match.
 
@@ -70,11 +71,22 @@ Events: `download://progress`, `game://log`, `game://state`, `game://diagnosis`.
 3. **Download** client jar, library artifacts, native classifiers and the asset index, verifying SHA-1 and reusing verified files.
 4. **Loader merge (Fabric):** fetch the loader profile from Fabric Meta, flatten it onto the vanilla parent (child `mainClass` wins, arguments append, libraries dedupe by `group:artifact`), and resolve Maven libraries with `.sha1` sidecars when the profile omits a hash.
 5. **Provision** Temurin per era via Adoptium (SHA-256 verified zip, extracted under `java/temurin-<major>`).
-5. **Prepare** the instance dir, extract natives, build argv (legacy `minecraftArguments` or modern `arguments`).
-6. **Spawn** with `CREATE_NO_WINDOW`, pipe stdout/stderr into `game://log`, then emit `game://state` and `game://diagnosis` (Crash Doctor signature on non-zero exit).
-7. **Contributor smoke tool:** `cargo run -p vantage-launch --bin vantage-install -- 1.8.9 --run` installs and launches vanilla 1.8.9 headlessly.
+6. **Apply the renderer** (see section 6), then prepare the instance dir, extract natives and build argv (legacy `minecraftArguments` or modern `arguments`).
+7. **Spawn** with `CREATE_NO_WINDOW`, pipe stdout/stderr into `game://log`, then emit `game://state` and `game://diagnosis` (Crash Doctor signature on non-zero exit).
+8. **Contributor smoke tool:** `cargo run -p vantage-launch --bin vantage-install -- 1.8.9 --run` installs and launches vanilla 1.8.9 headlessly. Add `--fabric`, `--vulkan` or `--opengl` for the modern path.
 
-## 6. Time-Machine Snapshots
+## 6. Renderer Selection (OpenGL / Vulkan)
+
+- Every profile stores `renderer = auto | vulkan | opengl` in SQLite (`auto` is the default and the migration value for existing profiles).
+- `vantage-mods` ships the support matrix: `VulkanMod` only applies to Fabric/Quilt on Minecraft **1.18.2+**. Legacy OpenGL titles (1.8.9, 1.12.2) are always OpenGL.
+- `Auto` resolves to Vulkan only when both the version/loader matrix matches **and** the OS exposes a Vulkan loader (`vulkan-1.dll` on Windows, `libvulkan.so.1` on Linux).
+- On a Vulkan launch, Vantage queries Modrinth for the newest `VulkanMod` build for that exact game version and loader, downloads the jar into `instances/<id>/mods`, and SHA-1 verifies it. Old VulkanMod jars are removed after a successful update.
+- Switching to OpenGL moves Vantage-managed `VulkanMod*.jar` files into `instances/<id>/mods-disabled` instead of deleting them.
+- An explicit Vulkan choice on an unsupported version or machine fails with a clear error; an `Auto` fallback logs the reason and continues on OpenGL.
+- VulkanMod 0.5.x overflows LWJGL's 64 KiB scratch stack on newer drivers, so Vulkan launches add `-Dorg.lwjgl.system.stackSize=256`.
+- Nothing is bundled: jars are fetched only on an explicit launch, and the UI states the third-party nature of VulkanMod.
+
+## 7. Time-Machine Snapshots
 
 - `vantage-snapshots` keeps a SQLite index at `%APPDATA%\Vantage\snapshots.db`.
 - A snapshot stores the profile summary and the persisted HUD layout as JSON.

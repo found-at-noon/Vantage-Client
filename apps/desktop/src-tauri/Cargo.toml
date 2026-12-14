@@ -33,6 +33,7 @@ vantage-ipc.workspace = true
 vantage-java.workspace = true
 vantage-launch.workspace = true
 vantage-loaders.workspace = true
+vantage-mods.workspace = true
 vantage-snapshots.workspace = true
 vantage-store.workspace = true
 vantage-versions.workspace = true

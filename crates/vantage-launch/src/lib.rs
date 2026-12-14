@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 use thiserror::Error;
-use vantage_core::{LoaderKind, UiError};
+use vantage_core::{LoaderKind, RendererPreference, UiError};
 use vantage_downloader::Downloader;
 use vantage_versions::{LaunchContext, LaunchSpec, VersionJson};
 
@@ -18,8 +18,14 @@ pub enum Error {
     Java(#[from] vantage_java::Error),
     #[error(transparent)]
     Loaders(#[from] vantage_loaders::Error),
+    #[error(transparent)]
+    Mods(#[from] vantage_mods::Error),
     #[error("loader {0} is not supported yet")]
     UnsupportedLoader(String),
+    #[error("VulkanMod does not support Minecraft {0} on this loader")]
+    VulkanUnsupported(String),
+    #[error("no Vulkan loader was found on this system")]
+    VulkanUnavailable,
     #[error("I/O error at {path}: {source}")]
     Io {
         path: String,
@@ -144,6 +150,14 @@ pub struct Account {
 pub struct PreparedLaunch {
     pub spec: LaunchSpec,
     pub version: VersionJson,
+    pub renderer: RendererChoice,
+}
+
+/// The renderer that will actually run after `Auto` resolution and mod setup.
+#[derive(Debug, Clone)]
+pub struct RendererChoice {
+    pub renderer: RendererPreference,
+    pub detail: String,
 }
 
 #[derive(Deserialize)]
@@ -376,6 +390,7 @@ pub struct LaunchRequest<'a> {
     pub version_id: &'a str,
     pub ram_gb: u32,
     pub loader: LoaderKind,
+    pub renderer: RendererPreference,
     pub account: &'a Account,
     pub launcher_version: &'a str,
 }
@@ -433,6 +448,16 @@ where
         source,
     })?;
 
+    let renderer = apply_renderer(
+        downloader,
+        &game_dir,
+        version_id,
+        request.loader,
+        request.renderer,
+        on_progress,
+    )
+    .await?;
+
     let version_jar = paths.version_jar(version_id);
     let ctx = LaunchContext {
         java: &java,
@@ -446,7 +471,13 @@ where
         ram_gb: request.ram_gb,
         launcher_version: request.launcher_version,
     };
-    let spec = vantage_versions::build_launch(&version, &ctx);
+    let mut spec = vantage_versions::build_launch(&version, &ctx);
+    if renderer.renderer == RendererPreference::Vulkan {
+        // VulkanMod 0.5.x overflows LWJGL's 64 KiB scratch stack while
+        // enumerating device extensions on newer drivers.
+        spec.args
+            .insert(0, "-Dorg.lwjgl.system.stackSize=256".to_owned());
+    }
 
     on_progress(Progress {
         phase: "launch",
@@ -455,7 +486,86 @@ where
         label: format!("{version_id} · {era:?}"),
     });
 
-    Ok(PreparedLaunch { spec, version })
+    Ok(PreparedLaunch {
+        spec,
+        version,
+        renderer,
+    })
+}
+
+/// Applies the profile renderer preference to the instance's `mods` folder.
+///
+/// `Auto` uses `VulkanMod` when the version/loader support it and a Vulkan loader
+/// exists, otherwise OpenGL. An explicit Vulkan choice is an error when it
+/// cannot be honoured; an `Auto` fallback never blocks the launch.
+async fn apply_renderer<P>(
+    downloader: &Downloader,
+    game_dir: &Path,
+    version_id: &str,
+    loader: LoaderKind,
+    preference: RendererPreference,
+    on_progress: &P,
+) -> Result<RendererChoice, Error>
+where
+    P: Fn(Progress) + Sync,
+{
+    let mods_dir = game_dir.join("mods");
+    let supported = vantage_mods::vulkan_supported(version_id, loader);
+    let runtime = vantage_mods::vulkan_runtime_available();
+
+    if preference == RendererPreference::Opengl
+        || (preference == RendererPreference::Auto && !(supported && runtime))
+    {
+        let _ = vantage_mods::disable(&mods_dir)?;
+        let detail = if !supported {
+            "OpenGL · VulkanMod does not support this version".to_owned()
+        } else if !runtime {
+            "OpenGL · no Vulkan loader on this system".to_owned()
+        } else {
+            "OpenGL".to_owned()
+        };
+        return Ok(RendererChoice {
+            renderer: RendererPreference::Opengl,
+            detail,
+        });
+    }
+
+    if preference == RendererPreference::Vulkan && !supported {
+        return Err(Error::VulkanUnsupported(version_id.to_owned()));
+    }
+    if preference == RendererPreference::Vulkan && !runtime {
+        return Err(Error::VulkanUnavailable);
+    }
+
+    on_progress(Progress {
+        phase: "renderer",
+        done: 0,
+        total: 1,
+        label: "VulkanMod".to_owned(),
+    });
+
+    match vantage_mods::latest_vulkan(downloader, version_id, loader).await {
+        Ok(build) => {
+            vantage_mods::install(downloader, &mods_dir, &build).await?;
+            Ok(RendererChoice {
+                renderer: RendererPreference::Vulkan,
+                detail: build.name,
+            })
+        }
+        Err(error) if preference == RendererPreference::Auto => {
+            if vantage_mods::vulkan_installed(&mods_dir) {
+                return Ok(RendererChoice {
+                    renderer: RendererPreference::Vulkan,
+                    detail: "VulkanMod (cached)".to_owned(),
+                });
+            }
+            Ok(RendererChoice {
+                renderer: RendererPreference::Opengl,
+                detail: format!("OpenGL · VulkanMod unavailable ({error})"),
+            })
+        }
+        Err(error) => Err(error.into()),
+    }
 }
 
 fn extract_natives(

@@ -105,6 +105,16 @@
       }
     },
     {
+      "id": "vulkan-renderer",
+      "name": "Vulkan renderer (VulkanMod)",
+      "status": "shipped",
+      "note": "Auto installs and SHA-1 verifies VulkanMod for Fabric/Quilt 1.18.2+ when a Vulkan loader exists; 1.8.9 and 1.12.2 stay OpenGL. Verified on 1.21.4.",
+      "evidence": {
+        "paths": ["crates/vantage-mods", "crates/vantage-launch"],
+        "bindings": ["setProfileRenderer", "rendererStatus"]
+      }
+    },
+    {
       "id": "forge-neoforge",
       "name": "Forge and NeoForge installs",
       "status": "planned",

@@ -13,7 +13,7 @@ use std::thread;
 
 use serde::{Deserialize, Serialize};
 use tauri::Emitter;
-use vantage_core::{Anchor9, LoaderKind, McEra, UiError};
+use vantage_core::{Anchor9, LoaderKind, McEra, RendererPreference, UiError};
 
 /// Global app handle, captured once during setup so commands never need
 /// `AppHandle` parameters (keeps specta annotations simple and macro-safe).
@@ -150,8 +150,21 @@ pub struct ProfileSummary {
     pub mod_count: u32,
     pub ram_gb: u32,
     pub hud_preset: String,
+    #[serde(default)]
+    pub renderer: RendererPreference,
     pub last_played: String,
     pub pinned: bool,
+}
+
+/// Renderer capabilities for the selected version + profile preference.
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct RendererStatus {
+    pub preference: RendererPreference,
+    pub resolved: RendererPreference,
+    pub vulkan_supported: bool,
+    pub vulkan_runtime: bool,
+    pub note: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
@@ -453,6 +466,7 @@ fn summary_from(profile: &vantage_store::StoredProfile) -> ProfileSummary {
         mod_count: 0,
         ram_gb: profile.ram_gb,
         hud_preset: profile.hud_preset.clone(),
+        renderer: profile.renderer,
         last_played: profile.last_played.clone(),
         pinned: profile.pinned,
     }
@@ -642,6 +656,7 @@ fn restore_snapshot(snapshot_id: u32) -> Result<ProfileSummary, UiError> {
         loader: summary.loader,
         ram_gb: summary.ram_gb,
         hud_preset: summary.hud_preset,
+        renderer: summary.renderer,
         last_played: summary.last_played,
         pinned: summary.pinned,
     };
@@ -669,6 +684,52 @@ fn set_profile_ram(profile_id: String, ram_gb: u32) -> Result<(), UiError> {
         .set_ram_gb(&profile_id, ram_gb)
         .map_err(|err| HostError::Storage(err.to_string()))?;
     Ok(())
+}
+
+#[tauri::command]
+fn set_profile_renderer(profile_id: String, renderer: RendererPreference) -> Result<(), UiError> {
+    let services = services()?;
+    services
+        .store
+        .set_renderer(&profile_id, renderer)
+        .map_err(|err| HostError::Storage(err.to_string()))?;
+    Ok(())
+}
+
+/// Reports whether `VulkanMod` can run for this version and what `Auto` resolves to.
+#[tauri::command]
+fn renderer_status(
+    mc_version: String,
+    loader: LoaderKind,
+    preference: RendererPreference,
+) -> RendererStatus {
+    let supported = vantage_mods::vulkan_supported(&mc_version, loader);
+    let runtime = vantage_mods::vulkan_runtime_available();
+    let resolved = vantage_mods::resolve_renderer(preference, &mc_version, loader);
+    let note = if !supported {
+        "OpenGL only — VulkanMod needs 1.18.2+ on Fabric.".to_owned()
+    } else if !runtime {
+        "No Vulkan loader found on this system; OpenGL will be used.".to_owned()
+    } else {
+        match preference {
+            RendererPreference::Auto => {
+                "VulkanMod installs and verifies automatically on launch.".to_owned()
+            }
+            RendererPreference::Vulkan => {
+                "VulkanMod is downloaded and SHA-1 verified on launch.".to_owned()
+            }
+            RendererPreference::Opengl => {
+                "OpenGL forced; Vantage keeps VulkanMod out of mods.".to_owned()
+            }
+        }
+    };
+    RendererStatus {
+        preference,
+        resolved,
+        vulkan_supported: supported,
+        vulkan_runtime: runtime,
+        note,
+    }
 }
 
 /// Preflight Guard: validates JRE era, memory and mod load before launch.
@@ -928,6 +989,7 @@ async fn launch_inner(profile_id: String) -> Result<ProfileSummary, UiError> {
             version_id: &profile.mc_version,
             ram_gb: profile.ram_gb,
             loader: profile.loader,
+            renderer: profile.renderer,
             account: &vantage_launch::Account {
                 name: account.name.clone(),
                 uuid: account.uuid.clone(),
@@ -979,6 +1041,21 @@ fn spawn_game(
     if let Ok(mut guard) = game_log().lock() {
         guard.clear();
     }
+
+    let renderer_line = format!("[Vantage] Renderer: {}", prepared.renderer.detail);
+    if let Ok(mut guard) = game_log().lock() {
+        guard.push(GameLogLine {
+            level: "vantage".to_owned(),
+            line: renderer_line.clone(),
+        });
+    }
+    let _ = app.emit(
+        "game://log",
+        GameLogLine {
+            level: "vantage".to_owned(),
+            line: renderer_line,
+        },
+    );
 
     let log = Arc::new(Mutex::new(String::new()));
     let mut readers = Vec::new();
@@ -1115,6 +1192,8 @@ pub fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             list_snapshots,
             restore_snapshot,
             set_profile_ram,
+            set_profile_renderer,
+            renderer_status,
             preflight,
             crash_signatures,
             analyze_log,

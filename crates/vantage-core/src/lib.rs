@@ -37,6 +37,29 @@ pub enum LoaderKind {
     Vanilla,
 }
 
+/// Renderer preference stored per profile. `Auto` prefers `VulkanMod` when the
+/// game version and loader support it, otherwise OpenGL.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+pub enum RendererPreference {
+    #[default]
+    Auto,
+    Vulkan,
+    Opengl,
+}
+
+impl RendererPreference {
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::Vulkan => "vulkan",
+            Self::Opengl => "opengl",
+        }
+    }
+}
+
 /// 9-point responsive screen anchoring for resolution-independent HUD widgets.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

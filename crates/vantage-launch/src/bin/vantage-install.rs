@@ -1,7 +1,7 @@
 use anyhow::Result;
 use std::process::{Command, Stdio};
 use std::time::Duration;
-use vantage_core::LoaderKind;
+use vantage_core::{LoaderKind, RendererPreference};
 use vantage_downloader::Downloader;
 use vantage_launch::Paths;
 
@@ -19,6 +19,13 @@ async fn main() -> Result<()> {
         LoaderKind::Fabric
     } else {
         LoaderKind::Vanilla
+    };
+    let renderer = if args.iter().any(|arg| arg == "--opengl") {
+        RendererPreference::Opengl
+    } else if args.iter().any(|arg| arg == "--vulkan") {
+        RendererPreference::Vulkan
+    } else {
+        RendererPreference::Auto
     };
 
     let paths = Paths::new(Paths::default_root());
@@ -59,6 +66,7 @@ async fn main() -> Result<()> {
             version_id: &version,
             ram_gb: 2,
             loader,
+            renderer,
             account: &account,
             launcher_version: "0.1.0",
         },
@@ -69,6 +77,10 @@ async fn main() -> Result<()> {
     .await?;
 
     println!("java: {}", prepared.spec.java.display());
+    println!(
+        "renderer: {:?} ({})",
+        prepared.renderer.renderer, prepared.renderer.detail
+    );
     println!("cwd:  {}", prepared.spec.cwd.display());
     println!("args:");
     for arg in &prepared.spec.args {

@@ -7,8 +7,9 @@
 
 An open-source Minecraft launcher written in Rust, with a Tauri v2 + React desktop UI
 ("Cinematic Surface"). **Alpha:** vanilla **1.8.9** and Fabric **1.21.4** install and launch
-end to end today. Microsoft sign-in, Forge/NeoForge, snapshots, bundles and the in-game HUD
-are **not built yet**.
+end to end today, and supported Fabric versions get **Vulkan via VulkanMod** by default.
+Microsoft sign-in, Forge/NeoForge, bundles and the in-game HUD are **not built yet**;
+Time-Machine snapshots currently cover profile and HUD settings only.
 
 Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft.
 
@@ -25,6 +26,7 @@ Not an official Minecraft product. Not approved by or associated with Mojang or 
 | ![shipped](https://img.shields.io/badge/shipped-2E56FF?style=flat-square) | **Local profiles and accounts** | SQLite profiles and offline accounts in %APPDATA%\Vantage. No account required to launch. |
 | ![shipped](https://img.shields.io/badge/shipped-2E56FF?style=flat-square) | **Per-profile memory allocation** | RAM is persisted in SQLite and applied to the JVM -Xmx flag on launch. |
 | ![shipped](https://img.shields.io/badge/shipped-2E56FF?style=flat-square) | **Vanilla launch pipeline** | Piston Meta, SHA-1 assets, Temurin 8, JVM spawn and live logs. Verified on 1.8.9. |
+| ![shipped](https://img.shields.io/badge/shipped-2E56FF?style=flat-square) | **Vulkan renderer (VulkanMod)** | Auto installs and SHA-1 verifies VulkanMod for Fabric/Quilt 1.18.2+ when a Vulkan loader exists; 1.8.9 and 1.12.2 stay OpenGL. Verified on 1.21.4. |
 | ![partial](https://img.shields.io/badge/partial-FBBF24?style=flat-square) | **Crash Doctor** | Signatures and exit-code diagnosis are real. One-click fixes are UI-only and do not mutate the profile yet. |
 | ![partial](https://img.shields.io/badge/partial-FBBF24?style=flat-square) | **HUD Studio (desktop)** | 8px snap grid, 9-point anchors and layout sync exist in the launcher. The in-game overlay is not built. |
 | ![partial](https://img.shields.io/badge/partial-FBBF24?style=flat-square) | **Preflight Guard** | Era-aware Java mapping and runtime/heap checks are real. Loader and mod conflict validation is not implemented. |
@@ -124,7 +126,7 @@ pnpm readme:check                 # feature table matches the code
 - **M1 — Workspace + token pipeline** ✅
 - **M2 — Desktop UI + typed IPC** ✅
 - **M3 — Real vanilla launch (1.8.9)** ✅
-- **M4 — Fabric loader support (1.21.4)** ✅
+- **M4 — Fabric loader support + Vulkan renderer** ✅ *(VulkanMod auto-selected on supported Fabric versions)*
 - **M5 — Forge/NeoForge + Microsoft auth** ⏳ *(auth blocked on an Azure public client ID)*
 - **M6 — Time-Machine snapshots (profile + HUD)** ✅ *(partial: instance files/mods pending)*
 - **M7 — Vantage Bundles** ⏳

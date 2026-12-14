@@ -10,8 +10,11 @@ import type {
   GameStateEvent,
   HudSyncStatus,
   HudWidget,
+  LoaderKind,
   PreflightReport,
   ProfileSummary,
+  RendererPreference,
+  RendererStatus,
   ShareCodeResult,
   SnapshotSummary,
   VersionRow,
@@ -118,6 +121,52 @@ export const api = {
     live<null>(
       () => commands.setProfileRam(profileId, ramGb),
       () => null,
+    ),
+
+  setProfileRenderer: (profileId: string, renderer: RendererPreference) =>
+    live<null>(
+      () => commands.setProfileRenderer(profileId, renderer),
+      () => {
+        const profile = fx.profiles.find((item) => item.id === profileId);
+        if (profile) profile.renderer = renderer;
+        return null;
+      },
+    ),
+
+  rendererStatus: (
+    mcVersion: string,
+    loader: LoaderKind,
+    preference: RendererPreference,
+  ) =>
+    live<RendererStatus>(
+      () => commands.rendererStatus(mcVersion, loader, preference),
+      () => {
+        const [major = 0, minor = 0, patch = 0] = mcVersion
+          .split("-")[0]
+          .split(".")
+          .map((part) => Number.parseInt(part, 10));
+        const supported =
+          (loader === "fabric" || loader === "quilt") &&
+          (major > 1 || minor > 18 || (minor === 18 && patch >= 2));
+        const vulkanRuntime = true;
+        const resolved: RendererPreference =
+          preference === "auto"
+            ? supported && vulkanRuntime
+              ? "vulkan"
+              : "opengl"
+            : preference;
+        return {
+          preference,
+          resolved,
+          vulkanSupported: supported,
+          vulkanRuntime,
+          note: !supported
+            ? "OpenGL only - VulkanMod needs 1.18.2+ on Fabric."
+            : preference === "opengl"
+              ? "OpenGL forced; Vantage keeps VulkanMod out of mods."
+              : "VulkanMod installs and verifies automatically on launch.",
+        };
+      },
     ),
 
   listSnapshots: (profileId: string) =>

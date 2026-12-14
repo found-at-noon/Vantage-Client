@@ -63,6 +63,7 @@ const makeProfile = (
     modCount,
     ramGb,
     hudPreset,
+    renderer: "auto",
     lastPlayed,
     pinned,
   };

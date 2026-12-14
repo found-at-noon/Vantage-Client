@@ -1,7 +1,7 @@
 import * as Tabs from "@radix-ui/react-tabs";
 import { Download, History, Play, RotateCcw, Search, Share2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import { CheckRow, Pill, Toggle } from "../components/common";
+import { CheckRow, Pill, Segmented, Toggle } from "../components/common";
 import { api } from "../lib/ipc";
 import { eraLabels, eraTone, hudLabels } from "../lib/labels";
 import type {
@@ -9,6 +9,8 @@ import type {
   McEra,
   PreflightReport,
   ProfileSummary,
+  RendererPreference,
+  RendererStatus,
   ShareCodeResult,
   SnapshotSummary,
   VersionRow,
@@ -74,6 +76,7 @@ export function VersionsScreen({
   const [mods, setMods] = useState(sampleMods);
   const [snapshots, setSnapshots] = useState<SnapshotSummary[]>([]);
   const [snapshotsLoading, setSnapshotsLoading] = useState(false);
+  const [rendererStatus, setRendererStatus] = useState<RendererStatus | null>(null);
 
   const filtered = useMemo(() => {
     const needle = query.trim().toLowerCase();
@@ -95,8 +98,11 @@ export function VersionsScreen({
 
   const selected = versions.find((version) => version.id === selectedId) ?? versions[0];
   const modCount = profiles.find((profile) => profile.mcVersion === selected?.id)?.modCount ?? 0;
-  const selectedProfileId =
-    profiles.find((profile) => profile.mcVersion === selected?.id)?.id ?? null;
+  const selectedProfile =
+    profiles.find((profile) => profile.mcVersion === selected?.id) ?? null;
+  const selectedProfileId = selectedProfile?.id ?? null;
+  const selectedRenderer = selectedProfile?.renderer ?? "auto";
+  const selectedLoader = selectedProfile?.loader ?? "vanilla";
 
   const loadSnapshots = () => {
     if (!selectedProfileId) {
@@ -137,6 +143,19 @@ export function VersionsScreen({
       alive = false;
     };
   }, [selected, modCount]);
+
+  useEffect(() => {
+    if (!selected) return;
+    let alive = true;
+    void api
+      .rendererStatus(selected.id, selectedLoader, selectedRenderer)
+      .then((next) => {
+        if (alive) setRendererStatus(next);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [selected, selectedLoader, selectedRenderer]);
 
   useEffect(() => {
     let alive = true;
@@ -355,9 +374,11 @@ export function VersionsScreen({
                       <span className="kv-v mono">{selected.runtime}</span>
                     </div>
                     <div className="kv-row">
-                      <span className="kv-k">OpenGL Path</span>
+                      <span className="kv-k">Renderer</span>
                       <span className="kv-v mono">
-                        {selected.era === "legacy_pvp" ? "2.1 fallback" : "3.3+ core"}
+                        {rendererStatus?.resolved === "vulkan"
+                          ? "Vulkan (VulkanMod)"
+                          : `OpenGL · ${selected.era === "legacy_pvp" ? "2.1 fallback" : "3.3+ core"}`}
                       </span>
                     </div>
                     <div className="kv-row">
@@ -389,6 +410,56 @@ export function VersionsScreen({
                           </button>
                         );
                       })}
+                    </div>
+                  </div>
+
+                  <div>
+                    <div className="flex items-center justify-between mb-1">
+                      <span className="eyebrow">Renderer</span>
+                      {rendererStatus ? (
+                        <Pill
+                          tone={rendererStatus.resolved === "vulkan" ? "ready" : "guide"}
+                          dot
+                          mono
+                        >
+                          {rendererStatus.resolved === "vulkan" ? "Vulkan" : "OpenGL"}
+                        </Pill>
+                      ) : null}
+                    </div>
+                    <Segmented<RendererPreference>
+                      options={[
+                        { value: "auto", label: "Auto" },
+                        { value: "vulkan", label: "Vulkan" },
+                        { value: "opengl", label: "OpenGL" },
+                      ]}
+                      value={selectedRenderer}
+                      onChange={(next) => {
+                        if (!selectedProfile) {
+                          onNotify("No profile exists for this version yet");
+                          return;
+                        }
+                        void api
+                          .setProfileRenderer(selectedProfile.id, next)
+                          .then(() => {
+                            onProfileRestored();
+                            return api.rendererStatus(
+                              selected.id,
+                              selectedProfile.loader,
+                              next,
+                            );
+                          })
+                          .then(setRendererStatus)
+                          .catch((err: unknown) =>
+                            onNotify(
+                              err instanceof Error ? err.message : "Renderer update failed",
+                            ),
+                          );
+                      }}
+                    />
+                    <div className="row-sub mt-1">
+                      {selectedProfile
+                        ? (rendererStatus?.note ?? "Checking Vulkan support…")
+                        : "Create a profile to choose a renderer."}
                     </div>
                   </div>
 

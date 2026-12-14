@@ -11,6 +11,7 @@ members = [
     "crates/vantage-versions",
     "crates/vantage-java",
     "crates/vantage-loaders",
+    "crates/vantage-mods",
     "crates/vantage-bundles",
     "crates/vantage-launch",
     "crates/vantage-hud-core",
@@ -49,6 +50,7 @@ vantage-ipc = { path = "crates/vantage-ipc" }
 vantage-versions = { path = "crates/vantage-versions" }
 vantage-java = { path = "crates/vantage-java" }
 vantage-loaders = { path = "crates/vantage-loaders" }
+vantage-mods = { path = "crates/vantage-mods" }
 vantage-bundles = { path = "crates/vantage-bundles" }
 vantage-launch = { path = "crates/vantage-launch" }
 

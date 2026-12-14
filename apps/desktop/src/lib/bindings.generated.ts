@@ -10,15 +10,18 @@ export const commands = {
 	appInfo: (options?: InvokeOptions) => __TAURI_INVOKE<AppInfo>("app_info", undefined, options),
 	/** Saved accounts. Tokens for Microsoft accounts live in the OS keyring only. */
 	listAccounts: (options?: InvokeOptions) => __TAURI_INVOKE<AccountSummary[]>("list_accounts", undefined, options),
-	listProfiles: (options?: InvokeOptions) => __TAURI_INVOKE<ProfileSummary[]>("list_profiles", undefined, options),
+	listProfiles: (options?: InvokeOptions) => __TAURI_INVOKE<ProfileSummary_Serialize[]>("list_profiles", undefined, options),
 	listVersions: (options?: InvokeOptions) => __TAURI_INVOKE<VersionRow[]>("list_versions", undefined, options),
 	/** Downloads a Minecraft version, its libraries and all asset objects. */
 	installVersion: (version: string, options?: InvokeOptions) => __TAURI_INVOKE<number>("install_version", { version }, options),
 	recentLogs: (options?: InvokeOptions) => __TAURI_INVOKE<GameLogLine[]>("recent_logs", undefined, options),
 	createSnapshot: (profileId: string, reason: string, options?: InvokeOptions) => __TAURI_INVOKE<SnapshotSummary>("create_snapshot", { profileId, reason }, options),
 	listSnapshots: (profileId: string, options?: InvokeOptions) => __TAURI_INVOKE<SnapshotSummary[]>("list_snapshots", { profileId }, options),
-	restoreSnapshot: (snapshotId: number, options?: InvokeOptions) => __TAURI_INVOKE<ProfileSummary>("restore_snapshot", { snapshotId }, options),
+	restoreSnapshot: (snapshotId: number, options?: InvokeOptions) => __TAURI_INVOKE<ProfileSummary_Serialize>("restore_snapshot", { snapshotId }, options),
 	setProfileRam: (profileId: string, ramGb: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_profile_ram", { profileId, ramGb }, options),
+	setProfileRenderer: (profileId: string, renderer: RendererPreference, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_profile_renderer", { profileId, renderer }, options),
+	/** Reports whether VulkanMod can run for this version and what `Auto` resolves to. */
+	rendererStatus: (mcVersion: string, loader: LoaderKind, preference: RendererPreference, options?: InvokeOptions) => __TAURI_INVOKE<RendererStatus>("renderer_status", { mcVersion, loader, preference }, options),
 	/** Preflight Guard: validates JRE era, memory and mod load before launch. */
 	preflight: (mcVersion: string, ramGb: number, modCount: number, options?: InvokeOptions) => __TAURI_INVOKE<PreflightReport>("preflight", { mcVersion, ramGb, modCount }, options),
 	/** The shipped Crash Doctor ruleset, rendered in Console. */
@@ -35,7 +38,7 @@ export const commands = {
 	/** Accepts a layout from HUD Studio, persists it, and reports the wire size. */
 	syncHudLayout: (widgets: HudWidgetDto[], options?: InvokeOptions) => __TAURI_INVOKE<HudSyncStatus>("sync_hud_layout", { widgets }, options),
 	/** Launches a profile for real: install, provision Java, spawn, stream logs. */
-	launchProfile: (profileId: string, options?: InvokeOptions) => __TAURI_INVOKE<ProfileSummary>("launch_profile", { profileId }, options),
+	launchProfile: (profileId: string, options?: InvokeOptions) => __TAURI_INVOKE<ProfileSummary_Serialize>("launch_profile", { profileId }, options),
 };
 
 /** Events */
@@ -205,7 +208,9 @@ export type PreflightReport = {
 	score: number,
 };
 
-export type ProfileSummary = {
+export type ProfileSummary = ProfileSummary_Serialize | ProfileSummary_Deserialize;
+
+export type ProfileSummary_Deserialize = {
 	id: string,
 	name: string,
 	mcVersion: string,
@@ -216,8 +221,40 @@ export type ProfileSummary = {
 	modCount: number,
 	ramGb: number,
 	hudPreset: string,
+	renderer?: RendererPreference,
 	lastPlayed: string,
 	pinned: boolean,
+};
+
+export type ProfileSummary_Serialize = {
+	id: string,
+	name: string,
+	mcVersion: string,
+	era: McEra,
+	loader: LoaderKind,
+	javaMajor: number,
+	runtime: string,
+	modCount: number,
+	ramGb: number,
+	hudPreset: string,
+	renderer: RendererPreference,
+	lastPlayed: string,
+	pinned: boolean,
+};
+
+/**
+ *  Renderer preference stored per profile. `Auto` prefers VulkanMod when the
+ *  game version and loader support it, otherwise OpenGL.
+ */
+export type RendererPreference = "auto" | "vulkan" | "opengl";
+
+/**  Renderer capabilities for the selected version + profile preference. */
+export type RendererStatus = {
+	preference: RendererPreference,
+	resolved: RendererPreference,
+	vulkanSupported: boolean,
+	vulkanRuntime: boolean,
+	note: string,
 };
 
 export type ShareCodeResult = {

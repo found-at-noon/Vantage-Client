@@ -21,4 +21,5 @@ vantage-core.workspace = true
 vantage-downloader.workspace = true
 vantage-java.workspace = true
 vantage-loaders.workspace = true
+vantage-mods.workspace = true
 vantage-versions.workspace = true

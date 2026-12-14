@@ -10,6 +10,8 @@ export type LoaderKind =
   | "quilt"
   | "vanilla";
 
+export type RendererPreference = "auto" | "vulkan" | "opengl";
+
 export type HudSupport = "full" | "core" | "none";
 
 export type CheckState = "ok" | "warn" | "error";
@@ -58,8 +60,17 @@ export interface ProfileSummary {
   modCount: number;
   ramGb: number;
   hudPreset: string;
+  renderer: RendererPreference;
   lastPlayed: string;
   pinned: boolean;
+}
+
+export interface RendererStatus {
+  preference: RendererPreference;
+  resolved: RendererPreference;
+  vulkanSupported: boolean;
+  vulkanRuntime: boolean;
+  note: string;
 }
 
 export interface VersionRow {

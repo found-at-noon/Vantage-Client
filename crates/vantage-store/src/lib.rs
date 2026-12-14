@@ -5,7 +5,7 @@ use std::sync::Mutex;
 
 use rusqlite::{Connection, params};
 use thiserror::Error;
-use vantage_core::LoaderKind;
+use vantage_core::{LoaderKind, RendererPreference};
 
 #[derive(Debug, Error)]
 pub enum Error {
@@ -29,6 +29,7 @@ pub struct StoredProfile {
     pub loader: LoaderKind,
     pub ram_gb: u32,
     pub hud_preset: String,
+    pub renderer: RendererPreference,
     pub last_played: String,
     pub pinned: bool,
 }
@@ -89,6 +90,7 @@ impl Store {
                 loader TEXT NOT NULL,
                 ram_gb INTEGER NOT NULL DEFAULT 4,
                 hud_preset TEXT NOT NULL DEFAULT 'Minimal PvP',
+                renderer TEXT NOT NULL DEFAULT 'auto',
                 last_played TEXT NOT NULL DEFAULT 'Never',
                 pinned INTEGER NOT NULL DEFAULT 0,
                 created_at INTEGER NOT NULL DEFAULT 0
@@ -105,6 +107,20 @@ impl Store {
                 value TEXT NOT NULL
             );",
         )?;
+
+        let mut statement = conn.prepare("PRAGMA table_info(profiles)")?;
+        let columns = statement
+            .query_map([], |row| row.get::<_, String>(1))?
+            .filter_map(Result::ok)
+            .collect::<Vec<_>>();
+        drop(statement);
+        if !columns.iter().any(|column| column == "renderer") {
+            conn.execute(
+                "ALTER TABLE profiles ADD COLUMN renderer TEXT NOT NULL DEFAULT 'auto'",
+                [],
+            )?;
+        }
+
         Ok(())
     }
 
@@ -147,8 +163,8 @@ impl Store {
             ];
             for (id, name, version, loader, ram, hud, played, pinned) in seeds {
                 conn.execute(
-                    "INSERT INTO profiles (id, name, mc_version, loader, ram_gb, hud_preset, last_played, pinned, created_at)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, unixepoch())",
+                    "INSERT INTO profiles (id, name, mc_version, loader, ram_gb, hud_preset, renderer, last_played, pinned, created_at)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'auto', ?7, ?8, unixepoch())",
                     params![id, name, version, loader, ram, hud, played, pinned],
                 )?;
             }
@@ -169,7 +185,7 @@ impl Store {
     pub fn list_profiles(&self) -> Result<Vec<StoredProfile>, Error> {
         let conn = self.conn()?;
         let mut stmt = conn.prepare(
-            "SELECT id, name, mc_version, loader, ram_gb, hud_preset, last_played, pinned
+            "SELECT id, name, mc_version, loader, ram_gb, hud_preset, renderer, last_played, pinned
              FROM profiles ORDER BY pinned DESC, created_at ASC",
         )?;
         let rows = stmt.query_map([], |row| {
@@ -180,8 +196,9 @@ impl Store {
                 loader: parse_loader(&row.get::<_, String>(3)?),
                 ram_gb: row.get(4)?,
                 hud_preset: row.get(5)?,
-                last_played: row.get(6)?,
-                pinned: row.get::<_, i64>(7)? != 0,
+                renderer: parse_renderer(&row.get::<_, String>(6)?),
+                last_played: row.get(7)?,
+                pinned: row.get::<_, i64>(8)? != 0,
             })
         })?;
         let mut out = Vec::new();
@@ -225,14 +242,15 @@ impl Store {
         let changed = conn.execute(
             "UPDATE profiles
              SET name = ?1, mc_version = ?2, loader = ?3, ram_gb = ?4,
-                 hud_preset = ?5, last_played = ?6, pinned = ?7
-             WHERE id = ?8",
+                 hud_preset = ?5, renderer = ?6, last_played = ?7, pinned = ?8
+             WHERE id = ?9",
             params![
                 profile.name,
                 profile.mc_version,
                 loader_key(profile.loader),
                 profile.ram_gb,
                 profile.hud_preset,
+                renderer_key(profile.renderer),
                 profile.last_played,
                 i64::from(profile.pinned),
                 profile.id
@@ -240,6 +258,18 @@ impl Store {
         )?;
         if changed == 0 {
             return Err(Error::ProfileNotFound(profile.id.clone()));
+        }
+        Ok(())
+    }
+
+    pub fn set_renderer(&self, id: &str, renderer: RendererPreference) -> Result<(), Error> {
+        let conn = self.conn()?;
+        let changed = conn.execute(
+            "UPDATE profiles SET renderer = ?1 WHERE id = ?2",
+            params![renderer_key(renderer), id],
+        )?;
+        if changed == 0 {
+            return Err(Error::ProfileNotFound(id.to_owned()));
         }
         Ok(())
     }
@@ -320,6 +350,18 @@ fn loader_key(loader: LoaderKind) -> &'static str {
         LoaderKind::Quilt => "quilt",
         LoaderKind::Vanilla => "vanilla",
     }
+}
+
+fn parse_renderer(value: &str) -> RendererPreference {
+    match value {
+        "vulkan" => RendererPreference::Vulkan,
+        "opengl" => RendererPreference::Opengl,
+        _ => RendererPreference::Auto,
+    }
+}
+
+fn renderer_key(renderer: RendererPreference) -> &'static str {
+    renderer.as_str()
 }
 
 #[cfg(test)]
