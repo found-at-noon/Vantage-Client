@@ -219,7 +219,32 @@ pub async fn install(
         .fetch_sha1(&build.url, &build.sha1, &dest)
         .await?;
     remove_other_vulkan_jars(mods_dir, &build.filename)?;
+    remove_disabled_vulkan_jars(mods_dir)?;
     Ok(dest)
+}
+
+fn remove_disabled_vulkan_jars(mods_dir: &Path) -> Result<(), Error> {
+    let Some(parent) = mods_dir.parent() else {
+        return Ok(());
+    };
+    let disabled_dir = parent.join("mods-disabled");
+    let Ok(entries) = std::fs::read_dir(&disabled_dir) else {
+        return Ok(());
+    };
+    for entry in entries {
+        let entry = entry.map_err(|source| Error::Io {
+            path: disabled_dir.display().to_string(),
+            source,
+        })?;
+        let name = entry.file_name();
+        if is_vulkan_jar(&name.to_string_lossy()) {
+            std::fs::remove_file(entry.path()).map_err(|source| Error::Io {
+                path: entry.path().display().to_string(),
+                source,
+            })?;
+        }
+    }
+    Ok(())
 }
 
 fn remove_other_vulkan_jars(mods_dir: &Path, keep: &str) -> Result<(), Error> {
@@ -273,6 +298,12 @@ pub fn disable(mods_dir: &Path) -> Result<Vec<PathBuf>, Error> {
             source,
         })?;
         let dest = disabled_dir.join(name.as_ref());
+        if dest.exists() {
+            std::fs::remove_file(&dest).map_err(|source| Error::Io {
+                path: dest.display().to_string(),
+                source,
+            })?;
+        }
         std::fs::rename(entry.path(), &dest).map_err(|source| Error::Io {
             path: dest.display().to_string(),
             source,
@@ -372,5 +403,12 @@ mod tests {
         assert_eq!(moved.len(), 1);
         assert!(!vulkan_installed(&mods));
         assert!(mods.join("Sodium.jar").exists());
+
+        // Toggling Vulkan -> OpenGL twice must not fail on the existing copy.
+        std::fs::write(mods.join("VulkanMod_1.21.4-0.5.6.jar"), b"jar")
+            .unwrap_or_else(|err| panic!("write: {err}"));
+        let moved = disable(&mods).unwrap_or_else(|err| panic!("disable twice: {err}"));
+        assert_eq!(moved.len(), 1);
+        assert!(!vulkan_installed(&mods));
     }
 }
