@@ -15,7 +15,7 @@ Compiled via `cargo xtask tokens` to `apps/desktop/src/styles/tokens.generated.c
 ## 3. Type Ramp (Local Bundled Fonts: `Geist` + `JetBrains Mono`)
 - `display`: `48px / 52px` (`40px / 44px` at `≤1080px`), 600, `-0.035em` — Home full-bleed hero title.
 - `heading`: `28px / 34px`, 600, `-0.025em` — Page headers (`Versions`, `HUD Studio`, `Console`, `Settings`).
-- `stat`: `28px / 32px` mono (`tabular-nums`), 500, `-0.02em` — 5-up telemetry tile values.
+- `stat`: `28px / 32px` mono (`tabular-nums`), 500, `-0.02em` — 5-up profile stat tile values.
 - `title`: `16px / 22px`, 600, `-0.015em` — 16:9 card titles, inspector headers, Crash Doctor headline.
 - `body`: `14px / 20px`, 400 (500 controls) — Primary copy, top nav, settings rows.
 - `caption`: `12px / 16px`, 500, `+0.01em` — Labels, pills, helper copy.

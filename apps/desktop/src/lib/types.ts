@@ -133,9 +133,15 @@ export interface CrashSignature {
   title: string;
   severity: string;
   rootCause: string;
+  fixKind: "raise_ram" | "disable_mod" | "guidance";
   fixLabel: string;
   fixDetail: string;
   needles: string[];
+}
+
+export interface CrashFixResult {
+  message: string;
+  snapshot: SnapshotSummary;
 }
 
 export interface HudWidget {
@@ -179,6 +185,7 @@ export interface GameStateEvent {
 }
 
 export interface GameDiagnosis {
+  profileId: string;
   exitCode: number;
   signature: CrashSignature | null;
 }

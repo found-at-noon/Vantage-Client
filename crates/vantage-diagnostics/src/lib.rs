@@ -36,6 +36,28 @@ impl Severity {
     }
 }
 
+/// What Crash Doctor can actually do about a signature.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FixKind {
+    /// Raise the profile's allocated Java heap.
+    RaiseRam,
+    /// Move a user-chosen mod to `mods-disabled`.
+    DisableMod,
+    /// No safe automatic mutation exists; show guidance only.
+    Guidance,
+}
+
+impl FixKind {
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::RaiseRam => "raise_ram",
+            Self::DisableMod => "disable_mod",
+            Self::Guidance => "guidance",
+        }
+    }
+}
+
 /// A structured, plain-English Crash Doctor signature.
 #[derive(Debug, Clone, Copy)]
 pub struct CrashSignature {
@@ -45,6 +67,7 @@ pub struct CrashSignature {
     pub needles: &'static [&'static str],
     pub severity: Severity,
     pub root_cause: &'static str,
+    pub fix_kind: FixKind,
     pub fix_label: &'static str,
     pub fix_detail: &'static str,
 }
@@ -60,8 +83,9 @@ pub const fn common_signatures() -> &'static [CrashSignature] {
             needles: &["java.lang.outofmemoryerror", "java heap space"],
             severity: Severity::Fatal,
             root_cause: "The game ran out of allocated memory. This is the #1 cause of crashes on modded 1.12.2 and 1.19+ packs.",
-            fix_label: "Raise allocated RAM to 6 GB",
-            fix_detail: "Settings → Java & Memory → RAM. Keep at least 2 GB free for the OS.",
+            fix_kind: FixKind::RaiseRam,
+            fix_label: "Raise allocated RAM",
+            fix_detail: "Vantage raises this profile's heap and saves a Time-Machine snapshot first. Keep at least 2 GB free for the OS.",
         },
         CrashSignature {
             id: "class-version",
@@ -72,8 +96,9 @@ pub const fn common_signatures() -> &'static [CrashSignature] {
             ],
             severity: Severity::Fatal,
             root_cause: "The selected JRE is older than the Minecraft version requires (for example Java 8 launching 1.21).",
-            fix_label: "Switch to the auto-provisioned Temurin JRE",
-            fix_detail: "Vantage isolates Java 8, 17 and 21 per era. Preflight will pin the correct one.",
+            fix_kind: FixKind::Guidance,
+            fix_label: "Verify the provisioned Java runtime",
+            fix_detail: "Vantage already pins Temurin per era. Settings → Java & Memory can re-verify the runtime; if this repeats, reinstall the detected JRE.",
         },
         CrashSignature {
             id: "missing-dependency",
@@ -85,8 +110,9 @@ pub const fn common_signatures() -> &'static [CrashSignature] {
             ],
             severity: Severity::Error,
             root_cause: "A mod needs another mod (or a newer version of it) that is not installed.",
+            fix_kind: FixKind::Guidance,
             fix_label: "Install the missing dependency",
-            fix_detail: "Crash Doctor reads the exact dependency coordinates and offers a one-click Modrinth install.",
+            fix_detail: "Crash Doctor reads the exact dependency coordinates from the log. Add the missing mod to the instance, or remove the mod that needs it.",
         },
         CrashSignature {
             id: "mixin-conflict",
@@ -98,8 +124,9 @@ pub const fn common_signatures() -> &'static [CrashSignature] {
             ],
             severity: Severity::Error,
             root_cause: "Two mods patch the same game class. Usually an OptiFine + Sodium/Iris mix, or two performance mods.",
-            fix_label: "Disable the conflicting mod",
-            fix_detail: "Vantage highlights the two mods named in the stack trace and can disable either one instantly.",
+            fix_kind: FixKind::DisableMod,
+            fix_label: "Disable a mod",
+            fix_detail: "Pick the mod named in the stack trace. Vantage moves it to mods-disabled and saves a Time-Machine snapshot first; re-enable it by moving the file back.",
         },
         CrashSignature {
             id: "opengl-unsupported",
@@ -111,8 +138,9 @@ pub const fn common_signatures() -> &'static [CrashSignature] {
             ],
             severity: Severity::Fatal,
             root_cause: "The GPU driver did not provide a hardware OpenGL context. Common on fresh Windows installs using the Microsoft Basic Display Adapter.",
-            fix_label: "Open GPU driver guidance",
-            fix_detail: "Install the vendor driver (NVIDIA/AMD/Intel) — not the Windows generic one — then relaunch.",
+            fix_kind: FixKind::Guidance,
+            fix_label: "Install a vendor GPU driver",
+            fix_detail: "Install the vendor driver (NVIDIA/AMD/Intel) — not the Windows generic one — then relaunch. Vantage cannot install GPU drivers for you.",
         },
         CrashSignature {
             id: "outdated-loader",
@@ -124,8 +152,9 @@ pub const fn common_signatures() -> &'static [CrashSignature] {
             ],
             severity: Severity::Error,
             root_cause: "The mod loader build does not support this Minecraft version.",
-            fix_label: "Update the loader",
-            fix_detail: "Preflight upgrades Fabric/NeoForge to the newest build that supports the selected game version.",
+            fix_kind: FixKind::Guidance,
+            fix_label: "Check the loader build",
+            fix_detail: "Vantage resolves the newest loader build that supports the selected game version on the next launch. If this repeats, update or remove the mod that pins an older loader.",
         },
     ]
 }
@@ -137,4 +166,33 @@ pub fn detect(log: &str) -> Option<&'static CrashSignature> {
     common_signatures()
         .iter()
         .find(|sig| sig.needles.iter().any(|needle| haystack.contains(needle)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_signature_declares_a_repair_kind() {
+        for sig in common_signatures() {
+            assert!(
+                matches!(
+                    sig.fix_kind,
+                    FixKind::RaiseRam | FixKind::DisableMod | FixKind::Guidance
+                ),
+                "{} has no fix kind",
+                sig.id
+            );
+        }
+    }
+
+    #[test]
+    fn repairs_only_apply_where_they_are_safe() {
+        let oom = detect("java.lang.OutOfMemoryError: Java heap space");
+        assert_eq!(oom.map(|sig| sig.fix_kind), Some(FixKind::RaiseRam));
+        let mixin = detect("MixinApplyError: mixin apply failed");
+        assert_eq!(mixin.map(|sig| sig.fix_kind), Some(FixKind::DisableMod));
+        let driver = detect("GLFW error 65542: pixel format not accelerated");
+        assert_eq!(driver.map(|sig| sig.fix_kind), Some(FixKind::Guidance));
+    }
 }

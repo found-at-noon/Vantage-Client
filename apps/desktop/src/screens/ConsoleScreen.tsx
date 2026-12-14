@@ -1,12 +1,14 @@
-import { AlertTriangle, Check, Copy, Filter, ShieldCheck, Upload, Wrench } from "lucide-react";
+import { AlertTriangle, Check, Copy, Filter, ShieldCheck, Wrench } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Pill, Toggle } from "../components/common";
 import { logLines } from "../lib/fixtures";
 import { api, copyText, IS_TAURI, onGameDiagnosis, onGameLog } from "../lib/ipc";
-import type { CrashSignature, GameDiagnosis, LogLine } from "../lib/types";
+import type { CrashSignature, GameDiagnosis, InstanceMod, LogLine } from "../lib/types";
 
 interface Props {
   diagnosis: GameDiagnosis | null;
+  profileId: string;
+  onProfileFixed: () => void;
   onNotify: (message: string) => void;
 }
 
@@ -32,7 +34,7 @@ function clock(): string {
     .join(":");
 }
 
-export function ConsoleScreen({ diagnosis, onNotify }: Props) {
+export function ConsoleScreen({ diagnosis, profileId, onProfileFixed, onNotify }: Props) {
   const [level, setLevel] = useState<Level>("all");
   const [query, setQuery] = useState("");
   const [autoScroll, setAutoScroll] = useState(true);
@@ -40,6 +42,9 @@ export function ConsoleScreen({ diagnosis, onNotify }: Props) {
   const [dismissed, setDismissed] = useState(false);
   const [signatureCount, setSignatureCount] = useState(6);
   const [lines, setLines] = useState<LogLine[]>(IS_TAURI ? [] : logLines);
+  const [fixing, setFixing] = useState(false);
+  const [fixMods, setFixMods] = useState<InstanceMod[]>([]);
+  const [selectedMod, setSelectedMod] = useState("");
   const bodyRef = useRef<HTMLDivElement>(null);
 
   const raw = useMemo(
@@ -56,6 +61,20 @@ export function ConsoleScreen({ diagnosis, onNotify }: Props) {
       setDismissed(false);
     }
   }, [diagnosis]);
+
+  useEffect(() => {
+    if (signature?.fixKind !== "disable_mod") return;
+    let alive = true;
+    void api.listMods(profileId).then((mods) => {
+      if (!alive) return;
+      const candidates = mods.filter((mod) => mod.enabled && !mod.managed);
+      setFixMods(candidates);
+      setSelectedMod(candidates[0]?.filename ?? "");
+    });
+    return () => {
+      alive = false;
+    };
+  }, [signature, profileId]);
 
   useEffect(() => {
     void api.crashSignatures().then((signatures) => setSignatureCount(signatures.length));
@@ -123,6 +142,24 @@ export function ConsoleScreen({ diagnosis, onNotify }: Props) {
     onNotify(ok ? "Copied redacted log — usernames, paths and tokens scrubbed" : "Clipboard unavailable");
   };
 
+  const applySignatureFix = async (modFile?: string) => {
+    if (!signature) return;
+    setFixing(true);
+    try {
+      const result = await api.applyCrashFix(profileId, signature.id, modFile);
+      onNotify(result.message);
+      onProfileFixed();
+      if (modFile) {
+        setFixMods((current) => current.filter((mod) => mod.filename !== modFile));
+      }
+      setDismissed(true);
+    } catch (error) {
+      onNotify(error instanceof Error ? error.message : "Crash Doctor fix failed");
+    } finally {
+      setFixing(false);
+    }
+  };
+
   return (
     <div className="page-wrap">
       <div className="page-header">
@@ -175,13 +212,6 @@ export function ConsoleScreen({ diagnosis, onNotify }: Props) {
             <button type="button" className="btn btn--primary btn--sm" onClick={() => void copyRedacted()}>
               <Copy size={12} /> Copy Redacted
             </button>
-            <button
-              type="button"
-              className="btn btn--sm"
-              onClick={() => onNotify("Upload to mclo.gs requires explicit confirmation (redacted first)")}
-            >
-              <Upload size={12} /> mclo.gs
-            </button>
           </div>
         </div>
 
@@ -199,16 +229,46 @@ export function ConsoleScreen({ diagnosis, onNotify }: Props) {
                 </div>
                 <p className="row-sub mt-1">{signature.rootCause}</p>
                 <div className="chip-row mt-3">
-                  <button
-                    type="button"
-                    className="btn btn--primary btn--sm"
-                    onClick={() => {
-                      setDismissed(true);
-                      onNotify(`${signature.fixLabel} — Time-Machine snapshot captured first`);
-                    }}
-                  >
-                    <Wrench size={12} /> {signature.fixLabel}
-                  </button>
+                  {signature.fixKind === "raise_ram" ? (
+                    <button
+                      type="button"
+                      className="btn btn--primary btn--sm"
+                      disabled={fixing}
+                      onClick={() => void applySignatureFix()}
+                    >
+                      <Wrench size={12} /> {fixing ? "Applying…" : signature.fixLabel}
+                    </button>
+                  ) : signature.fixKind === "disable_mod" ? (
+                    <>
+                      <select
+                        className="select"
+                        aria-label="Mod to disable"
+                        value={selectedMod}
+                        disabled={fixing || fixMods.length === 0}
+                        onChange={(event) => setSelectedMod(event.target.value)}
+                      >
+                        {fixMods.length === 0 ? (
+                          <option value="">No enabled mods</option>
+                        ) : (
+                          fixMods.map((mod) => (
+                            <option key={mod.filename} value={mod.filename}>
+                              {mod.filename}
+                            </option>
+                          ))
+                        )}
+                      </select>
+                      <button
+                        type="button"
+                        className="btn btn--primary btn--sm"
+                        disabled={fixing || !selectedMod}
+                        onClick={() => void applySignatureFix(selectedMod)}
+                      >
+                        <Wrench size={12} /> {fixing ? "Applying…" : signature.fixLabel}
+                      </button>
+                    </>
+                  ) : (
+                    <span className="row-sub">No automatic repair — see the guidance.</span>
+                  )}
                   <button
                     type="button"
                     className="btn btn--sm"

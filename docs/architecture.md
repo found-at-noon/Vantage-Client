@@ -12,7 +12,7 @@
   - `vantage-store` — SQLite profiles, accounts and settings (`%APPDATA%\Vantage\vantage.db`).
   - `vantage-auth` — Microsoft OAuth2 device-code, Xbox/XSTS/MC auth, OS keyring storage.
   - `vantage-downloader` — Bounded-concurrency `reqwest` (`rustls-tls`) downloader, SHA1/SHA512 verification, content-addressed cache.
-  - `vantage-diagnostics` — Crash Doctor log/`hs_err_pid`/`crash-reports/` analyzer, 1-click `FixAction` generator, GC/frame-pacing detector, redacted `mclo.gs` export.
+  - `vantage-diagnostics` — Crash Doctor signature matching over JVM logs, exit-code diagnosis and the safe repair kinds (raise heap, disable a mod); guidance-only signatures never expose a fake button.
   - `vantage-snapshots` — Time-Machine SQLite diffs + content-addressed hardlink blob store + rollback.
   - `vantage-ipc` — Local Unix domain socket / Windows named pipe protocol with per-launch random nonce.
 - **Layer 2 (Domain Engines):**
@@ -28,19 +28,19 @@
 
 ## 3. Signature Feature Data Flows
 1. **Preflight Guard:** `vantage-loaders` validates selected MC version era → required JRE (`vantage-java`) + loader/mod semver conflicts before launch; surfaces green `Ready` or amber inline fix.
-2. **Crash Doctor:** `vantage-desktop` pipes JVM stdout/stderr + exit code into `vantage-diagnostics` in real time, emitting structured root cause + 1-click fix actions.
+2. **Crash Doctor:** `vantage-desktop` pipes JVM stdout/stderr + exit code into `vantage-diagnostics` in real time and emits a structured root cause. `apply_crash_fix` repairs the profile that crashed after capturing a Time-Machine snapshot: heap OOM raises RAM (6 GB, then +2 GB up to 16 GB), mixin conflicts move a user-chosen mod to `mods-disabled`. Signatures without a safe mutation are guidance-only.
 3. **Time-Machine Snapshots:** `vantage-snapshots` records profile + HUD state before version installs and on manual capture; mod updates and bundle imports will hook in when those land.
 4. **Vantage Bundles:** `vantage-bundles` exports/imports profile settings, HUD layout and managed mod coordinates + SHA-1 hashes as `.vantage` JSON, without copyrighted JARs.
-5. **Live HUD Sync & Auto-Profiles:** Desktop HUD Studio and `vantage-hud-core` exchange versioned `HudLayout` updates over authenticated `vantage-ipc`; `vantage-hud-core` auto-switches presets on server address or MC version match.
+5. **Live HUD Sync & Auto-Profiles:** Desktop HUD Studio sends `HudLayout` updates over authenticated `vantage-ipc`. The in-game renderer and server/version auto-switching are not built yet; the desktop grid and 9-point anchors are.
 
 ## 4. Desktop Frontend (Cinematic Surface v2)
 
-- **Shell:** frameless `1200×740` window (min `1024×640`), `56px` top-center navigation header (`VANTAGE` uppercase left, `Home`/`Versions`/`HUD`/`Console` centered with `2px` electric indigo underline, inline `Bell`/`Settings`/`Account`/window controls right). Dragging is scoped to `data-tauri-drag-region` on the header.
+- **Shell:** frameless `1200×740` window (min `1024×640`), `56px` top-center navigation header (`VANTAGE` uppercase left, `Home`/`Versions`/`HUD`/`Console` centered with `2px` electric indigo underline, inline `Bell`/`Settings`/`Account`/window controls right). Dragging uses `data-tauri-drag-region="deep"` on the header, so empty space drags the window while buttons keep their clicks.
 - **Screens:**
-  - `Home`: full-bleed era-keyed hero backdrop, `48px` display title, Preflight Guard strip, split Launch CTA, conditional Crash Doctor banner, 5-up telemetry tiles, 3-up 16:9 profile cards, quick-join strip.
-  - `Versions`: provider segmented control (`Vantage` / `Modrinth` / `CurseForge`), era filter chips, 3-column (2-column compact) 16:9 release catalogue + pagination, sticky `360px` detail inspector (`Overview` / `Mods` / `Snapshots` / `Share`).
+  - `Home`: full-bleed era-keyed hero backdrop, `48px` display title, Preflight Guard strip, split Launch CTA, conditional Crash Doctor banner, 5-up profile-fact tiles (preflight, heap, Java, enabled mods, loader), 3-up 16:9 profile cards, server-address copy strip.
+  - `Versions`: era filter chips, 3-column (2-column compact) 16:9 release catalogue + pagination, sticky `360px` detail inspector (`Overview` / `Mods` / `Snapshots` / `Share`).
   - `HUD Studio`: 16:9 magnetic snap canvas (`8px` grid, 9-point anchors) + `360px` sectioned inspector (`Modules` / `Style` / `Auto-Profiles`).
-  - `Console`: live JVM stdout/stderr replay (`recent_logs` + `game://log`), pinned Crash Doctor diagnostic surface, default redacted log copy.
+  - `Console`: live JVM stdout/stderr replay (`recent_logs` + `game://log`), pinned Crash Doctor surface with the real RAM repair or a mod picker, default redacted log copy.
   - `Settings`: grouped `208px` left sidebar + `720px` single-column form (Memory persisted via `set_profile_ram`, Temurin runtimes, Reduce Animations, Time-Machine, Privacy, About).
 - **Preview mode:** `lib/ipc.ts` detects `__TAURI_INTERNALS__` and falls back to Rust-shaped fixtures, so every screen is reviewable in a plain browser without the Tauri host.
 - **CSP:** `default-src 'self'` plus `ipc:` / `http://ipc.localhost` for commands and `ws://127.0.0.1:1420` for the dev server only. No remote origins are reachable.
@@ -61,13 +61,14 @@
 | `preflight` | Runtime, memory, mod and loader checks with a `canLaunch` verdict. |
 | `install_version` | Downloads a version, libraries, native classifiers and every asset object (SHA-1 verified). |
 | `set_profile_ram` | Persists the memory allocation for a profile. |
-| `crash_signatures` / `analyze_log` | Crash Doctor ruleset and signature matching. |
+| `crash_signatures` / `analyze_log` | Crash Doctor ruleset, repair kind and signature matching. |
+| `apply_crash_fix` | Snapshots the crashed profile, then raises RAM or disables a chosen mod. |
 | `redact_log` | One-click scrubbing before a log leaves the host. |
 | `hud_layout` / `sync_hud_layout` / `hud_sync_status` | HUD Studio ↔ in-game bridge contract. |
 | `create_snapshot` / `list_snapshots` / `restore_snapshot` | Time-Machine capture and rollback (profile + HUD). |
 | `launch_profile` | Installs if needed, provisions Java, spawns the JVM and streams logs. |
 
-Events: `download://progress`, `game://log`, `game://state`, `game://diagnosis`.
+Events: `download://progress`, `game://log`, `game://state`, `game://diagnosis` (the diagnosis carries the crashed `profile_id`).
 
 ## 5. Real Launch Pipeline (Milestone 3)
 

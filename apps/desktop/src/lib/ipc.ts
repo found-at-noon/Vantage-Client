@@ -4,6 +4,7 @@ import type {
   AccountSummary,
   AppInfo,
   BundleExport,
+  CrashFixResult,
   CrashSignature,
   DownloadProgress,
   GameDiagnosis,
@@ -126,6 +127,27 @@ export const api = {
         const profile = fx.profiles.find((item) => item.id === profileId);
         if (profile) profile.renderer = renderer;
         return null;
+      },
+    ),
+
+  applyCrashFix: (profileId: string, signatureId: string, modFile?: string) =>
+    live<CrashFixResult>(
+      () => commands.applyCrashFix(profileId, signatureId, modFile ?? null),
+      () => {
+        const snapshot: SnapshotSummary = {
+          id: mockSnapshots.length + 1,
+          profileId,
+          reason: "Before Crash Doctor fix",
+          createdAt: Math.floor(Date.now() / 1000),
+          sizeBytes: 1460,
+        };
+        mockSnapshots = [snapshot, ...mockSnapshots];
+        if (signatureId === "oom-heap") {
+          const profile = fx.profiles.find((item) => item.id === profileId);
+          if (profile) profile.ramGb = Math.min(16, Math.max(6, profile.ramGb + 2));
+          return { message: "Allocated RAM raised · snapshot saved", snapshot };
+        }
+        return { message: `Disabled ${modFile ?? "mod"} · snapshot saved`, snapshot };
       },
     ),
 

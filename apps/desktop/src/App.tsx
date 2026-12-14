@@ -251,6 +251,7 @@ export default function App() {
               if (profile) notify(`Active profile → ${profile.name}`);
             }}
             onDismissDiagnosis={() => setDiagnosis(null)}
+            onProfileFixed={refreshProfiles}
             onNotify={notify}
           />
         );
@@ -281,7 +282,14 @@ export default function App() {
       case "hud":
         return <HudStudioScreen onNotify={notify} />;
       case "console":
-        return <ConsoleScreen diagnosis={diagnosis} onNotify={notify} />;
+        return (
+          <ConsoleScreen
+            diagnosis={diagnosis}
+            profileId={diagnosis?.profileId ?? activeProfile.id}
+            onProfileFixed={refreshProfiles}
+            onNotify={notify}
+          />
+        );
       case "settings":
         return (
           <SettingsScreen

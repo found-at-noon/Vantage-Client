@@ -7,6 +7,7 @@ import {
   Share2,
   Wrench,
 } from "lucide-react";
+import { useState } from "react";
 import { HeroBackdrop } from "../components/HeroBackdrop";
 import { LaunchButton } from "../components/LaunchButton";
 import { Pill, StatTile } from "../components/common";
@@ -28,12 +29,13 @@ interface Props {
   onNavigate: (screen: Screen) => void;
   onSelectProfile: (id: string) => void;
   onDismissDiagnosis: () => void;
+  onProfileFixed: () => void;
   onNotify: (message: string) => void;
 }
 
 const servers = [
-  { name: "Hypixel", host: "mc.hypixel.net", ping: 24, version: "1.8.9" },
-  { name: "SMP", host: "play.smp.gg", ping: 18, version: "1.21.4" },
+  { name: "Hypixel", host: "mc.hypixel.net" },
+  { name: "CubeCraft", host: "play.cubecraft.net" },
 ];
 
 export function HomeScreen({
@@ -48,8 +50,10 @@ export function HomeScreen({
   onNavigate,
   onSelectProfile,
   onDismissDiagnosis,
+  onProfileFixed,
   onNotify,
 }: Props) {
+  const [fixing, setFixing] = useState(false);
   const recent = profiles.slice(0, 3);
   const warnings = preflight ? preflight.checks.filter((check) => check.state !== "ok").length : 0;
   const preflightState = !preflight
@@ -59,6 +63,23 @@ export function HomeScreen({
       : warnings > 0
         ? "warn"
         : "ok";
+
+  const applyDiagnosisFix = async () => {
+    const signature = diagnosis?.signature;
+    if (!signature) return;
+    const profileId = diagnosis?.profileId ?? activeProfile.id;
+    setFixing(true);
+    try {
+      const result = await api.applyCrashFix(profileId, signature.id);
+      onNotify(result.message);
+      onProfileFixed();
+      onDismissDiagnosis();
+    } catch (error) {
+      onNotify(error instanceof Error ? error.message : "Crash Doctor fix failed");
+    } finally {
+      setFixing(false);
+    }
+  };
 
   return (
     <div>
@@ -71,7 +92,7 @@ export function HomeScreen({
             <Pill tone={eraTone(activeProfile.era)}>{eraLabels[activeProfile.era]}</Pill>
             <Pill>{loaderLabels[activeProfile.loader]}</Pill>
             <Pill mono>{activeProfile.runtime}</Pill>
-            <Pill tone="accent">Auto-HUD · {activeProfile.hudPreset}</Pill>
+            <Pill tone="accent">HUD preset · {activeProfile.hudPreset}</Pill>
           </div>
 
           <h1 className="hero-display">{activeProfile.name}</h1>
@@ -172,14 +193,21 @@ export function HomeScreen({
                     "The JVM exited unexpectedly. Open Console to inspect the redacted log."}
                 </p>
                 <div className="chip-row mt-3">
-                  {diagnosis.signature ? (
+                  {diagnosis.signature?.fixKind === "raise_ram" ? (
                     <button
                       type="button"
                       className="btn btn--primary btn--sm"
-                      onClick={() => {
-                        onNotify(`${diagnosis.signature?.fixLabel} — snapshot created first`);
-                        onDismissDiagnosis();
-                      }}
+                      disabled={fixing}
+                      onClick={() => void applyDiagnosisFix()}
+                    >
+                      <Wrench size={12} />{" "}
+                      {fixing ? "Applying…" : diagnosis.signature.fixLabel}
+                    </button>
+                  ) : diagnosis.signature?.fixKind === "disable_mod" ? (
+                    <button
+                      type="button"
+                      className="btn btn--primary btn--sm"
+                      onClick={() => onNavigate("console")}
                     >
                       <Wrench size={12} /> {diagnosis.signature.fixLabel}
                     </button>
@@ -204,17 +232,21 @@ export function HomeScreen({
           </section>
         ) : null}
 
-        {/* 5-up Telemetry Tiles */}
-        <section className="stats-row" aria-label="Session telemetry">
-          <StatTile label="Average FPS" value="486" unit="fps" />
-          <StatTile label="1% Low" value="214" unit="fps" />
-          <StatTile label="GC Spikes" value="0" unit="last run" />
+        {/* Profile facts — every value comes from the stored profile */}
+        <section className="stats-row" aria-label="Profile facts">
           <StatTile
             label="Preflight"
             value={preflight ? `${preflight.score}%` : "…"}
             unit={preflight ? `${preflight.checks.length} checks` : undefined}
           />
           <StatTile label="Heap Budget" value={`${activeProfile.ramGb}.0`} unit="GB" />
+          <StatTile label="Java" value={String(activeProfile.javaMajor)} unit="Temurin" />
+          <StatTile
+            label="Enabled Mods"
+            value={String(activeProfile.modCount)}
+            unit={activeProfile.modCount === 1 ? "jar" : "jars"}
+          />
+          <StatTile label="Loader" value={loaderLabels[activeProfile.loader]} />
         </section>
 
         {/* 3-up 16:9 Profile Cards */}
@@ -283,11 +315,8 @@ export function HomeScreen({
                     .catch(() => onNotify("Could not copy the server address"));
                 }}
               >
-                <span className="ping-dot" aria-hidden="true" />
                 <strong>{server.name}</strong>
-                <span className="mono row-sub">
-                  {server.ping} ms · {server.version}
-                </span>
+                <span className="mono row-sub">{server.host}</span>
               </button>
             ))}
           </div>
@@ -296,7 +325,7 @@ export function HomeScreen({
             className="text-link mono"
             onClick={() => onNavigate("console")}
           >
-            Crash Doctor: {diagnosis && diagnosis.exitCode !== 0 ? `exit ${diagnosis.exitCode}` : "clean"} ·
+            Crash Doctor: {diagnosis && diagnosis.exitCode !== 0 ? `exit ${diagnosis.exitCode}` : "no crash recorded"} ·
             Safe log redaction on
           </button>
         </section>

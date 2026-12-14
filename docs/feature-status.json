@@ -81,7 +81,7 @@
       "id": "crash-doctor",
       "name": "Crash Doctor",
       "status": "partial",
-      "note": "Signatures and exit-code diagnosis are real. One-click fixes are UI-only and do not mutate the profile yet.",
+      "note": "Signatures and exit-code diagnosis are real. Repairs run on the crashed profile and snapshot first: heap OOM raises allocated RAM, mixin conflicts move a chosen mod to mods-disabled. Missing-dependency, Java and driver signatures stay guidance-only.",
       "evidence": {
         "paths": ["crates/vantage-diagnostics"],
         "bindings": ["crashSignatures", "analyzeLog", "gameDiagnosis"]
@@ -91,7 +91,7 @@
       "id": "hud-studio",
       "name": "HUD Studio (desktop)",
       "status": "partial",
-      "note": "8px snap grid, 9-point anchors and layout sync exist in the launcher. The in-game overlay is not built.",
+      "note": "8px snap grid, 9-point anchors and local layout persistence exist in the launcher. Preset chips and auto-profile rules are not wired, and the in-game overlay is not built.",
       "evidence": {
         "paths": ["apps/desktop/src/components/HudCanvas.tsx"],
         "bindings": ["hudLayout", "syncHudLayout"]

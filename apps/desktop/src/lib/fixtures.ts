@@ -146,8 +146,10 @@ export const crashSignatures: CrashSignature[] = [
     severity: "fatal",
     rootCause:
       "The game ran out of allocated memory. This is the #1 cause of crashes on modded 1.12.2 and 1.19+ packs.",
-    fixLabel: "Raise allocated RAM to 6 GB",
-    fixDetail: "Settings → Java & Memory → RAM. Keep at least 2 GB free for the OS.",
+    fixKind: "raise_ram",
+    fixLabel: "Raise allocated RAM",
+    fixDetail:
+      "Vantage raises this profile's heap and saves a Time-Machine snapshot first. Keep at least 2 GB free for the OS.",
     needles: ["java.lang.outofmemoryerror", "java heap space"],
   },
   {
@@ -156,8 +158,10 @@ export const crashSignatures: CrashSignature[] = [
     severity: "fatal",
     rootCause:
       "The selected JRE is older than the Minecraft version requires (for example Java 8 launching 1.21).",
-    fixLabel: "Switch to the auto-provisioned Temurin JRE",
-    fixDetail: "Vantage isolates Java 8, 17 and 21 per era. Preflight will pin the correct one.",
+    fixKind: "guidance",
+    fixLabel: "Verify the provisioned Java runtime",
+    fixDetail:
+      "Vantage already pins Temurin per era. Settings → Java & Memory can re-verify the runtime; if this repeats, reinstall the detected JRE.",
     needles: ["unsupportedclassversionerror", "has been compiled by a more recent version of the java runtime"],
   },
   {
@@ -165,8 +169,10 @@ export const crashSignatures: CrashSignature[] = [
     title: "Missing mod dependency",
     severity: "error",
     rootCause: "A mod needs another mod (or a newer version of it) that is not installed.",
+    fixKind: "guidance",
     fixLabel: "Install the missing dependency",
-    fixDetail: "Crash Doctor reads the exact dependency coordinates and offers a one-click Modrinth install.",
+    fixDetail:
+      "Crash Doctor reads the exact dependency coordinates from the log. Add the missing mod to the instance, or remove the mod that needs it.",
     needles: ["missingdependencyexception", "requires", "mod resolution encountered an incompatible mod set"],
   },
   {
@@ -175,8 +181,10 @@ export const crashSignatures: CrashSignature[] = [
     severity: "error",
     rootCause:
       "Two mods patch the same game class. Usually an OptiFine + Sodium/Iris mix, or two performance mods.",
-    fixLabel: "Disable the conflicting mod",
-    fixDetail: "Vantage highlights the two mods named in the stack trace and can disable either one instantly.",
+    fixKind: "disable_mod",
+    fixLabel: "Disable a mod",
+    fixDetail:
+      "Pick the mod named in the stack trace. Vantage moves it to mods-disabled and saves a Time-Machine snapshot first; re-enable it by moving the file back.",
     needles: ["mixinapplyerror", "mixin apply failed", "org.spongepowered.asm.mixin"],
   },
   {
@@ -185,8 +193,10 @@ export const crashSignatures: CrashSignature[] = [
     severity: "fatal",
     rootCause:
       "The GPU driver did not provide a hardware OpenGL context. Common on fresh Windows installs using the Microsoft Basic Display Adapter.",
-    fixLabel: "Open GPU driver guidance",
-    fixDetail: "Install the vendor driver (NVIDIA/AMD/Intel) — not the Windows generic one — then relaunch.",
+    fixKind: "guidance",
+    fixLabel: "Install a vendor GPU driver",
+    fixDetail:
+      "Install the vendor driver (NVIDIA/AMD/Intel) — not the Windows generic one — then relaunch. Vantage cannot install GPU drivers for you.",
     needles: ["pixel format not accelerated", "failed to create window", "glfw error 65542"],
   },
   {
@@ -194,8 +204,10 @@ export const crashSignatures: CrashSignature[] = [
     title: "Loader / game mismatch",
     severity: "error",
     rootCause: "The mod loader build does not support this Minecraft version.",
-    fixLabel: "Update the loader",
-    fixDetail: "Preflight upgrades Fabric/NeoForge to the newest build that supports the selected game version.",
+    fixKind: "guidance",
+    fixLabel: "Check the loader build",
+    fixDetail:
+      "Vantage resolves the newest loader build that supports the selected game version on the next launch. If this repeats, update or remove the mod that pins an older loader.",
     needles: ["incompatible mod set", "requires minecraft version", "loader version"],
   },
 ];
@@ -306,9 +318,9 @@ export const appInfo: AppInfo = {
 
 export const hudSync: HudSyncStatus = {
   protocol: 1,
-  endpoint: "vantage-hud-session",
-  transport: "named-pipe",
-  authenticated: true,
-  acceptedWidgets: widgets.length,
+  endpoint: "offline",
+  transport: "none",
+  authenticated: false,
+  acceptedWidgets: 0,
   lastMessageBytes: 0,
 };

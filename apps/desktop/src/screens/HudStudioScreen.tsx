@@ -1,4 +1,4 @@
-import { Grid3X3, Lock, RotateCcw, Sparkles } from "lucide-react";
+import { Grid3X3, RotateCcw, Sparkles } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { HudCanvas, type HudScene } from "../components/HudCanvas";
 import { Pill, SliderRow, Toggle } from "../components/common";
@@ -18,8 +18,6 @@ const scenes: Array<{ value: HudScene; label: string }> = [
   { value: "grid", label: "Dark Grid" },
 ];
 
-const presets = ["Minimal PvP", "Survival Focus", "Tech Grid"];
-
 const anchors: Anchor9[] = [
   "top_left",
   "top_center",
@@ -37,10 +35,9 @@ export function HudStudioScreen({ onNotify }: Props) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [scene, setScene] = useState<HudScene>("day");
   const [tab, setTab] = useState<InspectorTab>("modules");
-  const [preset, setPreset] = useState(presets[0]);
   const [status, setStatus] = useState<HudSyncStatus | null>(null);
   const loaded = useRef(false);
-  const [rules, setRules] = useState([
+  const [rules] = useState([
     { id: "hypixel", when: "Server matches *.hypixel.net", then: "Minimal PvP", enabled: true },
     { id: "legacy", when: "Minecraft version ≤ 1.12.2", then: "Tech Grid", enabled: true },
     { id: "default", when: "Otherwise", then: "Survival Focus", enabled: false },
@@ -86,24 +83,12 @@ export function HudStudioScreen({ onNotify }: Props) {
         <div>
           <h1 className="page-title">HUD Studio</h1>
           <p className="page-sub">
-            8px magnetic snap · 9-point anchors · live parity with the in-game Right Shift overlay
+            8px magnetic snap · 9-point anchors · desktop layout editor (the in-game overlay is not
+            built yet)
           </p>
         </div>
         <div className="chip-row">
-          {presets.map((name) => (
-            <button
-              key={name}
-              type="button"
-              className="chip"
-              aria-pressed={preset === name}
-              onClick={() => {
-                setPreset(name);
-                onNotify(`HUD preset switched → ${name}`);
-              }}
-            >
-              {name}
-            </button>
-          ))}
+          <Pill tone="warn">Desktop preview</Pill>
         </div>
       </div>
 
@@ -146,18 +131,20 @@ export function HudStudioScreen({ onNotify }: Props) {
           />
 
           <div className="hud-footer">
-            <Pill tone="ready" dot>
-              In-Game Parity · Right Shift
+            <Pill tone="warn" dot>
+              Desktop preview
             </Pill>
-            <span className="mono">{status?.endpoint ?? "vantage-hud-session"}</span>
+            <span>In-game overlay not built yet</span>
             <span>·</span>
-            <span className="mono">protocol v{status?.protocol ?? 1}</span>
+            <span className="mono">IPC contract v{status?.protocol ?? 1}</span>
+            <span>· sample values</span>
             <span className="ml-auto inline-flex items-center gap-3 mono">
               <span>
                 {enabledCount}/{widgets.length} modules
               </span>
-              <span>{status?.lastMessageBytes ?? 0} B</span>
-              <Lock size={12} />
+              {status && status.lastMessageBytes > 0 ? (
+                <span>{status.lastMessageBytes} B saved locally</span>
+              ) : null}
             </span>
           </div>
         </section>
@@ -296,7 +283,7 @@ export function HudStudioScreen({ onNotify }: Props) {
                   <Sparkles size={12} /> Contextual Auto-Profiles
                 </div>
                 <p className="row-sub">
-                  Presets switch automatically when joining a matching server or Minecraft era.
+                  Preview only — these rules are not saved and are not applied in-game yet.
                 </p>
                 {rules.map((rule) => (
                   <div key={rule.id} className="module-row">
@@ -307,13 +294,8 @@ export function HudStudioScreen({ onNotify }: Props) {
                     <Toggle
                       label={`Toggle rule ${rule.when}`}
                       checked={rule.enabled}
-                      onCheckedChange={(next) =>
-                        setRules((current) =>
-                          current.map((item) =>
-                            item.id === rule.id ? { ...item, enabled: next } : item,
-                          ),
-                        )
-                      }
+                      onCheckedChange={() => {}}
+                      disabled
                     />
                   </div>
                 ))}

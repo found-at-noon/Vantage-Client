@@ -20,6 +20,8 @@ export const commands = {
 	restoreSnapshot: (snapshotId: number, options?: InvokeOptions) => __TAURI_INVOKE<ProfileSummary_Serialize>("restore_snapshot", { snapshotId }, options),
 	setProfileRam: (profileId: string, ramGb: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_profile_ram", { profileId, ramGb }, options),
 	setProfileRenderer: (profileId: string, renderer: RendererPreference, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_profile_renderer", { profileId, renderer }, options),
+	/** Applies a Crash Doctor repair to the crashed profile, snapshotting first. */
+	applyCrashFix: (profileId: string, signatureId: string, modFile: string | null, options?: InvokeOptions) => __TAURI_INVOKE<CrashFixResult>("apply_crash_fix", { profileId, signatureId, modFile }, options),
 	/** Reports whether `VulkanMod` can run for this version and what `Auto` resolves to. */
 	rendererStatus: (mcVersion: string, loader: LoaderKind, preference: RendererPreference, options?: InvokeOptions) => __TAURI_INVOKE<RendererStatus>("renderer_status", { mcVersion, loader, preference }, options),
 	performancePresetStatus: (profileId: string, options?: InvokeOptions) => __TAURI_INVOKE<PerformancePresetStatus | null>("performance_preset_status", { profileId }, options),
@@ -128,11 +130,17 @@ export type BundleExport = {
 
 export type CheckState = "ok" | "warn" | "error";
 
+export type CrashFixResult = {
+	message: string,
+	snapshot: SnapshotSummary,
+};
+
 export type CrashSignatureDto = {
 	id: string,
 	title: string,
 	severity: string,
 	rootCause: string,
+	fixKind: string,
 	fixLabel: string,
 	fixDetail: string,
 	needles: string[],
@@ -148,11 +156,13 @@ export type DownloadProgress = {
 export type GameDiagnosisEvent = GameDiagnosisEvent_Serialize | GameDiagnosisEvent_Deserialize;
 
 export type GameDiagnosisEvent_Deserialize = {
+	profileId: string,
 	exitCode: number,
 	signature?: CrashSignatureDto | null,
 };
 
 export type GameDiagnosisEvent_Serialize = {
+	profileId: string,
 	exitCode: number,
 	signature: CrashSignatureDto | null,
 };

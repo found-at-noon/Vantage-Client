@@ -257,9 +257,34 @@ pub struct CrashSignatureDto {
     pub title: String,
     pub severity: String,
     pub root_cause: String,
+    pub fix_kind: String,
     pub fix_label: String,
     pub fix_detail: String,
     pub needles: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct CrashFixResult {
+    pub message: String,
+    pub snapshot: SnapshotSummary,
+}
+
+fn signature_dto(sig: &vantage_diagnostics::CrashSignature) -> CrashSignatureDto {
+    CrashSignatureDto {
+        id: sig.id.to_owned(),
+        title: sig.title.to_owned(),
+        severity: sig.severity.as_str().to_owned(),
+        root_cause: sig.root_cause.to_owned(),
+        fix_kind: sig.fix_kind.as_str().to_owned(),
+        fix_label: sig.fix_label.to_owned(),
+        fix_detail: sig.fix_detail.to_owned(),
+        needles: sig
+            .needles
+            .iter()
+            .map(|needle| (*needle).to_owned())
+            .collect(),
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
@@ -329,6 +354,7 @@ pub struct GameStateEvent {
 #[tauri_specta(event_name = "game://diagnosis")]
 #[serde(rename_all = "camelCase")]
 pub struct GameDiagnosisEvent {
+    pub profile_id: String,
     pub exit_code: i32,
     pub signature: Option<CrashSignatureDto>,
 }
@@ -809,6 +835,104 @@ fn set_profile_renderer(profile_id: String, renderer: RendererPreference) -> Res
         .set_renderer(&profile_id, renderer)
         .map_err(|err| HostError::Storage(err.to_string()))?;
     Ok(())
+}
+
+/// Next heap size Crash Doctor applies; `None` when the repair cap is reached.
+fn next_ram_gb(current: u32) -> Option<u32> {
+    if current >= 16 {
+        None
+    } else if current < 6 {
+        Some(6)
+    } else {
+        Some((current + 2).min(16))
+    }
+}
+
+fn is_plain_file_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 255
+        && !name.contains(['/', '\\', '\0'])
+        && name != "."
+        && name != ".."
+}
+
+/// Applies a Crash Doctor repair to the crashed profile, snapshotting first.
+#[tauri::command]
+fn apply_crash_fix(
+    profile_id: String,
+    signature_id: String,
+    mod_file: Option<String>,
+) -> Result<CrashFixResult, UiError> {
+    apply_crash_fix_inner(services()?, &profile_id, &signature_id, mod_file)
+}
+
+fn apply_crash_fix_inner(
+    services: &Services,
+    profile_id: &str,
+    signature_id: &str,
+    mod_file: Option<String>,
+) -> Result<CrashFixResult, UiError> {
+    let profile = services
+        .store
+        .profile(profile_id)
+        .map_err(|err| HostError::Storage(err.to_string()))?;
+
+    match signature_id {
+        "oom-heap" => {
+            let next = next_ram_gb(profile.ram_gb).ok_or_else(|| {
+                HostError::InvalidInput(
+                    "RAM is already at the 16 GB Crash Doctor cap; free memory another way"
+                        .to_owned(),
+                )
+            })?;
+            let snapshot =
+                capture_profile_snapshot(services, &profile, "Before Crash Doctor RAM fix")?;
+            services
+                .store
+                .set_ram_gb(&profile.id, next)
+                .map_err(|err| HostError::Storage(err.to_string()))?;
+            Ok(CrashFixResult {
+                message: format!(
+                    "Allocated RAM raised from {} GB to {} GB · snapshot #{} saved",
+                    profile.ram_gb, next, snapshot.id
+                ),
+                snapshot,
+            })
+        }
+        "mixin-conflict" => {
+            let file = mod_file.ok_or_else(|| {
+                HostError::InvalidInput("choose the mod to disable first".to_owned())
+            })?;
+            let mods_dir = mods_dir_for(services, &profile);
+            let managed = vantage_mods::preset_status(&mods_dir)
+                .ok()
+                .flatten()
+                .is_some_and(|preset| preset.mods.iter().any(|item| item.filename == file));
+            if !is_plain_file_name(&file) || managed || !mods_dir.join(&file).is_file() {
+                return Err(
+                    HostError::InvalidInput("unknown or managed mod file".to_owned()).into(),
+                );
+            }
+            let disabled_dir = mods_dir.with_file_name("mods-disabled");
+            std::fs::create_dir_all(&disabled_dir)
+                .map_err(|err| HostError::Storage(err.to_string()))?;
+            let snapshot =
+                capture_profile_snapshot(services, &profile, "Before Crash Doctor mod disable")?;
+            std::fs::rename(mods_dir.join(&file), disabled_dir.join(&file))
+                .map_err(|err| HostError::Storage(err.to_string()))?;
+            Ok(CrashFixResult {
+                message: format!(
+                    "Disabled {file} · moved to mods-disabled · snapshot #{} saved",
+                    snapshot.id
+                ),
+                snapshot,
+            })
+        }
+        _ => Err(HostError::InvalidInput(
+            "Crash Doctor has no automatic repair for this signature yet".to_owned(),
+        )
+        .into()),
+    }
 }
 
 /// Reports whether `VulkanMod` can run for this version and what `Auto` resolves to.
@@ -1399,30 +1523,14 @@ fn preflight(
 fn crash_signatures() -> Vec<CrashSignatureDto> {
     vantage_diagnostics::common_signatures()
         .iter()
-        .map(|sig| CrashSignatureDto {
-            id: sig.id.to_owned(),
-            title: sig.title.to_owned(),
-            severity: sig.severity.as_str().to_owned(),
-            root_cause: sig.root_cause.to_owned(),
-            fix_label: sig.fix_label.to_owned(),
-            fix_detail: sig.fix_detail.to_owned(),
-            needles: sig.needles.iter().map(|n| (*n).to_owned()).collect(),
-        })
+        .map(signature_dto)
         .collect()
 }
 
 /// Matches a pasted log against the Crash Doctor ruleset.
 #[tauri::command]
 fn analyze_log(text: String) -> Option<CrashSignatureDto> {
-    vantage_diagnostics::detect(&text).map(|sig| CrashSignatureDto {
-        id: sig.id.to_owned(),
-        title: sig.title.to_owned(),
-        severity: sig.severity.as_str().to_owned(),
-        root_cause: sig.root_cause.to_owned(),
-        fix_label: sig.fix_label.to_owned(),
-        fix_detail: sig.fix_detail.to_owned(),
-        needles: sig.needles.iter().map(|n| (*n).to_owned()).collect(),
-    })
+    vantage_diagnostics::detect(&text).map(signature_dto)
 }
 
 /// One-click safe log export: strips usernames and home paths.
@@ -1431,20 +1539,16 @@ fn redact_log(text: String) -> String {
     vantage_core::redact(&text)
 }
 
-/// Live HUD bridge status shown in HUD Studio's footer.
+/// Status of the in-game HUD bridge. The bridge is not built yet, so this is
+/// explicitly offline rather than reporting a fake authenticated session.
 #[tauri::command]
 fn hud_sync_status() -> HudSyncStatus {
-    let nonce = "session";
     HudSyncStatus {
         protocol: vantage_ipc::PROTOCOL_VERSION,
-        endpoint: vantage_ipc::endpoint_name(nonce),
-        transport: if cfg!(windows) {
-            "named-pipe".to_owned()
-        } else {
-            "unix-socket".to_owned()
-        },
-        authenticated: true,
-        accepted_widgets: u32::try_from(seed_widgets().len()).unwrap_or(u32::MAX),
+        endpoint: "offline".to_owned(),
+        transport: "none".to_owned(),
+        authenticated: false,
+        accepted_widgets: 0,
         last_message_bytes: 0,
     }
 }
@@ -1461,29 +1565,26 @@ fn hud_layout() -> Vec<HudWidgetDto> {
     seed_widgets()
 }
 
-/// Accepts a layout from HUD Studio, persists it, and reports the wire size.
+/// Persists a HUD layout locally and reports the stored size.
+///
+/// Nothing is sent over IPC yet: the in-game overlay is not built, so the
+/// status stays `authenticated: false` and `transport: none`.
 #[tauri::command]
 fn sync_hud_layout(widgets: Vec<HudWidgetDto>) -> HudSyncStatus {
+    let mut stored_bytes = 0;
     if let Ok(services) = services()
         && let Ok(encoded) = serde_json::to_string(&widgets)
     {
         let _ = services.store.set_hud_layout(&encoded);
+        stored_bytes = u32::try_from(encoded.len()).unwrap_or(u32::MAX);
     }
-    let message = vantage_ipc::HudIpcMessage::SwitchPreset {
-        preset_name: format!("custom-{}", widgets.len()),
-    };
-    let bytes = serde_json::to_string(&message).map_or(0, |s| s.len());
     HudSyncStatus {
         protocol: vantage_ipc::PROTOCOL_VERSION,
-        endpoint: vantage_ipc::endpoint_name("session"),
-        transport: if cfg!(windows) {
-            "named-pipe".to_owned()
-        } else {
-            "unix-socket".to_owned()
-        },
-        authenticated: true,
+        endpoint: "saved locally".to_owned(),
+        transport: "none".to_owned(),
+        authenticated: false,
         accepted_widgets: u32::try_from(widgets.len()).unwrap_or(u32::MAX),
-        last_message_bytes: u32::try_from(bytes).unwrap_or(u32::MAX),
+        last_message_bytes: stored_bytes,
     }
 }
 
@@ -1637,19 +1738,7 @@ fn spawn_game(
         }
         let code = status.ok().and_then(|status| status.code()).unwrap_or(-1);
         let text = log.lock().map(|guard| guard.clone()).unwrap_or_default();
-        let signature = vantage_diagnostics::detect(&text).map(|sig| CrashSignatureDto {
-            id: sig.id.to_owned(),
-            title: sig.title.to_owned(),
-            severity: sig.severity.as_str().to_owned(),
-            root_cause: sig.root_cause.to_owned(),
-            fix_label: sig.fix_label.to_owned(),
-            fix_detail: sig.fix_detail.to_owned(),
-            needles: sig
-                .needles
-                .iter()
-                .map(|needle| (*needle).to_owned())
-                .collect(),
-        });
+        let signature = vantage_diagnostics::detect(&text).map(signature_dto);
         let message = if code == 0 {
             "Minecraft closed".to_owned()
         } else if signature.is_some() {
@@ -1669,6 +1758,7 @@ fn spawn_game(
         let _ = wait_app.emit(
             "game://diagnosis",
             GameDiagnosisEvent {
+                profile_id: wait_profile.clone(),
                 exit_code: code,
                 signature,
             },
@@ -1745,6 +1835,7 @@ pub fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             restore_snapshot,
             set_profile_ram,
             set_profile_renderer,
+            apply_crash_fix,
             renderer_status,
             performance_preset_status,
             install_performance_preset,
@@ -1858,6 +1949,95 @@ mod tests {
     fn crash_doctor_detects_heap_oom() {
         let found = analyze_log("java.lang.OutOfMemoryError: Java heap space".to_owned());
         assert_eq!(found.map(|s| s.id), Some("oom-heap".to_owned()));
+    }
+
+    #[test]
+    fn crash_doctor_ram_repair_steps_up_but_caps() {
+        assert_eq!(next_ram_gb(2), Some(6));
+        assert_eq!(next_ram_gb(6), Some(8));
+        assert_eq!(next_ram_gb(15), Some(16));
+        assert_eq!(next_ram_gb(16), None);
+    }
+
+    #[test]
+    fn crash_doctor_rejects_path_like_mod_names() {
+        assert!(is_plain_file_name("sodium-fabric-0.6.13.jar"));
+        assert!(!is_plain_file_name(".."));
+        assert!(!is_plain_file_name("../escape.jar"));
+        assert!(!is_plain_file_name("mods\\escape.jar"));
+        assert!(!is_plain_file_name(""));
+    }
+
+    fn ok_or_panic<T, E: std::fmt::Debug>(result: Result<T, E>) -> T {
+        result.unwrap_or_else(|err| panic!("{err:?}"))
+    }
+
+    fn test_services(root: &std::path::Path) -> Services {
+        Services {
+            store: ok_or_panic(vantage_store::Store::open(&root.join("vantage.db"))),
+            snapshots: ok_or_panic(vantage_snapshots::SnapshotStore::open(
+                &root.join("snapshots.db"),
+            )),
+            paths: vantage_launch::Paths::new(root.join("data")),
+            downloader: ok_or_panic(vantage_downloader::Downloader::new(root.join("cache"))),
+        }
+    }
+
+    fn test_profile(id: &str, ram_gb: u32) -> vantage_store::StoredProfile {
+        vantage_store::StoredProfile {
+            id: id.to_owned(),
+            name: "Test profile".to_owned(),
+            mc_version: "1.21.4".to_owned(),
+            loader: LoaderKind::Fabric,
+            ram_gb,
+            hud_preset: "Clean".to_owned(),
+            renderer: RendererPreference::Auto,
+            last_played: "Never".to_owned(),
+            pinned: true,
+        }
+    }
+
+    #[test]
+    fn crash_fix_raises_ram_and_snapshots() {
+        let root = std::env::temp_dir().join(format!("vantage-crash-ram-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let services = test_services(&root);
+        ok_or_panic(services.store.insert_profile(&test_profile("p1", 3)));
+
+        let result = ok_or_panic(apply_crash_fix_inner(&services, "p1", "oom-heap", None));
+        assert_eq!(ok_or_panic(services.store.profile("p1")).ram_gb, 6);
+        assert_eq!(ok_or_panic(services.snapshots.list("p1")).len(), 1);
+        assert!(result.message.contains("6 GB"));
+        assert!(apply_crash_fix_inner(&services, "p1", "class-version", None).is_err());
+
+        drop(services);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn crash_fix_disables_a_mod_and_snapshots() {
+        let root = std::env::temp_dir().join(format!("vantage-crash-mod-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let services = test_services(&root);
+        ok_or_panic(services.store.insert_profile(&test_profile("p1", 4)));
+        let instance = services.paths.instances_dir().join("p1");
+        let mods = instance.join("mods");
+        ok_or_panic(std::fs::create_dir_all(&mods));
+        ok_or_panic(std::fs::write(mods.join("conflict.jar"), b"jar"));
+
+        let result = ok_or_panic(apply_crash_fix_inner(
+            &services,
+            "p1",
+            "mixin-conflict",
+            Some("conflict.jar".to_owned()),
+        ));
+        assert!(!mods.join("conflict.jar").exists());
+        assert!(instance.join("mods-disabled").join("conflict.jar").exists());
+        assert_eq!(ok_or_panic(services.snapshots.list("p1")).len(), 1);
+        assert!(result.message.contains("conflict.jar"));
+
+        drop(services);
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
