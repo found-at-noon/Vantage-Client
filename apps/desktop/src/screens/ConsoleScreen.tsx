@@ -1,17 +1,12 @@
 import { AlertTriangle, Check, Copy, Filter, ShieldCheck, Upload, Wrench } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Pill, Toggle } from "../components/common";
-import {
-  api,
-  copyText,
-  IS_TAURI,
-  onGameDiagnosis,
-  onGameLog,
-} from "../lib/ipc";
 import { logLines } from "../lib/fixtures";
-import type { CrashSignature, LogLine } from "../lib/types";
+import { api, copyText, IS_TAURI, onGameDiagnosis, onGameLog } from "../lib/ipc";
+import type { CrashSignature, GameDiagnosis, LogLine } from "../lib/types";
 
 interface Props {
+  diagnosis: GameDiagnosis | null;
   onNotify: (message: string) => void;
 }
 
@@ -37,20 +32,30 @@ function clock(): string {
     .join(":");
 }
 
-export function ConsoleScreen({ onNotify }: Props) {
+export function ConsoleScreen({ diagnosis, onNotify }: Props) {
   const [level, setLevel] = useState<Level>("all");
   const [query, setQuery] = useState("");
   const [autoScroll, setAutoScroll] = useState(true);
-  const [signature, setSignature] = useState<CrashSignature | null>(null);
+  const [signature, setSignature] = useState<CrashSignature | null>(diagnosis?.signature ?? null);
   const [dismissed, setDismissed] = useState(false);
   const [signatureCount, setSignatureCount] = useState(6);
   const [lines, setLines] = useState<LogLine[]>(IS_TAURI ? [] : logLines);
   const bodyRef = useRef<HTMLDivElement>(null);
 
   const raw = useMemo(
-    () => lines.map((line) => `[${line.time}] ${line.level.toUpperCase()} ${line.message}`).join("\n"),
+    () =>
+      lines
+        .map((line) => `[${line.time}] ${line.level.toUpperCase()} ${line.message}`)
+        .join("\n"),
     [lines],
   );
+
+  useEffect(() => {
+    if (diagnosis?.signature) {
+      setSignature(diagnosis.signature);
+      setDismissed(false);
+    }
+  }, [diagnosis]);
 
   useEffect(() => {
     void api.crashSignatures().then((signatures) => setSignatureCount(signatures.length));
@@ -62,7 +67,6 @@ export function ConsoleScreen({ onNotify }: Props) {
     let unLog: (() => void) | undefined;
     let unDiagnosis: (() => void) | undefined;
 
-    // Replay whatever the current session already logged before this screen mounted.
     void api.recentLogs().then((existing) => {
       if (existing.length === 0) return;
       setLines((current) =>
@@ -84,14 +88,16 @@ export function ConsoleScreen({ onNotify }: Props) {
     }).then((fn) => {
       unLog = fn;
     });
-    void onGameDiagnosis((diagnosis) => {
-      if (diagnosis.signature) {
-        setSignature(diagnosis.signature);
+
+    void onGameDiagnosis((next) => {
+      if (next.signature) {
+        setSignature(next.signature);
         setDismissed(false);
       }
     }).then((fn) => {
       unDiagnosis = fn;
     });
+
     return () => {
       unLog?.();
       unDiagnosis?.();
@@ -114,27 +120,27 @@ export function ConsoleScreen({ onNotify }: Props) {
   const copyRedacted = async () => {
     const safe = await api.redactLog(raw);
     const ok = await copyText(safe);
-    onNotify(ok ? "Copied — usernames, paths and tokens redacted" : "Clipboard unavailable");
+    onNotify(ok ? "Copied redacted log — usernames, paths and tokens scrubbed" : "Clipboard unavailable");
   };
 
   return (
-    <div className="screen-inner">
-      <div className="screen-head">
+    <div className="page-wrap">
+      <div className="page-header">
         <div>
-          <h1 className="screen-title">Console</h1>
-          <p className="screen-sub">
-            Live JVM stdout/stderr with Crash Doctor signatures · redaction always on
+          <h1 className="page-title">Console &amp; Crash Doctor</h1>
+          <p className="page-sub">
+            Live JVM stdout/stderr · automatic failure signatures · safe redaction enabled by default
           </p>
         </div>
-        <div className="screen-head-actions">
+        <div className="chip-row">
           <Pill tone="ready" dot>
-            Redaction on
+            Safe Redaction Default
           </Pill>
-          <Pill tone="teal">{signatureCount} signatures loaded</Pill>
+          <Pill mono>{signatureCount} signatures</Pill>
         </div>
       </div>
 
-      <section className="card console-shell">
+      <section className="flat-card console-shell">
         <div className="console-toolbar">
           <div className="chip-row">
             {levels.map((option) => (
@@ -146,80 +152,76 @@ export function ConsoleScreen({ onNotify }: Props) {
                 onClick={() => setLevel(option.value)}
               >
                 {option.label}
-                {option.value === "error" ? (
-                  <span className="pill-dot" style={{ color: "var(--status-error-fg)" }} />
-                ) : null}
               </button>
             ))}
           </div>
 
-          <label className="search" style={{ width: 240 }}>
+          <label className="search-field w-56">
             <Filter size={13} />
             <input
               value={query}
               onChange={(event) => setQuery(event.target.value)}
-              placeholder="Filter log output…"
+              placeholder="Filter log lines…"
               aria-label="Filter log output"
             />
-            <span className="mono text-[10px] text-[var(--text-disabled)]">
+            <span className="mono row-sub">
               {filtered.length}/{lines.length}
             </span>
           </label>
 
-          <div className="ml-auto flex items-center gap-1.5">
-            <span className="row-sub mr-1">Auto-scroll</span>
+          <div className="ml-auto chip-row">
+            <span className="row-sub">Auto-scroll</span>
             <Toggle label="Auto-scroll" checked={autoScroll} onCheckedChange={setAutoScroll} />
-            <button type="button" className="btn btn-sm ml-1" onClick={() => void copyRedacted()}>
-              <Copy size={12} /> Copy redacted
+            <button type="button" className="btn btn--primary btn--sm" onClick={() => void copyRedacted()}>
+              <Copy size={12} /> Copy Redacted
             </button>
             <button
               type="button"
-              className="btn btn-sm"
-              onClick={() => onNotify("Upload requires explicit confirmation — zero telemetry")}
+              className="btn btn--sm"
+              onClick={() => onNotify("Upload to mclo.gs requires explicit confirmation (redacted first)")}
             >
               <Upload size={12} /> mclo.gs
             </button>
           </div>
         </div>
 
+        {/* Dedicated Crash Doctor diagnostic surface */}
         {signature && !dismissed ? (
-          <div className="m-3 p-3 rounded-[10px] crash-card">
-            <div className="flex items-start gap-2">
-              <span className="check-icon error mt-0.5">
+          <div className="crash-surface" role="alert">
+            <div className="flex items-start gap-3">
+              <span className="check-icon check-icon--error">
                 <AlertTriangle size={12} />
               </span>
               <div className="flex-1 min-w-0">
-                <div className="flex items-center gap-2">
-                  <span className="card-title">Crash Doctor · {signature.title}</span>
+                <div className="chip-row">
+                  <strong className="section-title">Crash Doctor · {signature.title}</strong>
                   <Pill tone="error">{signature.severity}</Pill>
                 </div>
                 <p className="row-sub mt-1">{signature.rootCause}</p>
-                <div className="flex items-center gap-2 mt-2">
+                <div className="chip-row mt-3">
                   <button
                     type="button"
-                    className="btn btn-primary btn-sm"
+                    className="btn btn--primary btn--sm"
                     onClick={() => {
                       setDismissed(true);
-                      onNotify(`${signature.fixLabel} — snapshot #42 created first`);
+                      onNotify(`${signature.fixLabel} — Time-Machine snapshot captured first`);
                     }}
                   >
                     <Wrench size={12} /> {signature.fixLabel}
                   </button>
                   <button
                     type="button"
-                    className="btn btn-sm"
+                    className="btn btn--sm"
                     onClick={() => onNotify(signature.fixDetail)}
                   >
-                    How it works
+                    Why this happened
                   </button>
-                  <span className="row-sub ml-1 num">matched 1 signature</span>
                 </div>
               </div>
               <button
                 type="button"
-                className="btn btn-quiet btn-sm"
+                className="btn btn--ghost btn--sm"
                 onClick={() => setDismissed(true)}
-                aria-label="Dismiss crash card"
               >
                 Dismiss
               </button>
@@ -230,9 +232,11 @@ export function ConsoleScreen({ onNotify }: Props) {
         <div className="console-body" ref={bodyRef}>
           {filtered.map((line, index) => (
             <div key={`${line.time}-${index}`} className="log-line" data-level={line.level}>
-              <span className="t">{line.time}</span>
-              <span className="lv">{line.level === "vantage" ? "VNTG" : line.level.toUpperCase()}</span>
-              <span className="msg">{line.message}</span>
+              <span className="log-t">{line.time}</span>
+              <span className="log-lv">
+                {line.level === "vantage" ? "VNTG" : line.level.toUpperCase()}
+              </span>
+              <span className="log-msg">{line.message}</span>
             </div>
           ))}
           {lines.length === 0 ? (
@@ -247,15 +251,14 @@ export function ConsoleScreen({ onNotify }: Props) {
           ) : null}
         </div>
 
-        <div className="flex items-center gap-3 px-4 py-2 border-t border-[var(--border-subtle)] text-[11px] text-[var(--text-tertiary)]">
-          <span className="flex items-center gap-1.5">
-            <Check size={11} className="text-[var(--status-ready-fg)]" />
-            {filtered.length} lines
+        <div className="flex items-center justify-between gap-3 px-4 py-2 border-t border-[var(--border-hairline)] row-sub">
+          <span className="inline-flex items-center gap-1.5 mono">
+            <Check size={12} className="text-[var(--state-ready-fg)]" />
+            {filtered.length} lines · latest.log
           </span>
-          <span className="mono">latest.log</span>
-          <span className="ml-auto flex items-center gap-1.5">
-            <ShieldCheck size={11} />
-            Home paths and tokens are scrubbed before leaving the host
+          <span className="inline-flex items-center gap-1.5">
+            <ShieldCheck size={12} />
+            Home paths, usernames, and tokens are scrubbed before export
           </span>
         </div>
       </section>

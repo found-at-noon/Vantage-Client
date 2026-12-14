@@ -19,15 +19,15 @@ The launcher shell. Everything user-visible lives here; every decision that matt
 
 ```text
 src/
-├── App.tsx                    # shell state, launch flow, toasts, routing
+├── App.tsx                    # shell state, launch flow, diagnosis routing, toasts
 ├── components/
-│   ├── NavRail.tsx            # 68px rail, cobalt active indicator, tooltips
-│   ├── TopBar.tsx             # 44px glass bar, breadcrumb, task pill, window controls
-│   ├── AccountsMenu.tsx       # Radix popover + Microsoft device-code dialog
+│   ├── TopHeader.tsx          # 56px frameless top-center nav, utility chrome, window controls
+│   ├── AccountsMenu.tsx       # Radix popover (offline + keyring-backed MSA slot)
+│   ├── HeroBackdrop.tsx       # era-keyed procedural hero backdrop (zero raw colors/assets)
 │   ├── HudCanvas.tsx          # 8px magnetic canvas, 9-point anchors, drag + arrow nudge
-│   ├── LaunchButton.tsx       # split CTA with in-place progress
-│   ├── HeroScene.tsx          # deterministic geometric hero art (no external assets)
-│   └── common.tsx             # Pill, Avatar, Toggle, SliderRow, CheckRow, StatBlock
+│   ├── LaunchButton.tsx       # split electric-indigo CTA with in-place progress
+│   ├── BrandMark.tsx          # Aperture V emblem + uppercase VANTAGE wordmark
+│   └── common.tsx             # Pill, Avatar, Toggle, SliderRow, CheckRow, StatTile
 ├── screens/                   # Home, Versions, HUD Studio, Console, Settings
 ├── lib/
 │   ├── ipc.ts                 # the only module that touches generated bindings
@@ -35,7 +35,7 @@ src/
 │   ├── fixtures.ts            # browser-preview data (never used in Tauri)
 │   ├── labels.ts              # era / loader / HUD labels
 │   └── bindings.generated.ts  # generated — never hand-edit
-└── styles/app.css             # semantic classes built on generated tokens
+└── styles/app.css             # Cinematic Surface v2 rules built on tokens.generated.css
 ```
 
 ## Rules that keep it looking intentional

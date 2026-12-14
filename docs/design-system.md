@@ -1,48 +1,32 @@
-# Vantage Client — Design System ("Obsidian Optics")
+# Vantage Client — Design System ("Cinematic Surface", v2)
 
-## 1. Brand Identity
-- **Aesthetic:** Precision optics meets desktop craft (Leica/Braun + Linear/Raycast). Zero gamer RGB tropes.
-- **Color Budget:** 90% obsidian/slate neutrals, 8% atmospheric depth & frosted glass, 2% Vantage Cobalt (`#4C8DFF`) + Optic Teal (`#2DD4BF`) for live telemetry/alignment guides.
-- **Wordmark:** `Vantage` in Geist SemiBold (`-0.03em` tracking, sentence case) paired with quiet monospace `OSS` / version tags.
-- **Aperture V Emblem (24×24 SVG):**
-  ```svg
-  <svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-    <path d="M3.5 5H7.2L12 16.4L16.8 5H20.5L13.6 20.5H10.4L3.5 5Z" fill="currentColor"/>
-    <path d="M12 4.5L14 6.5L12 8.5L10 6.5L12 4.5Z" fill="#4C8DFF"/>
-  </svg>
-  ```
+## 1. Visual Direction
+- **Aesthetic:** Art-forward, near-black blue-tinted desktop launcher inspired by the visual gesture of OneLauncher / OneClient, built 100% from scratch under MIT with zero copied code or Mojang assets.
+- **Navigation:** Frameless `56px` top header (`data-tauri-drag-region`) with uppercase wide-tracked `VANTAGE` wordmark on the left, 4 centered text links (`Home`, `Versions`, `HUD`, `Console`) marked by a `2px` underline on active, and inline utility chrome (`Bell`, `Settings`, `Account`, `Min/Max/Close`) on the right.
+- **Hero Art Pipeline (`'self'` CSP, zero external art):** Procedural era-keyed dark atmospheric meshes (`--hero-mesh-legacy`, `--hero-mesh-modern`, `--hero-mesh-classic`) with inline vector horizon geometry + heavy obsidian scrims (`--hero-scrim-top`, `--hero-scrim-left`, `--hero-scrim-bottom`), ready to layer local user screenshots from `instances/<id>/screenshots/` via Tauri's `asset:` protocol.
 
-## 2. Canonical Tokens
-All exact hex/RGBA values, spacing, typography, radii, shadows, and motion curves live in `shared/design-tokens/design-tokens.json` and compile via `cargo xtask tokens` to:
-- `apps/desktop/src/styles/tokens.generated.css`
-- `crates/vantage-hud-core/src/tokens.generated.rs`
+## 2. Canonical Tokens (`shared/design-tokens/design-tokens.json`, Schema v2)
+Compiled via `cargo xtask tokens` to `apps/desktop/src/styles/tokens.generated.css` and `crates/vantage-hud-core/src/tokens.generated.rs`:
+- **Surfaces:** Canvas `#0B0D10` · Base `#101318` · Card `#14171D` · Raised `#1A1E26` · Active `#222732` · Inset `#080A0D` · Overlay `rgba(11,13,16,0.86)` · Header `rgba(11,13,16,0.82)` · HUD Widget `rgba(11,13,16,0.62)`.
+- **Accent:** Electric Indigo `#2E56FF` (hover `#4166FF`, press `#2347E6`, text accent `#7C98FF`, guide teal `#2DD4BF`). Calibrated from `#254BFF` so white CTA text clears `5.40:1` (AA) and indigo UI indicators clear `≥ 3.09:1` on every dark surface including `--surface-raised`.
+- **Borders:** Hairline `rgba(255,255,255,0.07)` (flat card framing) · Subtle `rgba(255,255,255,0.12)` · Control `rgba(255,255,255,0.34)` (`≥ 3.04:1` WCAG 1.4.11 on all surfaces) · Focus `#7C98FF` (`≥ 6.20:1`).
+- **States & Provider Exceptions:** Ready `#34D399` · Warn `#FBBF24` · Error `#F87171` · Legacy `#A78BFA` · Modrinth `#00AF5C` · CurseForge `#F16436`.
 
-### Key Surfaces & Accents
-- Canvas `#0A0C10` · Rail `#0D1016` · Surface `#12161F` · Elevated `#171C28` · Hover `#1C2230` · Active `#22293A` · Inset `#080A0E`
-- Glass: Launcher `rgba(13,16,22,0.78)` · In-Game Modal `rgba(10,12,17,0.84)` · HUD Widget `rgba(10,12,16,0.56)`
-- Hairlines: Subtle `rgba(255,255,255,0.06)` · Default `rgba(255,255,255,0.10)` · Strong `rgba(255,255,255,0.18)` · Focus `rgba(76,141,255,0.65)`
-- Accents: Primary `#4C8DFF` (hover `#649EFF`, press `#3B7BE8`) · Secondary `#2DD4BF`
-- Semantics: Ready `#4ADE80` · Active `#7FB0FF` · Warn `#FBBF24` · Error `#F87171` · Legacy MC Tag `#C4B5FD`
+## 3. Type Ramp (Local Bundled Fonts: `Geist` + `JetBrains Mono`)
+- `display`: `48px / 52px` (`40px / 44px` at `≤1080px`), 600, `-0.035em` — Home full-bleed hero title.
+- `heading`: `28px / 34px`, 600, `-0.025em` — Page headers (`Versions`, `HUD Studio`, `Console`, `Settings`).
+- `stat`: `28px / 32px` mono (`tabular-nums`), 500, `-0.02em` — 5-up telemetry tile values.
+- `title`: `16px / 22px`, 600, `-0.015em` — 16:9 card titles, inspector headers, Crash Doctor headline.
+- `body`: `14px / 20px`, 400 (500 controls) — Primary copy, top nav, settings rows.
+- `caption`: `12px / 16px`, 500, `+0.01em` — Labels, pills, helper copy.
+- `mono`: `12px / 18px` (`tabular-nums`), 400 — Version IDs, share codes (`VNT-84K2`), console logs, HUD coordinates.
 
-### Typography (Bundled Offline)
-- UI/Display: `Geist` (`cv02`, `cv03`, `cv04`, `cv11`)
-- Monospace: `JetBrains Mono` (`tabular-nums` mandatory for all live numbers, FPS, RAM, versions, logs)
-- Scale: Hero `28/34`, Title `20/28`, Section `14/20`, Body `13/20`, Control `13/16`, Caption `12/16`, Micro `11/14 (+0.05em)`, Mono `12/18`.
-
-## 3. Application Shell & Layout Dimensions
-- **Window:** Default `1200×740px`, minimum `1024×640px`, frameless `44px` drag-region top bar.
-- **Navigation:** Fixed `68px` left icon rail (`Home`, `Versions`, `HUD & Mods`, `Console`, spacer, `GitHub`, `Settings`) + `44px` translucent top context bar (breadcrumb, live task pill, account switcher pill, window controls).
-- **Home:** `280px` dark-scrimmed hero banner, `44px` split Launch CTA + Preflight Ready pill, conditional Crash Doctor / Performance card (hidden when healthy), recent profiles row, quick-join server strip.
-- **Versions & Profiles:** Era filter pills (`All`, `Modern 1.20+`, `Classic 1.13–1.19`, `Legacy PvP 1.7–1.12.2`, `Snapshots`), main version list with Java era & HUD support badges, `360px` right inspector (`Overview`, `Mods`, `History`).
-- **HUD Studio & In-Game (`Right Shift`):**
-  - Desktop: 16:9 interactive Magnetic HUD Canvas (`8px` snap grid, Optic Teal guides, 9-point anchor matrix, scene switcher) + `340px` right inspector (`Modules`, `Style`, `Auto`).
-  - In-Game: Centered `860×560px` frosted-glass modal (`[Mods] [Edit HUD] [Profiles] [Performance]`) collapsing to a compact bottom floating bar during live HUD drag editing.
-- **Console Logs:** Virtualized monospace terminal (`--bg-inset`), level filter pills, pinned Crash Doctor card, `[ Copy Redacted Log ]` & `[ Upload mclo.gs ]`.
-- **Settings:** `200px` sticky vertical sub-nav + single-column form strictly capped at `max-width: 680px`.
-
-## 4. Non-Negotiable Anti-Ugly Guardrails
-1. Max 2 visual elevation layers (`--bg-canvas` → `--bg-surface`, or `--bg-surface` → `--bg-inset`).
-2. Strict 90/8/2 color budget—one Cobalt primary CTA per screen, zero glowing cards.
-3. Strict 8-step type scale, `tabular-nums` on every counter, max 2 weights per card.
-4. Strict `680px` max form width; progressive disclosure for advanced JVM flags.
-5. Single `design-tokens.json` driving both desktop CSS and in-game Rust OpenGL/NanoVG UI.
+## 4. Guardrails & Rationales (Mirrored in `AGENTS.md` §3)
+1. **Single Loud Accent + Brand Exception:** `--accent-default` (`#2E56FF`) is the sole saturated accent; only Modrinth/CurseForge provider badges and semantic state pills are exempt. *Rationale: creates immediate focal hierarchy over dark art without neon clutter.*
+2. **Flat Hairline Surfaces, Zero Card Drop Shadows:** Cards use `1px` `--border-hairline` with `--elevation-none`; shadows belong only on floating popovers/modals. *Rationale: avoids muddy dark-on-dark blur shadows and keeps WebView2 GPU compositing cheap.*
+3. **Scrimmed Art Only (Max 3 Planes on Hero, 2 Elsewhere):** Every art surface layers a dark scrim beneath text; non-hero pages stay strictly `--surface-canvas` → `--surface-card`. *Rationale: hero art needs a scrim, which costs one elevation layer of contrast.*
+4. **Zero-Literal Token Discipline:** `grep -rE "#[0-9a-fA-F]{3,8}|rgba?\(" apps/desktop/src --include=*.tsx` must return empty. *Rationale: guarantees launcher and in-game HUD token parity from one SSOT.*
+5. **Contrast & Control Legibility Floor:** Body text `≥ 4.5:1`, large text and `--border-control` `≥ 3.0:1`, visible `2px` `--border-focus` ring. *Rationale: prevents inputs and inactive toggles from disappearing on obsidian surfaces.*
+6. **Mono Tabular Telemetry:** Every dynamic metric uses `JetBrains Mono` + `tabular-nums`. *Rationale: prevents horizontal digit jitter during live updates.*
+7. **WebView2 60fps Motion Budget:** Animate `transform`/`opacity` only, no animated `backdrop-filter`, route transitions `≤ 180ms`, honor `prefers-reduced-motion` and in-app Reduce Animations. *Rationale: prevents integrated-GPU frame drops in Chromium/WebView2.*
+8. **Dual-Viewport No-Overflow Guarantee:** Every screen renders at `1200×740` and `1024×640` with zero horizontal scroll and zero clipped primary actions. *Rationale: `1024×640` is the declared Tauri minimum window size.*

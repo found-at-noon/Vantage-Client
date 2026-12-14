@@ -1,30 +1,31 @@
+import { Check } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useState } from "react";
 import { BrandMark } from "./components/BrandMark";
-import { NavRail } from "./components/NavRail";
-import { TopBar } from "./components/TopBar";
-import { ConsoleScreen } from "./screens/ConsoleScreen";
-import { HomeScreen } from "./screens/HomeScreen";
-import { HudStudioScreen } from "./screens/HudStudioScreen";
-import { SettingsScreen } from "./screens/SettingsScreen";
-import { VersionsScreen } from "./screens/VersionsScreen";
+import { TopHeader } from "./components/TopHeader";
 import {
   api,
   IS_TAURI,
   onDownloadProgress,
+  onGameDiagnosis,
   onGameState,
 } from "./lib/ipc";
-import { screenLabels, type Screen } from "./lib/screens";
+import type { Screen } from "./lib/screens";
 import type {
   AccountSummary,
   AppInfo,
   DownloadProgress,
+  GameDiagnosis,
   GameStateEvent,
   PreflightReport,
   ProfileSummary,
   VersionRow,
 } from "./lib/types";
-import { Check } from "lucide-react";
+import { ConsoleScreen } from "./screens/ConsoleScreen";
+import { HomeScreen } from "./screens/HomeScreen";
+import { HudStudioScreen } from "./screens/HudStudioScreen";
+import { SettingsScreen } from "./screens/SettingsScreen";
+import { VersionsScreen } from "./screens/VersionsScreen";
 
 interface Toast {
   id: number;
@@ -45,7 +46,9 @@ export default function App() {
   const [info, setInfo] = useState<AppInfo | null>(null);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [preflight, setPreflight] = useState<PreflightReport | null>(null);
+  const [diagnosis, setDiagnosis] = useState<GameDiagnosis | null>(null);
   const [task, setTask] = useState<TaskState | null>(null);
+  const [reduceMotion, setReduceMotion] = useState(false);
   const [toasts, setToasts] = useState<Toast[]>([]);
 
   const notify = (message: string) => {
@@ -65,14 +68,16 @@ export default function App() {
         setVersions(nextVersions);
         setActiveId(
           (current) =>
-            current ?? nextProfiles.find((profile) => profile.pinned)?.id ?? nextProfiles[0]?.id ?? null,
+            current ??
+            nextProfiles.find((profile) => profile.pinned)?.id ??
+            nextProfiles[0]?.id ??
+            null,
         );
       },
     );
   }, []);
 
-  const activeProfile =
-    profiles.find((profile) => profile.id === activeId) ?? profiles[0] ?? null;
+  const activeProfile = profiles.find((profile) => profile.id === activeId) ?? profiles[0] ?? null;
 
   useEffect(() => {
     if (!activeProfile) return;
@@ -87,7 +92,6 @@ export default function App() {
     };
   }, [activeProfile]);
 
-  // Real download progress from Rust (install or launch prep).
   useEffect(() => {
     let unlisten: (() => void) | undefined;
     void onDownloadProgress((progress: DownloadProgress) => {
@@ -104,12 +108,14 @@ export default function App() {
     return () => unlisten?.();
   }, []);
 
-  // Real game lifecycle.
   useEffect(() => {
-    let unlisten: (() => void) | undefined;
+    let unState: (() => void) | undefined;
+    let unDiagnosis: (() => void) | undefined;
+
     void onGameState((state: GameStateEvent) => {
       if (state.state === "running") {
         setTask(null);
+        setDiagnosis(null);
         notify(state.message);
       } else if (state.state === "exited") {
         setTask(null);
@@ -117,9 +123,19 @@ export default function App() {
         if (state.code !== 0) setScreen("console");
       }
     }).then((fn) => {
-      unlisten = fn;
+      unState = fn;
     });
-    return () => unlisten?.();
+
+    void onGameDiagnosis((next) => {
+      setDiagnosis(next);
+    }).then((fn) => {
+      unDiagnosis = fn;
+    });
+
+    return () => {
+      unState?.();
+      unDiagnosis?.();
+    };
   }, []);
 
   const handleLaunch = async (profile: ProfileSummary) => {
@@ -199,6 +215,10 @@ export default function App() {
     return () => window.removeEventListener("keydown", onKey);
   });
 
+  const consoleAlert =
+    (preflight ? !preflight.canLaunch : false) ||
+    Boolean(diagnosis && diagnosis.exitCode !== 0);
+
   const renderScreen = () => {
     if (!activeProfile) return null;
 
@@ -209,6 +229,7 @@ export default function App() {
             profiles={profiles}
             activeProfile={activeProfile}
             preflight={preflight}
+            diagnosis={diagnosis}
             launching={Boolean(task)}
             launchPercent={task?.percent ?? 0}
             launchPhase={task?.phase ?? null}
@@ -219,6 +240,7 @@ export default function App() {
               const profile = profiles.find((item) => item.id === id);
               if (profile) notify(`Active profile → ${profile.name}`);
             }}
+            onDismissDiagnosis={() => setDiagnosis(null)}
             onNotify={notify}
           />
         );
@@ -240,12 +262,14 @@ export default function App() {
       case "hud":
         return <HudStudioScreen onNotify={notify} />;
       case "console":
-        return <ConsoleScreen onNotify={notify} />;
+        return <ConsoleScreen diagnosis={diagnosis} onNotify={notify} />;
       case "settings":
         return (
           <SettingsScreen
             info={info}
             profile={activeProfile}
+            reduceMotion={reduceMotion}
+            onReduceMotionChange={setReduceMotion}
             onRamChange={handleRamChange}
             onNotify={notify}
           />
@@ -256,50 +280,44 @@ export default function App() {
   };
 
   return (
-    <div className="shell">
-      <NavRail
+    <div className="app-shell" data-reduced-motion={reduceMotion ? "true" : "false"}>
+      <TopHeader
         screen={screen}
         onNavigate={setScreen}
-        consoleAlert={preflight ? !preflight.canLaunch : false}
+        task={task ? { message: task.message, percent: task.percent } : null}
+        consoleAlert={consoleAlert}
+        accounts={accounts}
+        onSelectAccount={selectAccount}
+        onAddAccount={addAccount}
+        onNotify={notify}
       />
 
-      <div className="main">
-        <TopBar
-          section={screenLabels[screen]}
-          task={task ? { message: task.message, percent: task.percent } : null}
-          accounts={accounts}
-          onSelectAccount={selectAccount}
-          onAddAccount={addAccount}
-          onNotify={notify}
-        />
-
-        {activeProfile ? (
-          <AnimatePresence mode="wait" initial={false}>
-            <motion.div
-              key={screen}
-              className="screen"
-              initial={{ opacity: 0, y: 6 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -4 }}
-              transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-            >
-              {renderScreen()}
-            </motion.div>
-          </AnimatePresence>
-        ) : (
-          <div className="screen grid place-items-center">
-            <div className="flex flex-col items-center gap-3">
-              <BrandMark size={32} />
-              <div className="row-sub">Starting Vantage Client…</div>
-            </div>
+      {activeProfile ? (
+        <AnimatePresence mode="wait" initial={false}>
+          <motion.div
+            key={screen}
+            className="screen-viewport"
+            initial={reduceMotion ? false : { opacity: 0, y: 4 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={reduceMotion ? undefined : { opacity: 0 }}
+            transition={{ duration: reduceMotion ? 0 : 0.16, ease: [0.16, 1, 0.3, 1] }}
+          >
+            {renderScreen()}
+          </motion.div>
+        </AnimatePresence>
+      ) : (
+        <div className="screen-viewport grid place-items-center">
+          <div className="flex flex-col items-center gap-3">
+            <BrandMark size={32} />
+            <div className="row-sub">Starting Vantage Client…</div>
           </div>
-        )}
-      </div>
+        </div>
+      )}
 
       <div className="toast-host" aria-live="polite">
         {toasts.map((toast) => (
           <div key={toast.id} className="toast">
-            <Check size={14} />
+            <Check size={14} className="text-[var(--state-ready-fg)]" />
             <span>{toast.message}</span>
           </div>
         ))}

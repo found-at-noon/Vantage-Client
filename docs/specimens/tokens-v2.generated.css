@@ -1,0 +1,154 @@
+/* @generated-specimen-v2 from docs/design-direction.md Token Schema v2 */
+/* Preview artifact for Gate 1 — Gate 2 lands this schema into shared/design-tokens/design-tokens.json */
+
+:root {
+  /* Surfaces */
+  --surface-canvas: #0B0D10;
+  --surface-base: #101318;
+  --surface-card: #14171D;
+  --surface-raised: #1A1E26;
+  --surface-active: #222732;
+  --surface-inset: #080A0D;
+  --surface-overlay: rgba(11, 13, 16, 0.86);
+  --surface-header: rgba(11, 13, 16, 0.82);
+  --surface-hud-widget: rgba(11, 13, 16, 0.62);
+  --surface-backdrop-dim: rgba(0, 0, 0, 0.45);
+
+  /* Text */
+  --text-primary: #F4F6FA;
+  --text-secondary: #A6AEBF;
+  --text-muted: #80899D;
+  --text-disabled: #555D70;
+  --text-on-accent: #FFFFFF;
+
+  /* Accent */
+  --accent-default: #2E56FF;
+  --accent-hover: #4166FF;
+  --accent-press: #2347E6;
+  --accent-fg: #7C98FF;
+  --accent-soft: rgba(46, 86, 255, 0.16);
+  --accent-edge: rgba(46, 86, 255, 0.48);
+  --accent-guide: #2DD4BF;
+  --accent-guide-soft: rgba(45, 212, 191, 0.14);
+
+  /* Borders */
+  --border-hairline: rgba(255, 255, 255, 0.07);
+  --border-subtle: rgba(255, 255, 255, 0.12);
+  --border-control: rgba(255, 255, 255, 0.34);
+  --border-strong: rgba(255, 255, 255, 0.44);
+  --border-focus: #7C98FF;
+
+  /* Semantic States */
+  --state-ready-fg: #34D399;
+  --state-ready-bg: rgba(52, 211, 153, 0.14);
+  --state-ready-edge: rgba(52, 211, 153, 0.36);
+  --state-warn-fg: #FBBF24;
+  --state-warn-bg: rgba(251, 191, 36, 0.14);
+  --state-warn-edge: rgba(251, 191, 36, 0.36);
+  --state-error-fg: #F87171;
+  --state-error-bg: rgba(248, 113, 113, 0.14);
+  --state-error-edge: rgba(248, 113, 113, 0.38);
+  --state-legacy-fg: #A78BFA;
+  --state-legacy-bg: rgba(167, 139, 250, 0.14);
+  --state-legacy-edge: rgba(167, 139, 250, 0.36);
+
+  /* Ecosystem Provider Exceptions */
+  --provider-modrinth: #00AF5C;
+  --provider-modrinth-soft: rgba(0, 175, 92, 0.14);
+  --provider-curseforge: #F16436;
+  --provider-curseforge-soft: rgba(241, 100, 54, 0.14);
+
+  /* Hero Scrims & Procedural Meshes */
+  --hero-scrim-top: linear-gradient(180deg, rgba(11, 13, 16, 0.88) 0%, rgba(11, 13, 16, 0.24) 42%, rgba(11, 13, 16, 0) 64%);
+  --hero-scrim-bottom: linear-gradient(0deg, #0B0D10 0%, rgba(11, 13, 16, 0.92) 26%, rgba(11, 13, 16, 0.42) 60%, rgba(11, 13, 16, 0) 100%);
+  --hero-scrim-left: linear-gradient(90deg, rgba(11, 13, 16, 0.88) 0%, rgba(11, 13, 16, 0.42) 48%, rgba(11, 13, 16, 0) 80%);
+  --hero-card-scrim: linear-gradient(0deg, rgba(11, 13, 16, 0.94) 0%, rgba(11, 13, 16, 0.45) 55%, rgba(11, 13, 16, 0.18) 100%);
+  --hero-mesh-legacy: radial-gradient(65% 85% at 78% 24%, rgba(124, 92, 255, 0.36) 0%, rgba(46, 86, 255, 0.24) 40%, rgba(11, 13, 16, 0) 78%);
+  --hero-mesh-modern: radial-gradient(65% 85% at 76% 24%, rgba(46, 86, 255, 0.38) 0%, rgba(45, 212, 191, 0.16) 44%, rgba(11, 13, 16, 0) 78%);
+  --hero-mesh-classic: radial-gradient(65% 85% at 76% 24%, rgba(52, 211, 153, 0.28) 0%, rgba(46, 86, 255, 0.20) 44%, rgba(11, 13, 16, 0) 78%);
+  --hero-blur-static: blur(14px);
+
+  /* Elevation */
+  --elevation-none: none;
+  --elevation-popover: 0 14px 36px rgba(0, 0, 0, 0.62);
+  --elevation-modal: 0 20px 48px rgba(0, 0, 0, 0.72);
+
+  /* Typography */
+  --font-sans: 'Geist', 'Inter', system-ui, -apple-system, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --type-display-size: 48px;
+  --type-display-lh: 52px;
+  --type-display-weight: 600;
+  --type-display-track: -0.035em;
+
+  --type-display-compact-size: 40px;
+  --type-display-compact-lh: 44px;
+
+  --type-heading-size: 28px;
+  --type-heading-lh: 34px;
+  --type-heading-weight: 600;
+  --type-heading-track: -0.025em;
+
+  --type-stat-size: 28px;
+  --type-stat-lh: 32px;
+  --type-stat-weight: 500;
+  --type-stat-track: -0.02em;
+
+  --type-title-size: 16px;
+  --type-title-lh: 22px;
+  --type-title-weight: 600;
+  --type-title-track: -0.015em;
+
+  --type-body-size: 14px;
+  --type-body-lh: 20px;
+  --type-body-weight: 400;
+  --type-body-track: 0em;
+
+  --type-caption-size: 12px;
+  --type-caption-lh: 16px;
+  --type-caption-weight: 500;
+  --type-caption-track: 0.01em;
+
+  --type-mono-size: 12px;
+  --type-mono-lh: 18px;
+  --type-mono-weight: 400;
+
+  --type-wordmark-size: 18px;
+  --type-wordmark-weight: 700;
+  --type-wordmark-track: 0.2em;
+
+  /* Spacing */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+
+  /* Layout */
+  --layout-header-h: 56px;
+  --layout-hero-h: 336px;
+  --layout-hero-h-compact: 284px;
+  --layout-content-max: 1240px;
+  --layout-inspector-w: 360px;
+  --layout-inspector-w-compact: 316px;
+
+  /* Radii */
+  --radius-window: 12px;
+  --radius-card: 14px;
+  --radius-modal: 16px;
+  --radius-control: 9px;
+  --radius-avatar: 6px;
+  --radius-badge: 6px;
+  --radius-pill: 9999px;
+
+  /* Motion */
+  --ease-vantage: cubic-bezier(0.16, 1, 0.3, 1);
+  --duration-fast: 110ms;
+  --duration-nav: 160ms;
+  --duration-modal: 180ms;
+}

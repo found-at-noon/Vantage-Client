@@ -31,7 +31,7 @@ export function WindowControls() {
       </button>
       <button
         type="button"
-        className="win-btn close"
+        className="win-btn win-btn--close"
         aria-label="Close Vantage Client"
         onClick={() => void invokeWindow("close")}
       >

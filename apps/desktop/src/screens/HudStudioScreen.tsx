@@ -1,4 +1,4 @@
-import { Grid3X3, Lock, MousePointerClick, RotateCcw, Sparkles } from "lucide-react";
+import { Grid3X3, Lock, RotateCcw, Sparkles } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { HudCanvas, type HudScene } from "../components/HudCanvas";
 import { Pill, SliderRow, Toggle } from "../components/common";
@@ -14,8 +14,8 @@ type InspectorTab = "modules" | "style" | "auto";
 const scenes: Array<{ value: HudScene; label: string }> = [
   { value: "day", label: "Daylight" },
   { value: "night", label: "Night" },
-  { value: "pvp", label: "PvP arena" },
-  { value: "grid", label: "Dark grid" },
+  { value: "pvp", label: "PvP Arena" },
+  { value: "grid", label: "Dark Grid" },
 ];
 
 const presets = ["Minimal PvP", "Survival Focus", "Tech Grid"];
@@ -66,7 +66,7 @@ export function HudStudioScreen({ onNotify }: Props) {
     if (!loaded.current) return;
     const timer = window.setTimeout(() => {
       void api.syncHudLayout(widgets).then(setStatus);
-    }, 400);
+    }, 350);
     return () => window.clearTimeout(timer);
   }, [widgets]);
 
@@ -81,32 +81,29 @@ export function HudStudioScreen({ onNotify }: Props) {
   const enabledCount = widgets.filter((widget) => widget.enabled).length;
 
   return (
-    <div className="screen-inner">
-      <div className="screen-head">
+    <div className="page-wrap">
+      <div className="page-header">
         <div>
-          <h1 className="screen-title">HUD Studio</h1>
-          <p className="screen-sub">
-            8px magnetic grid · 9-point anchors · live sync to the in-game overlay over{" "}
-            <span className="mono">{status?.transport ?? "named-pipe"}</span>
+          <h1 className="page-title">HUD Studio</h1>
+          <p className="page-sub">
+            8px magnetic snap · 9-point anchors · live parity with the in-game Right Shift overlay
           </p>
         </div>
-        <div className="screen-head-actions">
-          <div className="chip-row">
-            {presets.map((name) => (
-              <button
-                key={name}
-                type="button"
-                className="chip"
-                aria-pressed={preset === name}
-                onClick={() => {
-                  setPreset(name);
-                  onNotify(`Preset switched → ${name} (snapshot created)`);
-                }}
-              >
-                {name}
-              </button>
-            ))}
-          </div>
+        <div className="chip-row">
+          {presets.map((name) => (
+            <button
+              key={name}
+              type="button"
+              className="chip"
+              aria-pressed={preset === name}
+              onClick={() => {
+                setPreset(name);
+                onNotify(`HUD preset switched → ${name}`);
+              }}
+            >
+              {name}
+            </button>
+          ))}
         </div>
       </div>
 
@@ -126,14 +123,14 @@ export function HudStudioScreen({ onNotify }: Props) {
                 </button>
               ))}
             </div>
-            <div className="ml-auto flex items-center gap-1.5">
-              <Pill tone="teal">
+            <div className="chip-row">
+              <Pill tone="guide">
                 <Grid3X3 size={11} /> 8px snap
               </Pill>
               <button
                 type="button"
-                className="btn btn-sm"
-                onClick={() => onNotify("Undo: reverted the last widget move")}
+                className="btn btn--sm"
+                onClick={() => onNotify("Reverted last widget move")}
               >
                 <RotateCcw size={12} /> Undo
               </button>
@@ -149,72 +146,63 @@ export function HudStudioScreen({ onNotify }: Props) {
           />
 
           <div className="hud-footer">
-            <span className="live-dot" />
-            <span>Synced just now</span>
-            <span className="text-[var(--text-disabled)]">·</span>
+            <Pill tone="ready" dot>
+              In-Game Parity · Right Shift
+            </Pill>
             <span className="mono">{status?.endpoint ?? "vantage-hud-session"}</span>
-            <span className="text-[var(--text-disabled)]">·</span>
-            <span>protocol v{status?.protocol ?? 1}</span>
-            <span className="text-[var(--text-disabled)]">·</span>
-            <span className="mono">1920×1080</span>
-            <span className="ml-auto flex items-center gap-3">
+            <span>·</span>
+            <span className="mono">protocol v{status?.protocol ?? 1}</span>
+            <span className="ml-auto inline-flex items-center gap-3 mono">
               <span>
-                <span className="num text-[var(--text-primary)]">{enabledCount}</span>/{widgets.length} modules
+                {enabledCount}/{widgets.length} modules
               </span>
-              <span className="mono">{status?.lastMessageBytes ?? 0} B/frame</span>
+              <span>{status?.lastMessageBytes ?? 0} B</span>
               <Lock size={12} />
             </span>
           </div>
         </section>
 
-        <aside className="card inspector" aria-label="HUD inspector">
-          <div className="p-3 border-b border-[var(--border-subtle)]">
-            <div className="chip-row">
-              {(["modules", "style", "auto"] as InspectorTab[]).map((value) => (
-                <button
-                  key={value}
-                  type="button"
-                  className="chip capitalize"
-                  aria-pressed={tab === value}
-                  onClick={() => setTab(value)}
-                >
-                  {value}
-                </button>
-              ))}
-            </div>
+        {/* 360px Sectioned Inspector (mirrors in-game Right Shift panel) */}
+        <aside className="inspector" aria-label="HUD Inspector">
+          <div className="underline-tabs" role="tablist">
+            {(["modules", "style", "auto"] as InspectorTab[]).map((value) => (
+              <button
+                key={value}
+                type="button"
+                role="tab"
+                className="underline-tab capitalize"
+                aria-selected={tab === value}
+                onClick={() => setTab(value)}
+              >
+                {value === "auto" ? "Auto-Profiles" : value}
+              </button>
+            ))}
           </div>
 
-          <div className="inspector-scroll">
+          <div className="inspector-body">
             {tab === "modules" ? (
-              <>
+              <div className="flex flex-col gap-3">
                 {categories.map((category) => (
-                  <div key={category}>
-                    <div className="section-label">
-                      <span className="eyebrow">{category}</span>
-                    </div>
+                  <div key={category} className="flex flex-col gap-1">
+                    <div className="eyebrow">{category}</div>
                     {widgets
                       .filter((widget) => widget.category === category)
                       .map((widget) => (
                         <div
                           key={widget.id}
-                          className="row"
+                          className="module-row"
                           data-selected={widget.id === selectedId}
-                          style={
-                            widget.id === selectedId
-                              ? { background: "var(--bg-surface-hover)" }
-                              : undefined
-                          }
                           onClick={() => {
                             setSelectedId(widget.id);
                             setTab("style");
                           }}
                         >
-                          <span className="flex-1 min-w-0">
-                            <span className="row-title block truncate">{widget.label}</span>
-                            <span className="row-sub mono">
+                          <div className="min-w-0">
+                            <div className="row-title truncate">{widget.label}</div>
+                            <div className="row-sub mono">
                               {widget.anchor.replace(/_/g, " ")} · {widget.x}/{widget.y}
-                            </span>
-                          </span>
+                            </div>
+                          </div>
                           <span onClick={(event) => event.stopPropagation()}>
                             <Toggle
                               label={`Toggle ${widget.label}`}
@@ -226,105 +214,96 @@ export function HudStudioScreen({ onNotify }: Props) {
                       ))}
                   </div>
                 ))}
-
-                <div className="row-sub mt-3 flex items-start gap-1.5">
-                  <MousePointerClick size={12} className="mt-0.5" />
-                  Select a module to edit scale, opacity and its responsive anchor.
-                </div>
-              </>
+              </div>
             ) : null}
 
             {tab === "style" ? (
               selected ? (
-                <>
-                  <div className="flex items-center gap-2 mb-3">
-                    <span className="card-title">{selected.label}</span>
+                <div className="flex flex-col gap-4">
+                  <div className="flex items-center justify-between">
+                    <strong className="section-title">{selected.label}</strong>
                     <Pill>{selected.category}</Pill>
                   </div>
 
-                  <div className="flex flex-col gap-4">
-                    <SliderRow
-                      label="Scale"
-                      value={selected.scale}
-                      min={0.6}
-                      max={2}
-                      step={0.05}
-                      display={`${selected.scale.toFixed(2)}×`}
-                      onChange={(value) => update(selected.id, { scale: value })}
-                    />
-                    <SliderRow
-                      label="Backdrop opacity"
-                      value={selected.opacity}
-                      min={0.2}
-                      max={1}
-                      step={0.02}
-                      display={`${Math.round(selected.opacity * 100)}%`}
-                      onChange={(value) => update(selected.id, { opacity: value })}
-                    />
+                  <div className="eyebrow">Scale &amp; Background</div>
+                  <SliderRow
+                    label="Scale"
+                    value={selected.scale}
+                    min={0.6}
+                    max={2}
+                    step={0.05}
+                    display={`${selected.scale.toFixed(2)}×`}
+                    onChange={(value) => update(selected.id, { scale: value })}
+                  />
+                  <SliderRow
+                    label="Backdrop opacity"
+                    value={selected.opacity}
+                    min={0.2}
+                    max={1}
+                    step={0.02}
+                    display={`${Math.round(selected.opacity * 100)}%`}
+                    onChange={(value) => update(selected.id, { opacity: value })}
+                  />
 
-                    <div>
-                      <div className="flex items-center justify-between mb-2">
-                        <span className="text-[var(--text-secondary)] text-[12px]">Anchor</span>
-                        <span className="mono text-[11px] text-[var(--text-tertiary)]">
-                          {selected.anchor.replace(/_/g, " ")}
-                        </span>
-                      </div>
-                      <div className="anchor-grid">
-                        {anchors.map((anchor) => (
-                          <button
-                            key={anchor}
-                            type="button"
-                            className="anchor-cell"
-                            data-active={selected.anchor === anchor}
-                            aria-label={`Anchor ${anchor.replace(/_/g, " ")}`}
-                            onClick={() => update(selected.id, { anchor })}
-                          >
-                            <i />
-                          </button>
-                        ))}
-                      </div>
-                      <div className="row-sub mt-2">
-                        Anchoring keeps margins identical from 1080p to ultrawide.
+                  <div className="eyebrow">Position &amp; Anchor</div>
+                  <div className="flex items-center justify-between">
+                    <div className="anchor-grid">
+                      {anchors.map((anchor) => (
+                        <button
+                          key={anchor}
+                          type="button"
+                          className="anchor-cell"
+                          data-active={selected.anchor === anchor}
+                          aria-label={`Anchor ${anchor.replace(/_/g, " ")}`}
+                          onClick={() => update(selected.id, { anchor })}
+                        >
+                          <i />
+                        </button>
+                      ))}
+                    </div>
+                    <div className="row-sub mono text-right">
+                      <div>{selected.anchor.replace(/_/g, " ")}</div>
+                      <div>
+                        x {selected.x} · y {selected.y}
                       </div>
                     </div>
-
-                    <button
-                      type="button"
-                      className="btn"
-                      onClick={() =>
-                        update(selected.id, {
-                          scale: 1,
-                          opacity: 0.56,
-                          anchor: "top_left",
-                          x: 12,
-                          y: 12,
-                        })
-                      }
-                    >
-                      Reset widget
-                    </button>
                   </div>
-                </>
+
+                  <button
+                    type="button"
+                    className="btn btn--primary btn--sm w-full"
+                    onClick={() =>
+                      update(selected.id, {
+                        scale: 1,
+                        opacity: 0.62,
+                        anchor: "top_left",
+                        x: 12,
+                        y: 12,
+                      })
+                    }
+                  >
+                    Reset widget
+                  </button>
+                </div>
               ) : (
-                <div className="row-sub py-6 text-center">Select a widget on the canvas.</div>
+                <div className="row-sub text-center py-6">Select a widget on the canvas.</div>
               )
             ) : null}
 
             {tab === "auto" ? (
-              <>
-                <div className="flex items-center gap-2 mb-1">
-                  <Sparkles size={13} className="text-[var(--accent-secondary)]" />
-                  <span className="eyebrow">Contextual auto-profiles</span>
+              <div className="flex flex-col gap-3">
+                <div className="eyebrow inline-flex items-center gap-1.5">
+                  <Sparkles size={12} /> Contextual Auto-Profiles
                 </div>
-                <div className="row-sub mb-3">
-                  Presets switch themselves based on server address or game version.
-                </div>
+                <p className="row-sub">
+                  Presets switch automatically when joining a matching server or Minecraft era.
+                </p>
                 {rules.map((rule) => (
-                  <div key={rule.id} className="row">
-                    <span className="flex-1 min-w-0">
-                      <span className="row-title block truncate">{rule.when}</span>
-                      <span className="row-sub">→ {rule.then}</span>
-                    </span>
+                  <div key={rule.id} className="module-row">
+                    <div className="min-w-0">
+                      <div className="row-title truncate">{rule.when}</div>
+                      <div className="row-sub">→ {rule.then}</div>
+                    </div>
                     <Toggle
                       label={`Toggle rule ${rule.when}`}
                       checked={rule.enabled}
@@ -338,14 +317,7 @@ export function HudStudioScreen({ onNotify }: Props) {
                     />
                   </div>
                 ))}
-                <button
-                  type="button"
-                  className="btn w-full mt-3"
-                  onClick={() => onNotify("Auto-rule editor opens in Milestone 3")}
-                >
-                  Add rule
-                </button>
-              </>
+              </div>
             ) : null}
           </div>
         </aside>

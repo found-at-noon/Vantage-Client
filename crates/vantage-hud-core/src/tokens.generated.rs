@@ -1,5 +1,5 @@
-// @generated sha256:64bb82b71bd5c79a81a3cf8c531e9e8c9c2995ecbd0006e99e26969f8d4d1032
-// Source: shared/design-tokens/design-tokens.json (Vantage Client — Obsidian Optics v1.0.0) — DO NOT EDIT MANUALLY
+// @generated sha256:cdb20d108535f9b4bbfbe73e2600ff905d516c1b9833d22b04fbfcc860c52376
+// Source: shared/design-tokens/design-tokens.json (Vantage Client — Cinematic Surface schema v2 / v2.0.0) — DO NOT EDIT MANUALLY
 
 #![allow(dead_code, clippy::all, clippy::pedantic)]
 
@@ -18,51 +18,55 @@ pub struct TypeScaleToken {
 pub mod colors {
     use super::Rgba;
 
-    pub const ACCENT_PRIMARY: Rgba = [0.2980_f32, 0.5529_f32, 1.0000_f32, 1.0000_f32];
-    pub const ACCENT_PRIMARY_EDGE: Rgba = [0.2980_f32, 0.5529_f32, 1.0000_f32, 0.3400_f32];
-    pub const ACCENT_PRIMARY_HOVER: Rgba = [0.3922_f32, 0.6196_f32, 1.0000_f32, 1.0000_f32];
-    pub const ACCENT_PRIMARY_PRESS: Rgba = [0.2314_f32, 0.4824_f32, 0.9098_f32, 1.0000_f32];
-    pub const ACCENT_PRIMARY_SOFT: Rgba = [0.2980_f32, 0.5529_f32, 1.0000_f32, 0.1400_f32];
-    pub const ACCENT_SECONDARY: Rgba = [0.1765_f32, 0.8314_f32, 0.7490_f32, 1.0000_f32];
-    pub const ACCENT_SECONDARY_SOFT: Rgba = [0.1765_f32, 0.8314_f32, 0.7490_f32, 0.1200_f32];
-    pub const BG_BACKDROP_DIM_INGAME: Rgba = [0.0000_f32, 0.0000_f32, 0.0000_f32, 0.3500_f32];
-    pub const BG_CANVAS: Rgba = [0.0392_f32, 0.0471_f32, 0.0627_f32, 1.0000_f32];
-    pub const BG_GLASS_INGAME: Rgba = [0.0392_f32, 0.0471_f32, 0.0667_f32, 0.8400_f32];
-    pub const BG_GLASS_LAUNCHER: Rgba = [0.0510_f32, 0.0627_f32, 0.0863_f32, 0.7800_f32];
-    pub const BG_HUD_WIDGET: Rgba = [0.0392_f32, 0.0471_f32, 0.0627_f32, 0.5600_f32];
-    pub const BG_INSET: Rgba = [0.0314_f32, 0.0392_f32, 0.0549_f32, 1.0000_f32];
-    pub const BG_RAIL: Rgba = [0.0510_f32, 0.0627_f32, 0.0863_f32, 1.0000_f32];
-    pub const BG_SURFACE: Rgba = [0.0706_f32, 0.0863_f32, 0.1216_f32, 1.0000_f32];
-    pub const BG_SURFACE_ACTIVE: Rgba = [0.1333_f32, 0.1608_f32, 0.2275_f32, 1.0000_f32];
-    pub const BG_SURFACE_ELEVATED: Rgba = [0.0902_f32, 0.1098_f32, 0.1569_f32, 1.0000_f32];
-    pub const BG_SURFACE_HOVER: Rgba = [0.1098_f32, 0.1333_f32, 0.1882_f32, 1.0000_f32];
-    pub const BORDER_DEFAULT: Rgba = [1.0000_f32, 1.0000_f32, 1.0000_f32, 0.1000_f32];
-    pub const BORDER_FOCUS: Rgba = [0.2980_f32, 0.5529_f32, 1.0000_f32, 0.6500_f32];
-    pub const BORDER_STRONG: Rgba = [1.0000_f32, 1.0000_f32, 1.0000_f32, 0.1800_f32];
-    pub const BORDER_SUBTLE: Rgba = [1.0000_f32, 1.0000_f32, 1.0000_f32, 0.0600_f32];
-    pub const STATUS_ACTIVE_BG: Rgba = [0.2980_f32, 0.5529_f32, 1.0000_f32, 0.1400_f32];
-    pub const STATUS_ACTIVE_BORDER: Rgba = [0.2980_f32, 0.5529_f32, 1.0000_f32, 0.3200_f32];
-    pub const STATUS_ACTIVE_FG: Rgba = [0.4980_f32, 0.6902_f32, 1.0000_f32, 1.0000_f32];
-    pub const STATUS_ERROR_BG: Rgba = [0.9373_f32, 0.2667_f32, 0.2667_f32, 0.1200_f32];
-    pub const STATUS_ERROR_BORDER: Rgba = [0.9373_f32, 0.2667_f32, 0.2667_f32, 0.3000_f32];
-    pub const STATUS_ERROR_FG: Rgba = [0.9725_f32, 0.4431_f32, 0.4431_f32, 1.0000_f32];
-    pub const STATUS_READY_BG: Rgba = [0.1333_f32, 0.7725_f32, 0.3686_f32, 0.1200_f32];
-    pub const STATUS_READY_BORDER: Rgba = [0.1333_f32, 0.7725_f32, 0.3686_f32, 0.2800_f32];
-    pub const STATUS_READY_FG: Rgba = [0.2902_f32, 0.8706_f32, 0.5020_f32, 1.0000_f32];
-    pub const STATUS_WARN_BG: Rgba = [0.9608_f32, 0.6196_f32, 0.0431_f32, 0.1200_f32];
-    pub const STATUS_WARN_BORDER: Rgba = [0.9608_f32, 0.6196_f32, 0.0431_f32, 0.2800_f32];
-    pub const STATUS_WARN_FG: Rgba = [0.9843_f32, 0.7490_f32, 0.1412_f32, 1.0000_f32];
-    pub const TAG_LEGACY_BG: Rgba = [0.6549_f32, 0.5451_f32, 0.9804_f32, 0.1200_f32];
-    pub const TAG_LEGACY_BORDER: Rgba = [0.6549_f32, 0.5451_f32, 0.9804_f32, 0.2800_f32];
-    pub const TAG_LEGACY_FG: Rgba = [0.7686_f32, 0.7098_f32, 0.9922_f32, 1.0000_f32];
-    pub const TEXT_DISABLED: Rgba = [0.2510_f32, 0.2863_f32, 0.3608_f32, 1.0000_f32];
-    pub const TEXT_PRIMARY: Rgba = [0.9490_f32, 0.9608_f32, 0.9804_f32, 1.0000_f32];
-    pub const TEXT_SECONDARY: Rgba = [0.6039_f32, 0.6431_f32, 0.7216_f32, 1.0000_f32];
-    pub const TEXT_TERTIARY: Rgba = [0.3922_f32, 0.4392_f32, 0.5294_f32, 1.0000_f32];
+    pub const ACCENT_DEFAULT: Rgba = [0.1804_f32, 0.3373_f32, 1.0000_f32, 1.0000_f32];
+    pub const ACCENT_EDGE: Rgba = [0.1804_f32, 0.3373_f32, 1.0000_f32, 0.4800_f32];
+    pub const ACCENT_FG: Rgba = [0.4863_f32, 0.5961_f32, 1.0000_f32, 1.0000_f32];
+    pub const ACCENT_GUIDE: Rgba = [0.1765_f32, 0.8314_f32, 0.7490_f32, 1.0000_f32];
+    pub const ACCENT_GUIDE_SOFT: Rgba = [0.1765_f32, 0.8314_f32, 0.7490_f32, 0.1400_f32];
+    pub const ACCENT_HOVER: Rgba = [0.2549_f32, 0.4000_f32, 1.0000_f32, 1.0000_f32];
+    pub const ACCENT_PRESS: Rgba = [0.1373_f32, 0.2784_f32, 0.9020_f32, 1.0000_f32];
+    pub const ACCENT_SOFT: Rgba = [0.1804_f32, 0.3373_f32, 1.0000_f32, 0.1600_f32];
+    pub const BORDER_CONTROL: Rgba = [1.0000_f32, 1.0000_f32, 1.0000_f32, 0.3400_f32];
+    pub const BORDER_FOCUS: Rgba = [0.4863_f32, 0.5961_f32, 1.0000_f32, 1.0000_f32];
+    pub const BORDER_HAIRLINE: Rgba = [1.0000_f32, 1.0000_f32, 1.0000_f32, 0.0700_f32];
+    pub const BORDER_STRONG: Rgba = [1.0000_f32, 1.0000_f32, 1.0000_f32, 0.4400_f32];
+    pub const BORDER_SUBTLE: Rgba = [1.0000_f32, 1.0000_f32, 1.0000_f32, 0.1200_f32];
+    pub const PROVIDER_CURSEFORGE: Rgba = [0.9451_f32, 0.3922_f32, 0.2118_f32, 1.0000_f32];
+    pub const PROVIDER_CURSEFORGE_SOFT: Rgba = [0.9451_f32, 0.3922_f32, 0.2118_f32, 0.1400_f32];
+    pub const PROVIDER_MODRINTH: Rgba = [0.0000_f32, 0.6863_f32, 0.3608_f32, 1.0000_f32];
+    pub const PROVIDER_MODRINTH_SOFT: Rgba = [0.0000_f32, 0.6863_f32, 0.3608_f32, 0.1400_f32];
+    pub const STATE_ERROR_BG: Rgba = [0.9725_f32, 0.4431_f32, 0.4431_f32, 0.1400_f32];
+    pub const STATE_ERROR_EDGE: Rgba = [0.9725_f32, 0.4431_f32, 0.4431_f32, 0.3800_f32];
+    pub const STATE_ERROR_FG: Rgba = [0.9725_f32, 0.4431_f32, 0.4431_f32, 1.0000_f32];
+    pub const STATE_LEGACY_BG: Rgba = [0.6549_f32, 0.5451_f32, 0.9804_f32, 0.1400_f32];
+    pub const STATE_LEGACY_EDGE: Rgba = [0.6549_f32, 0.5451_f32, 0.9804_f32, 0.3600_f32];
+    pub const STATE_LEGACY_FG: Rgba = [0.6549_f32, 0.5451_f32, 0.9804_f32, 1.0000_f32];
+    pub const STATE_READY_BG: Rgba = [0.2039_f32, 0.8275_f32, 0.6000_f32, 0.1400_f32];
+    pub const STATE_READY_EDGE: Rgba = [0.2039_f32, 0.8275_f32, 0.6000_f32, 0.3600_f32];
+    pub const STATE_READY_FG: Rgba = [0.2039_f32, 0.8275_f32, 0.6000_f32, 1.0000_f32];
+    pub const STATE_WARN_BG: Rgba = [0.9843_f32, 0.7490_f32, 0.1412_f32, 0.1400_f32];
+    pub const STATE_WARN_EDGE: Rgba = [0.9843_f32, 0.7490_f32, 0.1412_f32, 0.3600_f32];
+    pub const STATE_WARN_FG: Rgba = [0.9843_f32, 0.7490_f32, 0.1412_f32, 1.0000_f32];
+    pub const SURFACE_ACTIVE: Rgba = [0.1333_f32, 0.1529_f32, 0.1961_f32, 1.0000_f32];
+    pub const SURFACE_BACKDROP_DIM: Rgba = [0.0000_f32, 0.0000_f32, 0.0000_f32, 0.4500_f32];
+    pub const SURFACE_BASE: Rgba = [0.0627_f32, 0.0745_f32, 0.0941_f32, 1.0000_f32];
+    pub const SURFACE_CANVAS: Rgba = [0.0431_f32, 0.0510_f32, 0.0627_f32, 1.0000_f32];
+    pub const SURFACE_CARD: Rgba = [0.0784_f32, 0.0902_f32, 0.1137_f32, 1.0000_f32];
+    pub const SURFACE_CLOSE_HOVER: Rgba = [0.7686_f32, 0.1686_f32, 0.1098_f32, 1.0000_f32];
+    pub const SURFACE_HEADER: Rgba = [0.0431_f32, 0.0510_f32, 0.0627_f32, 0.8200_f32];
+    pub const SURFACE_HUD_WIDGET: Rgba = [0.0431_f32, 0.0510_f32, 0.0627_f32, 0.6200_f32];
+    pub const SURFACE_INSET: Rgba = [0.0314_f32, 0.0392_f32, 0.0510_f32, 1.0000_f32];
+    pub const SURFACE_OVERLAY: Rgba = [0.0431_f32, 0.0510_f32, 0.0627_f32, 0.8600_f32];
+    pub const SURFACE_RAISED: Rgba = [0.1020_f32, 0.1176_f32, 0.1490_f32, 1.0000_f32];
+    pub const TEXT_DISABLED: Rgba = [0.3333_f32, 0.3647_f32, 0.4392_f32, 1.0000_f32];
+    pub const TEXT_MUTED: Rgba = [0.5020_f32, 0.5373_f32, 0.6157_f32, 1.0000_f32];
+    pub const TEXT_ON_ACCENT: Rgba = [1.0000_f32, 1.0000_f32, 1.0000_f32, 1.0000_f32];
+    pub const TEXT_PRIMARY: Rgba = [0.9569_f32, 0.9647_f32, 0.9804_f32, 1.0000_f32];
+    pub const TEXT_SECONDARY: Rgba = [0.6510_f32, 0.6824_f32, 0.7490_f32, 1.0000_f32];
 }
 
 pub mod effects {
-    pub const BLUR_INGAME_PX: f32 = 20.00_f32;
+    pub const BLUR_STATIC_PX: f32 = 14.00_f32;
 }
 
 pub mod typography {
@@ -70,7 +74,7 @@ pub mod typography {
 
     pub const BODY: TypeScaleToken = TypeScaleToken {
         font: "sans",
-        size_px: 13.00_f32,
+        size_px: 14.00_f32,
         line_height_px: 20.00_f32,
         weight: 400,
         tracking_em: 0.0000_f32,
@@ -79,29 +83,29 @@ pub mod typography {
         font: "sans",
         size_px: 12.00_f32,
         line_height_px: 16.00_f32,
-        weight: 400,
-        tracking_em: 0.0000_f32,
-    };
-    pub const CONTROL: TypeScaleToken = TypeScaleToken {
-        font: "sans",
-        size_px: 13.00_f32,
-        line_height_px: 16.00_f32,
         weight: 500,
-        tracking_em: -0.0050_f32,
+        tracking_em: 0.0100_f32,
     };
-    pub const HERO: TypeScaleToken = TypeScaleToken {
+    pub const DISPLAY: TypeScaleToken = TypeScaleToken {
+        font: "sans",
+        size_px: 48.00_f32,
+        line_height_px: 52.00_f32,
+        weight: 600,
+        tracking_em: -0.0350_f32,
+    };
+    pub const DISPLAY_COMPACT: TypeScaleToken = TypeScaleToken {
+        font: "sans",
+        size_px: 40.00_f32,
+        line_height_px: 44.00_f32,
+        weight: 600,
+        tracking_em: -0.0350_f32,
+    };
+    pub const HEADING: TypeScaleToken = TypeScaleToken {
         font: "sans",
         size_px: 28.00_f32,
         line_height_px: 34.00_f32,
         weight: 600,
         tracking_em: -0.0250_f32,
-    };
-    pub const MICRO: TypeScaleToken = TypeScaleToken {
-        font: "sans",
-        size_px: 11.00_f32,
-        line_height_px: 14.00_f32,
-        weight: 600,
-        tracking_em: 0.0500_f32,
     };
     pub const MONO: TypeScaleToken = TypeScaleToken {
         font: "mono",
@@ -110,24 +114,25 @@ pub mod typography {
         weight: 400,
         tracking_em: 0.0000_f32,
     };
-    pub const SECTION: TypeScaleToken = TypeScaleToken {
-        font: "sans",
-        size_px: 14.00_f32,
-        line_height_px: 20.00_f32,
-        weight: 600,
-        tracking_em: -0.0100_f32,
+    pub const STAT: TypeScaleToken = TypeScaleToken {
+        font: "mono",
+        size_px: 28.00_f32,
+        line_height_px: 32.00_f32,
+        weight: 500,
+        tracking_em: -0.0200_f32,
     };
     pub const TITLE: TypeScaleToken = TypeScaleToken {
         font: "sans",
-        size_px: 20.00_f32,
-        line_height_px: 28.00_f32,
+        size_px: 16.00_f32,
+        line_height_px: 22.00_f32,
         weight: 600,
-        tracking_em: -0.0200_f32,
+        tracking_em: -0.0150_f32,
     };
 }
 
 pub mod spacing {
     pub const SPACE_1: f32 = 4.00_f32;
+    pub const SPACE_10: f32 = 40.00_f32;
     pub const SPACE_12: f32 = 48.00_f32;
     pub const SPACE_2: f32 = 8.00_f32;
     pub const SPACE_3: f32 = 12.00_f32;
@@ -138,17 +143,18 @@ pub mod spacing {
 }
 
 pub mod layout {
-    pub const HERO_HEIGHT: f32 = 280.00_f32;
-    pub const HUD_INSPECTOR_WIDTH: f32 = 340.00_f32;
+    pub const CONTENT_MAX_WIDTH: f32 = 1240.00_f32;
+    pub const HEADER_HEIGHT: f32 = 56.00_f32;
+    pub const HERO_HEIGHT: f32 = 336.00_f32;
+    pub const HERO_HEIGHT_COMPACT: f32 = 272.00_f32;
     pub const HUD_SAFE_MARGIN: f32 = 12.00_f32;
     pub const HUD_SNAP_GRID: f32 = 8.00_f32;
     pub const INGAME_MODAL_HEIGHT: f32 = 560.00_f32;
-    pub const INGAME_MODAL_WIDTH: f32 = 860.00_f32;
-    pub const RAIL_WIDTH: f32 = 68.00_f32;
-    pub const SETTINGS_MAX_WIDTH: f32 = 680.00_f32;
-    pub const SETTINGS_SUBNAV_WIDTH: f32 = 200.00_f32;
-    pub const TOPBAR_HEIGHT: f32 = 44.00_f32;
-    pub const VERSION_INSPECTOR_WIDTH: f32 = 360.00_f32;
+    pub const INGAME_MODAL_WIDTH: f32 = 880.00_f32;
+    pub const INSPECTOR_WIDTH: f32 = 360.00_f32;
+    pub const INSPECTOR_WIDTH_COMPACT: f32 = 316.00_f32;
+    pub const SETTINGS_FORM_MAX_WIDTH: f32 = 720.00_f32;
+    pub const SETTINGS_NAV_WIDTH: f32 = 208.00_f32;
     pub const WINDOW_DEFAULT_HEIGHT: f32 = 740.00_f32;
     pub const WINDOW_DEFAULT_WIDTH: f32 = 1200.00_f32;
     pub const WINDOW_MIN_HEIGHT: f32 = 640.00_f32;
@@ -156,9 +162,10 @@ pub mod layout {
 }
 
 pub mod radii {
+    pub const AVATAR: f32 = 6.00_f32;
     pub const BADGE: f32 = 6.00_f32;
-    pub const CARD: f32 = 12.00_f32;
-    pub const CONTROL: f32 = 8.00_f32;
+    pub const CARD: f32 = 14.00_f32;
+    pub const CONTROL: f32 = 9.00_f32;
     pub const HUD_WIDGET: f32 = 6.00_f32;
     pub const MODAL: f32 = 16.00_f32;
     pub const PILL: f32 = 9999.00_f32;
@@ -166,7 +173,7 @@ pub mod radii {
 }
 
 pub mod motion {
-    pub const DURATION_FAST_MS: u32 = 120;
-    pub const DURATION_NORMAL_MS: u32 = 180;
-    pub const DURATION_MODAL_MS: u32 = 200;
+    pub const DURATION_FAST_MS: u32 = 110;
+    pub const DURATION_NAV_MS: u32 = 160;
+    pub const DURATION_MODAL_MS: u32 = 180;
 }

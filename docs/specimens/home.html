@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Vantage Client — Gate 1 Specimen: Home</title>
+    <link rel="stylesheet" href="/apps/desktop/node_modules/@fontsource/geist/400.css" />
+    <link rel="stylesheet" href="/apps/desktop/node_modules/@fontsource/geist/500.css" />
+    <link rel="stylesheet" href="/apps/desktop/node_modules/@fontsource/geist/600.css" />
+    <link rel="stylesheet" href="/apps/desktop/node_modules/@fontsource/geist/700.css" />
+    <link rel="stylesheet" href="/apps/desktop/node_modules/@fontsource/jetbrains-mono/400.css" />
+    <link rel="stylesheet" href="/apps/desktop/node_modules/@fontsource/jetbrains-mono/500.css" />
+    <link rel="stylesheet" href="/apps/desktop/src/styles/tokens.generated.css" />
+    <link rel="stylesheet" href="/docs/specimens/tokens-v2.generated.css" />
+    <link rel="stylesheet" href="/docs/specimens/specimen.css" />
+  </head>
+  <body>
+    <div class="stage-backdrop">
+      <div class="window-frame" id="frame" role="region" aria-label="Specimen Frame">
+        <!-- Frameless Top-Center Header overlaid on Hero -->
+        <header class="header header--overlay">
+          <a class="brand" href="#">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path d="M3.5 5H7.2L12 16.4L16.8 5H20.5L13.6 20.5H10.4L3.5 5Z" fill="currentColor" />
+              <path d="M12 4.5L14 6.5L12 8.5L10 6.5L12 4.5Z" fill="var(--accent-default)" />
+            </svg>
+            <span class="brand-wordmark">VANTAGE</span>
+          </a>
+
+          <nav class="top-nav" aria-label="Primary">
+            <a class="nav-link is-active" href="#">Home</a>
+            <a class="nav-link" href="/docs/specimens/versions.html">Versions</a>
+            <a class="nav-link" href="#">HUD</a>
+            <a class="nav-link" href="#">Console</a>
+          </nav>
+
+          <div class="header-right">
+            <span class="chrome-icon" title="Notifications & Crash Doctor">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75">
+                <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
+                <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
+              </svg>
+            </span>
+            <span class="chrome-icon" title="Settings">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75">
+                <circle cx="12" cy="12" r="3" />
+                <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z" />
+              </svg>
+            </span>
+            <span class="account-chip">
+              <span class="avatar-square">P</span>
+              <span>Player</span>
+            </span>
+            <span class="header-sep"></span>
+            <span class="win-controls" aria-hidden="true">
+              <span class="win-btn">—</span>
+              <span class="win-btn">□</span>
+              <span class="win-btn">×</span>
+            </span>
+          </div>
+        </header>
+
+        <div class="viewport-scroll">
+          <!-- Full-bleed procedural atmospheric hero (zero Mojang/external assets) -->
+          <section class="hero-bleed">
+            <div class="hero-mesh"></div>
+            <svg class="hero-art-svg" viewBox="0 0 1200 360" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+              <defs>
+                <filter id="grain">
+                  <feTurbulence type="fractalNoise" baseFrequency="0.85" numOctaves="2" stitchTiles="stitch" />
+                  <feColorMatrix type="saturate" values="0" />
+                  <feComponentTransfer>
+                    <feFuncA type="linear" slope="0.045" />
+                  </feComponentTransfer>
+                </filter>
+              </defs>
+              <circle cx="940" cy="96" r="140" fill="var(--accent-default)" opacity="0.16" />
+              <path d="M0 248 L120 206 L250 232 L390 166 L540 214 L710 142 L860 198 L1020 148 L1200 186 L1200 360 L0 360 Z" fill="var(--surface-raised)" opacity="0.52" />
+              <path d="M0 286 L170 252 L320 276 L490 218 L660 264 L840 214 L1030 256 L1200 228 L1200 360 L0 360 Z" fill="var(--surface-card)" opacity="0.72" />
+              <path d="M0 248 L120 206 L250 232 L390 166 L540 214 L710 142 L860 198 L1020 148 L1200 186" stroke="var(--accent-fg)" stroke-opacity="0.28" stroke-width="1.25" fill="none" />
+              <rect width="1200" height="360" filter="url(#grain)" />
+            </svg>
+            <div class="hero-scrim-top"></div>
+            <div class="hero-scrim-left"></div>
+            <div class="hero-scrim-bottom"></div>
+
+            <div class="hero-inner">
+              <div class="pill-row">
+                <span class="pill pill--legacy">LEGACY PVP</span>
+                <span class="pill">Vantage Core</span>
+                <span class="pill mono">Temurin 8</span>
+                <span class="pill pill--accent">Auto-HUD · Minimal PvP</span>
+              </div>
+
+              <h1 class="hero-display">Hypixel 1.8.9 PvP</h1>
+
+              <div class="preflight-strip">
+                <span class="preflight-ready"><span class="pill-dot"></span> Preflight Ready</span>
+                <span class="preflight-sep">·</span>
+                <span class="mono">Java 8u514</span>
+                <span class="preflight-sep">·</span>
+                <span class="mono">2.0 GB heap</span>
+                <span class="preflight-sep">·</span>
+                <span>0 conflicts</span>
+                <span class="preflight-sep">·</span>
+                <span>Zero telemetry</span>
+              </div>
+
+              <div class="hero-cta-row">
+                <a class="btn btn--primary btn--launch" href="#">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 3 20 12 6 21 6 3" /></svg>
+                  <span>Launch 1.8.9</span>
+                </a>
+                <a class="btn btn--secondary-hero" href="#">Configure</a>
+                <a class="btn btn--secondary-hero" href="#">HUD Studio</a>
+                <a class="btn btn--ghost btn--sm mono" href="#">Share VNT-84K2</a>
+                <a class="btn btn--ghost btn--sm" href="#">Snapshots (20)</a>
+              </div>
+            </div>
+          </section>
+
+          <main class="home-body">
+            <!-- 5-up Telemetry Tiles -->
+            <section class="stats-row" aria-label="Session telemetry">
+              <div class="stat-tile">
+                <div class="stat-tile-label">Average FPS</div>
+                <div class="stat-tile-val">486<span class="stat-tile-unit">fps</span></div>
+              </div>
+              <div class="stat-tile">
+                <div class="stat-tile-label">1% Low</div>
+                <div class="stat-tile-val">214<span class="stat-tile-unit">fps</span></div>
+              </div>
+              <div class="stat-tile">
+                <div class="stat-tile-label">GC Spikes</div>
+                <div class="stat-tile-val">0<span class="stat-tile-unit">last run</span></div>
+              </div>
+              <div class="stat-tile">
+                <div class="stat-tile-label">Preflight</div>
+                <div class="stat-tile-val">100%<span class="stat-tile-unit">5/5 ok</span></div>
+              </div>
+              <div class="stat-tile">
+                <div class="stat-tile-label">Heap Budget</div>
+                <div class="stat-tile-val">2.0<span class="stat-tile-unit">GB</span></div>
+              </div>
+            </section>
+
+            <!-- 3-up 16:9 Profile Cards -->
+            <section aria-label="Recent profiles">
+              <div class="section-bar">
+                <h2 class="section-heading">Recent Profiles</h2>
+                <a class="section-link" href="/docs/specimens/versions.html">All Versions &amp; Profiles →</a>
+              </div>
+              <div class="cards-3">
+                <article class="art-card is-selected">
+                  <div class="art-card-wash art-card-wash--legacy"></div>
+                  <div class="art-card-scrim"></div>
+                  <div class="art-card-top">
+                    <span class="pill pill--legacy mono">1.8.9 · LEGACY</span>
+                    <span class="pill pill--ready"><span class="pill-dot"></span> Active</span>
+                  </div>
+                  <div class="art-card-bottom">
+                    <h3 class="art-card-title">Hypixel 1.8.9 PvP</h3>
+                    <div class="art-card-sub mono">Vantage Core · Temurin 8 · 2h ago</div>
+                  </div>
+                </article>
+
+                <article class="art-card">
+                  <div class="art-card-wash art-card-wash--modern"></div>
+                  <div class="art-card-scrim"></div>
+                  <div class="art-card-top">
+                    <span class="pill mono">1.21.4 · MODERN</span>
+                    <span class="pill mono">34 mods</span>
+                  </div>
+                  <div class="art-card-bottom">
+                    <h3 class="art-card-title">SMP 1.21.4 Fabric</h3>
+                    <div class="art-card-sub mono">Fabric · Temurin 21 · Yesterday</div>
+                  </div>
+                </article>
+
+                <article class="art-card">
+                  <div class="art-card-wash art-card-wash--classic"></div>
+                  <div class="art-card-scrim"></div>
+                  <div class="art-card-top">
+                    <span class="pill pill--legacy mono">1.12.2 · LEGACY</span>
+                    <span class="pill mono">82 mods</span>
+                  </div>
+                  <div class="art-card-bottom">
+                    <h3 class="art-card-title">GTNH 1.12.2 Tech</h3>
+                    <div class="art-card-sub mono">Forge · Temurin 8 · 4d ago</div>
+                  </div>
+                </article>
+              </div>
+            </section>
+
+            <!-- Compact Quick-Join & Crash Doctor Status Footer -->
+            <section class="home-footer-strip" aria-label="Quick join and health">
+              <div class="server-inline">
+                <span class="eyebrow">Quick Join</span>
+                <span class="server-item">
+                  <span class="ping-dot"></span>
+                  <strong>Hypixel</strong>
+                  <span class="mono">24 ms · 1.8.9</span>
+                </span>
+                <span class="server-item">
+                  <span class="ping-dot"></span>
+                  <strong>SMP</strong>
+                  <span class="mono">18 ms · 1.21.4</span>
+                </span>
+              </div>
+              <div class="mono">Crash Doctor: clean exit (0) · Safe log redaction on</div>
+            </section>
+          </main>
+        </div>
+      </div>
+    </div>
+
+    <script>
+      const params = new URLSearchParams(location.search);
+      const w = Number(params.get("w"));
+      const h = Number(params.get("h"));
+      const frame = document.getElementById("frame");
+      if (w && h) {
+        frame.style.width = w + "px";
+        frame.style.height = h + "px";
+        if (w <= 1080) frame.classList.add("compact");
+      }
+    </script>
+  </body>
+</html>

@@ -1,10 +1,17 @@
 import * as Tabs from "@radix-ui/react-tabs";
-import { Check, Download, History, RotateCcw, Search, Share2, Star } from "lucide-react";
+import { Download, History, Play, RotateCcw, Search, Share2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
+import { CheckRow, Pill, Toggle } from "../components/common";
 import { api } from "../lib/ipc";
 import { eraLabels, eraTone, hudLabels } from "../lib/labels";
-import type { LoaderKind, McEra, PreflightReport, ProfileSummary, ShareCodeResult, VersionRow } from "../lib/types";
-import { CheckRow, Pill, Toggle } from "../components/common";
+import type {
+  LoaderKind,
+  McEra,
+  PreflightReport,
+  ProfileSummary,
+  ShareCodeResult,
+  VersionRow,
+} from "../lib/types";
 
 interface Props {
   versions: VersionRow[];
@@ -14,13 +21,14 @@ interface Props {
   onNotify: (message: string) => void;
 }
 
+type Provider = "vantage" | "modrinth" | "curseforge";
 type EraFilter = "all" | McEra;
 
 const eras: Array<{ value: EraFilter; label: string }> = [
   { value: "all", label: "All" },
   { value: "modern", label: "Modern 1.20+" },
-  { value: "classic", label: "Classic 1.13–1.19" },
-  { value: "legacy_pvp", label: "Legacy PvP 1.7–1.12" },
+  { value: "classic", label: "Classic" },
+  { value: "legacy_pvp", label: "Legacy PvP" },
   { value: "snapshot", label: "Snapshots" },
 ];
 
@@ -41,15 +49,21 @@ const sampleMods = [
 ];
 
 const timeline = [
-  { label: "Mod update · Sodium 0.6.9 → 0.6.13", when: "2 hours ago", reason: "Before mod update" },
+  { label: "Mod update · Sodium 0.6.9 → 0.6.13", when: "2h ago", reason: "Before mod update" },
   { label: "HUD preset switched · Minimal PvP", when: "Yesterday", reason: "Before HUD edit" },
-  { label: "Loader upgraded · Fabric 0.16.9", when: "4 days ago", reason: "Before loader change" },
+  { label: "Loader upgraded · Fabric 0.16.9", when: "4d ago", reason: "Before loader change" },
 ];
 
+const PAGE_SIZE = 6;
+
 export function VersionsScreen({ versions, profiles, onLaunch, onInstall, onNotify }: Props) {
+  const [provider, setProvider] = useState<Provider>("vantage");
   const [query, setQuery] = useState("");
   const [era, setEra] = useState<EraFilter>("all");
-  const [selectedId, setSelectedId] = useState<string>(versions[0]?.id ?? "1.21.4");
+  const [page, setPage] = useState(1);
+  const [selectedId, setSelectedId] = useState<string>(
+    versions.find((item) => item.id === "1.8.9")?.id ?? versions[0]?.id ?? "1.8.9",
+  );
   const [loader, setLoader] = useState<LoaderKind>("vantage_core");
   const [report, setReport] = useState<PreflightReport | null>(null);
   const [shareCode, setShareCode] = useState("VNT-84K2");
@@ -58,15 +72,21 @@ export function VersionsScreen({ versions, profiles, onLaunch, onInstall, onNoti
 
   const filtered = useMemo(() => {
     const needle = query.trim().toLowerCase();
-    return versions.filter((version) => {
-      const matchesEra = era === "all" || version.era === era;
-      const matchesQuery =
-        needle.length === 0 ||
-        version.id.toLowerCase().includes(needle) ||
-        version.runtime.toLowerCase().includes(needle);
-      return matchesEra && matchesQuery;
-    });
+    return versions
+      .filter((version) => {
+        const matchesEra = era === "all" || version.era === era;
+        const matchesQuery =
+          needle.length === 0 ||
+          version.id.toLowerCase().includes(needle) ||
+          version.runtime.toLowerCase().includes(needle);
+        return matchesEra && matchesQuery;
+      })
+      .sort((a, b) => Number(b.installed) - Number(a.installed));
   }, [versions, query, era]);
+
+  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const safePage = Math.min(page, totalPages);
+  const paged = filtered.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
 
   const selected = versions.find((version) => version.id === selectedId) ?? versions[0];
   const modCount = profiles.find((profile) => profile.mcVersion === selected?.id)?.modCount ?? 0;
@@ -75,7 +95,7 @@ export function VersionsScreen({ versions, profiles, onLaunch, onInstall, onNoti
     if (!selected) return;
     let alive = true;
     setReport(null);
-    void api.preflight(selected.id, 6, modCount).then((next) => {
+    void api.preflight(selected.id, 4, modCount).then((next) => {
       if (alive) setReport(next);
     });
     return () => {
@@ -93,113 +113,182 @@ export function VersionsScreen({ versions, profiles, onLaunch, onInstall, onNoti
     };
   }, [shareCode]);
 
-  const installed = filtered.filter((version) => version.installed);
-  const all = filtered.filter((version) => !version.installed);
-
   return (
-    <div className="screen-inner">
-      <div className="screen-head">
+    <div className="page-wrap">
+      <div className="page-header">
         <div>
-          <h1 className="screen-title">Versions &amp; profiles</h1>
-          <p className="screen-sub">
-            Every Minecraft release from 1.7.10 to 1.21.4 · isolated JREs · {versions.length} versions indexed
+          <h1 className="page-title">Versions &amp; Profiles</h1>
+          <p className="page-sub">
+            Every Minecraft release from 1.7.10 to 1.21.4 · isolated Temurin runtimes · Time-Machine protected
           </p>
         </div>
-        <div className="screen-head-actions">
+        <div className="chip-row">
           <button
             type="button"
-            className="btn"
-            onClick={() => onNotify("Bundle import expects a .vantage file or a VNT-XXXX code")}
+            className="btn btn--sm"
+            onClick={() => onNotify("Import accepts a .vantage manifest or VNT-XXXX code")}
           >
-            <Share2 size={14} /> Import bundle
+            <Share2 size={14} /> Import VNT-XXXX
           </button>
           <button
             type="button"
-            className="btn btn-primary"
-            onClick={() => onNotify(`New profile on ${selected?.id ?? "1.21.4"} created (snapshot #43)`) }
+            className="btn btn--primary btn--sm"
+            onClick={() => onNotify(`Created profile on ${selected?.id ?? "1.8.9"}`)}
           >
-            New profile
+            + New Profile
           </button>
         </div>
       </div>
 
-      <div className="split">
-        <section className="card list-panel" aria-label="Minecraft versions">
-          <div className="p-3 flex flex-col gap-3 border-b border-[var(--border-subtle)]">
-            <label className="search">
-              <Search size={14} />
-              <input
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-                placeholder="Search versions, runtimes, loaders…"
-                aria-label="Search versions"
-              />
-              <span className="kbd">/</span>
-            </label>
-            <div className="chip-row">
-              {eras.map((option) => (
+      {/* Provider segmented bar + Era chips + Search */}
+      <div className="filter-bar">
+        <div className="provider-seg" role="group" aria-label="Content provider">
+          <button
+            type="button"
+            className="provider-btn"
+            aria-pressed={provider === "vantage"}
+            onClick={() => setProvider("vantage")}
+          >
+            <span className="provider-dot provider-dot--vantage" aria-hidden="true" />
+            Vantage
+          </button>
+          <button
+            type="button"
+            className="provider-btn"
+            aria-pressed={provider === "modrinth"}
+            onClick={() => {
+              setProvider("modrinth");
+              onNotify("Modrinth metadata resolver active");
+            }}
+          >
+            <span className="provider-dot provider-dot--modrinth" aria-hidden="true" />
+            Modrinth
+          </button>
+          <button
+            type="button"
+            className="provider-btn"
+            aria-pressed={provider === "curseforge"}
+            onClick={() => {
+              setProvider("curseforge");
+              onNotify("CurseForge manifest resolver active");
+            }}
+          >
+            <span className="provider-dot provider-dot--curseforge" aria-hidden="true" />
+            CurseForge
+          </button>
+        </div>
+
+        <div className="chip-row" role="group" aria-label="Minecraft era filter">
+          {eras.map((option) => (
+            <button
+              key={option.value}
+              type="button"
+              className="chip"
+              aria-pressed={era === option.value}
+              onClick={() => {
+                setEra(option.value);
+                setPage(1);
+              }}
+            >
+              {option.label}
+            </button>
+          ))}
+        </div>
+
+        <label className="search-field ml-auto min-w-48">
+          <Search size={14} />
+          <input
+            value={query}
+            onChange={(event) => {
+              setQuery(event.target.value);
+              setPage(1);
+            }}
+            placeholder="Search 1.8.9, Temurin…"
+            aria-label="Search Minecraft versions"
+          />
+        </label>
+      </div>
+
+      <div className="versions-grid">
+        {/* Left: 3-column 16:9 Art-Wash Release Catalogue */}
+        <div>
+          <div className="catalogue-grid">
+            {paged.map((version) => {
+              const isSelected = version.id === selected?.id;
+              return (
                 <button
-                  key={option.value}
+                  key={version.id}
                   type="button"
-                  className="chip"
-                  aria-pressed={era === option.value}
-                  onClick={() => setEra(option.value)}
+                  className="art-card"
+                  data-selected={isSelected}
+                  onClick={() => setSelectedId(version.id)}
                 >
-                  {option.label}
+                  <div className={`art-card-wash art-card-wash--${version.era}`} />
+                  <div className="art-card-scrim" />
+                  <div className="art-card-top">
+                    <Pill tone={eraTone(version.era)}>{eraLabels[version.era]}</Pill>
+                    {version.installed ? (
+                      <Pill tone="ready" dot>
+                        Installed
+                      </Pill>
+                    ) : (
+                      <Pill>Available</Pill>
+                    )}
+                  </div>
+                  <div className="art-card-bottom">
+                    <h3 className="art-card-title mono">{version.id}</h3>
+                    <div className="art-card-sub mono">
+                      {version.runtime} · {hudLabels[version.hud]}
+                    </div>
+                  </div>
                 </button>
-              ))}
-            </div>
+              );
+            })}
           </div>
 
-          <div className="list-scroll">
-            {installed.length > 0 ? (
-              <>
-                <div className="group-head">
-                  <span className="eyebrow">Installed</span>
-                  <span className="num text-[11px] text-[var(--text-tertiary)]">{installed.length}</span>
-                </div>
-                {installed.map((version) => (
-                  <VersionRowItem
-                    key={version.id}
-                    version={version}
-                    selected={version.id === selected?.id}
-                    onSelect={() => setSelectedId(version.id)}
-                  />
-                ))}
-              </>
-            ) : null}
-
-            <div className="group-head">
-              <span className="eyebrow">All releases</span>
-              <span className="num text-[11px] text-[var(--text-tertiary)]">{all.length}</span>
+          {filtered.length === 0 ? (
+            <div className="flat-card card-body row-sub text-center mt-3">
+              No versions match “{query}”.
             </div>
-            {all.map((version) => (
-              <VersionRowItem
-                key={version.id}
-                version={version}
-                selected={version.id === selected?.id}
-                onSelect={() => setSelectedId(version.id)}
-              />
+          ) : null}
+
+          <nav className="pagination" aria-label="Catalogue pages">
+            {Array.from({ length: totalPages }, (_, index) => index + 1).map((num) => (
+              <button
+                key={num}
+                type="button"
+                className="page-chip"
+                aria-current={safePage === num ? "page" : undefined}
+                onClick={() => setPage(num)}
+              >
+                {num}
+              </button>
             ))}
-
-            {filtered.length === 0 ? (
-              <div className="p-6 text-center row-sub">No versions match “{query}”.</div>
+            {safePage < totalPages ? (
+              <button
+                type="button"
+                className="page-chip"
+                onClick={() => setPage(safePage + 1)}
+              >
+                Next →
+              </button>
             ) : null}
-          </div>
-        </section>
+          </nav>
+        </div>
 
+        {/* Right: Sticky 360px Detail Inspector */}
         {selected ? (
-          <aside className="card inspector" aria-label="Version inspector">
-            <div className="p-4 border-b border-[var(--border-subtle)]">
-              <div className="flex items-center gap-2">
-                <span className="mono text-[16px] font-semibold">{selected.id}</span>
+          <aside className="inspector" aria-label="Version inspector">
+            <div className="inspector-head">
+              <div className="chip-row">
+                <strong className="section-title mono">{selected.id}</strong>
                 <Pill tone={eraTone(selected.era)}>{eraLabels[selected.era]}</Pill>
                 {selected.installed ? (
                   <Pill tone="ready" dot>
                     Installed
                   </Pill>
                 ) : (
-                  <Pill>Not installed</Pill>
+                  <Pill>Available</Pill>
                 )}
               </div>
               <div className="row-sub mt-1">
@@ -207,113 +296,103 @@ export function VersionsScreen({ versions, profiles, onLaunch, onInstall, onNoti
               </div>
             </div>
 
-            <Tabs.Root defaultValue="overview" className="flex flex-col min-h-0 flex-1">
-              <div className="px-4 pt-3">
-                <Tabs.List className="tabs">
-                  <Tabs.Trigger value="overview" className="tab">
-                    Overview
-                  </Tabs.Trigger>
-                  <Tabs.Trigger value="mods" className="tab">
-                    Mods
-                  </Tabs.Trigger>
-                  <Tabs.Trigger value="history" className="tab">
-                    History
-                  </Tabs.Trigger>
-                </Tabs.List>
-              </div>
+            <Tabs.Root defaultValue="overview" className="flex flex-col min-h-0">
+              <Tabs.List className="underline-tabs">
+                <Tabs.Trigger value="overview" className="underline-tab">
+                  Overview
+                </Tabs.Trigger>
+                <Tabs.Trigger value="mods" className="underline-tab">
+                  Mods
+                </Tabs.Trigger>
+                <Tabs.Trigger value="snapshots" className="underline-tab">
+                  Snapshots
+                </Tabs.Trigger>
+                <Tabs.Trigger value="share" className="underline-tab">
+                  Share
+                </Tabs.Trigger>
+              </Tabs.List>
 
-              <div className="inspector-scroll">
-                <Tabs.Content value="overview">
-                  <div className="section-label">
-                    <span className="eyebrow">Runtime</span>
-                  </div>
-                  <div className="kv">
-                    <span className="k">Java</span>
-                    <span className="v">{selected.runtime}</span>
-                  </div>
-                  <div className="kv">
-                    <span className="k">Isolation</span>
-                    <span className="v">Temurin {selected.javaMajor} · verified</span>
-                  </div>
-                  <div className="kv">
-                    <span className="k">HUD support</span>
-                    <span className="v">{hudLabels[selected.hud]}</span>
-                  </div>
-                  <div className="kv">
-                    <span className="k">OpenGL path</span>
-                    <span className="v">
-                      {selected.era === "legacy_pvp" ? "2.1 fallback" : "3.3+ core"}
-                    </span>
+              <div className="inspector-body">
+                <Tabs.Content value="overview" className="flex flex-col gap-4">
+                  <div>
+                    <div className="kv-row">
+                      <span className="kv-k">Isolated Runtime</span>
+                      <span className="kv-v mono">{selected.runtime}</span>
+                    </div>
+                    <div className="kv-row">
+                      <span className="kv-k">OpenGL Path</span>
+                      <span className="kv-v mono">
+                        {selected.era === "legacy_pvp" ? "2.1 fallback" : "3.3+ core"}
+                      </span>
+                    </div>
+                    <div className="kv-row">
+                      <span className="kv-k">Auto-Profile Rule</span>
+                      <span className="kv-v mono">
+                        {selected.era === "legacy_pvp" ? "*.hypixel.net → PvP" : "Default → Survival"}
+                      </span>
+                    </div>
                   </div>
 
-                  <div className="section-label">
-                    <span className="eyebrow">Mod loader</span>
-                  </div>
-                  <div className="chip-row">
-                    {loaderChoices.map((choice) => (
-                      <button
-                        key={choice.value}
-                        type="button"
-                        className="chip"
-                        aria-pressed={loader === choice.value}
-                        disabled={!selected.loaders.includes(choice.value)}
-                        onClick={() => {
-                          setLoader(choice.value);
-                          onNotify(`${choice.label} selected for ${selected.id} (snapshot #44)`);
-                        }}
-                        style={
-                          selected.loaders.includes(choice.value)
-                            ? undefined
-                            : { opacity: 0.35, pointerEvents: "none" }
-                        }
-                      >
-                        {choice.label}
-                      </button>
-                    ))}
+                  <div>
+                    <div className="eyebrow mb-2">Mod Loader</div>
+                    <div className="chip-row">
+                      {loaderChoices.map((choice) => {
+                        const supported = selected.loaders.includes(choice.value);
+                        return (
+                          <button
+                            key={choice.value}
+                            type="button"
+                            className="chip"
+                            aria-pressed={loader === choice.value}
+                            disabled={!supported}
+                            onClick={() => {
+                              setLoader(choice.value);
+                              onNotify(`${choice.label} selected for ${selected.id}`);
+                            }}
+                          >
+                            {choice.label}
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
 
-                  <div className="section-label">
-                    <span className="eyebrow">Preflight</span>
-                    <span className="ml-auto">
+                  <div>
+                    <div className="flex items-center justify-between mb-1">
+                      <span className="eyebrow">Preflight Guard</span>
                       {report ? (
-                        <Pill tone={report.canLaunch ? "ready" : "error"} dot>
+                        <Pill tone={report.canLaunch ? "ready" : "error"} dot mono>
                           {report.score}%
                         </Pill>
                       ) : (
                         <Pill>…</Pill>
                       )}
-                    </span>
-                  </div>
-                  {report ? (
-                    report.checks.map((check) => (
-                      <CheckRow key={check.id} state={check.state} label={check.label} detail={check.detail} />
-                    ))
-                  ) : (
-                    <div className="row-sub py-3">Validating…</div>
-                  )}
-
-                  <div className="mt-4 flex flex-col gap-2">
-                    <button
-                      type="button"
-                      className="btn w-full"
-                      onClick={() => onInstall(selected.id)}
-                    >
-                      <Download size={14} /> {selected.installed ? "Re-verify assets" : "Install version"}
-                    </button>
+                    </div>
+                    {report ? (
+                      report.checks.slice(0, 3).map((check) => (
+                        <CheckRow
+                          key={check.id}
+                          state={check.state}
+                          label={check.label}
+                          detail={check.detail}
+                        />
+                      ))
+                    ) : (
+                      <div className="row-sub">Validating runtime &amp; mod matrix…</div>
+                    )}
                   </div>
                 </Tabs.Content>
 
-                <Tabs.Content value="mods">
-                  <div className="flex items-center gap-2 mb-2">
-                    <span className="eyebrow">Mods</span>
-                    <Pill>{mods.filter((mod) => mod.enabled).length} enabled</Pill>
-                    <span className="ml-auto row-sub">2 updates available</span>
+                <Tabs.Content value="mods" className="flex flex-col gap-2">
+                  <div className="flex items-center justify-between">
+                    <span className="eyebrow">Installed Mods</span>
+                    <Pill mono>{mods.filter((mod) => mod.enabled).length} active</Pill>
                   </div>
                   {mods.map((mod) => (
-                    <div key={mod.name} className="row">
-                      <div className="flex-1 min-w-0">
+                    <div key={mod.name} className="module-row">
+                      <div className="min-w-0">
                         <div className="row-title">{mod.name}</div>
-                        <div className="row-sub num">
+                        <div className="row-sub mono">
                           {mod.version} · {mod.category}
                         </div>
                       </div>
@@ -330,16 +409,15 @@ export function VersionsScreen({ versions, profiles, onLaunch, onInstall, onNoti
                       />
                     </div>
                   ))}
-                  <div className="row-sub mt-3">
-                    Every toggle creates a Time-Machine snapshot first.
-                  </div>
+                  <div className="row-sub">Every mod toggle writes a Time-Machine snapshot first.</div>
                 </Tabs.Content>
 
-                <Tabs.Content value="history">
-                  <div className="flex items-center gap-2 mb-2">
-                    <History size={13} className="text-[var(--text-tertiary)]" />
-                    <span className="eyebrow">Time machine</span>
-                    <Pill tone="teal">20 retained</Pill>
+                <Tabs.Content value="snapshots" className="flex flex-col gap-3">
+                  <div className="flex items-center justify-between">
+                    <span className="eyebrow inline-flex items-center gap-1.5">
+                      <History size={12} /> Time-Machine
+                    </span>
+                    <Pill tone="guide">20 retained</Pill>
                   </div>
                   <div className="timeline">
                     {timeline.map((item, index) => (
@@ -350,75 +428,60 @@ export function VersionsScreen({ versions, profiles, onLaunch, onInstall, onNoti
                         </div>
                         <button
                           type="button"
-                          className="btn btn-sm mt-2"
+                          className="btn btn--sm mt-2"
                           onClick={() => onNotify(`Restored snapshot: ${item.label}`)}
                         >
-                          <RotateCcw size={12} /> Restore
+                          <RotateCcw size={12} /> Rollback
                         </button>
                       </div>
                     ))}
                   </div>
                 </Tabs.Content>
+
+                <Tabs.Content value="share" className="flex flex-col gap-3">
+                  <div className="eyebrow">Vantage Bundle (Zero JARs)</div>
+                  <p className="row-sub">
+                    Exports version, loader, Modrinth/CurseForge hashes, and HUD layout. Never bundles copyrighted JARs.
+                  </p>
+                  <div className="flex items-center gap-2">
+                    <input
+                      className="input flex-1 mono uppercase"
+                      value={shareCode}
+                      onChange={(event) => setShareCode(event.target.value)}
+                      aria-label="Vantage bundle share code"
+                      spellCheck={false}
+                    />
+                    <Pill tone={shareResult?.valid ? "ready" : "warn"} dot>
+                      {shareResult?.valid ? "Valid" : "Check"}
+                    </Pill>
+                  </div>
+                  <div className="row-sub mono">
+                    Canonical: {shareResult?.normalized ?? "VNT-—"}
+                  </div>
+                </Tabs.Content>
               </div>
             </Tabs.Root>
 
-            <div className="p-4 border-t border-[var(--border-subtle)]">
+            <div className="inspector-foot">
               <button
                 type="button"
-                className="btn btn-primary w-full h-9 mb-3"
+                className="btn btn--primary w-full"
                 onClick={() => onLaunch(selected.id)}
               >
+                <Play size={14} fill="currentColor" strokeWidth={0} />
                 Launch {selected.id} · {selected.runtime}
               </button>
-              <label className="eyebrow block mb-2">Share bundle</label>
-              <div className="flex items-center gap-2">
-                <input
-                  className="input flex-1 mono uppercase"
-                  value={shareCode}
-                  onChange={(event) => setShareCode(event.target.value)}
-                  aria-label="Vantage share code"
-                  spellCheck={false}
-                />
-                <Pill tone={shareResult?.valid ? "ready" : "warn"} dot>
-                  {shareResult?.valid ? "Valid" : "Check"}
-                </Pill>
-              </div>
-              <div className="row-sub mt-2 mono">
-                {shareResult?.normalized ?? "VNT-—"} · manifests only, never JARs
-              </div>
+              <button
+                type="button"
+                className="btn btn--sm w-full"
+                onClick={() => onInstall(selected.id)}
+              >
+                <Download size={13} /> {selected.installed ? "Re-verify assets" : "Install version"}
+              </button>
             </div>
           </aside>
         ) : null}
       </div>
     </div>
-  );
-}
-
-function VersionRowItem({
-  version,
-  selected,
-  onSelect,
-}: {
-  version: VersionRow;
-  selected: boolean;
-  onSelect: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      className="version-row"
-      data-selected={selected}
-      aria-selected={selected}
-      onClick={onSelect}
-    >
-      <span className="v-id">{version.id}</span>
-      <Pill tone={eraTone(version.era)}>{eraLabels[version.era]}</Pill>
-      <span className="v-sub">{version.runtime}</span>
-      <span className="ml-auto flex items-center gap-2">
-        <span className="v-sub mono">{version.released}</span>
-        {version.installed ? <Check size={13} className="text-[var(--status-ready-fg)]" /> : null}
-        {version.pinned ? <Star size={12} className="text-[var(--text-tertiary)]" /> : null}
-      </span>
-    </button>
   );
 }

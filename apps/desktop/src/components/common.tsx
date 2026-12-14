@@ -1,24 +1,26 @@
 import * as Slider from "@radix-ui/react-slider";
 import * as Switch from "@radix-ui/react-switch";
-import type { ReactNode } from "react";
-import type { CheckState } from "../lib/types";
-import { joinClass } from "../lib/format";
 import { AlertTriangle, Check, X } from "lucide-react";
+import type { ReactNode } from "react";
+import { joinClass } from "../lib/format";
+import type { CheckState } from "../lib/types";
 
-type PillTone = "neutral" | "ready" | "active" | "warn" | "error" | "legacy" | "teal";
+type PillTone = "neutral" | "ready" | "warn" | "error" | "legacy" | "accent" | "guide";
 
 export function Pill({
   tone = "neutral",
   dot = false,
+  mono = false,
   children,
 }: {
   tone?: PillTone;
   dot?: boolean;
+  mono?: boolean;
   children: ReactNode;
 }) {
   return (
-    <span className={joinClass("pill", tone !== "neutral" && `pill-${tone}`)}>
-      {dot ? <i className="pill-dot" /> : null}
+    <span className={joinClass("pill", tone !== "neutral" && `pill--${tone}`, mono && "mono")}>
+      {dot ? <span className="pill-dot" aria-hidden="true" /> : null}
       {children}
     </span>
   );
@@ -26,23 +28,18 @@ export function Pill({
 
 export function Avatar({
   name,
-  hue,
-  size = 20,
+  active = true,
+  size = 24,
 }: {
   name: string;
-  hue: number;
+  active?: boolean;
   size?: number;
 }) {
   return (
     <span
-      className="avatar"
+      className={active ? "avatar-square" : "avatar-square avatar-square--alt"}
       aria-hidden="true"
-      style={{
-        width: size,
-        height: size,
-        fontSize: Math.max(9, Math.round(size * 0.42)),
-        background: `linear-gradient(145deg, hsl(${hue} 62% 46%), hsl(${hue + 24} 58% 32%))`,
-      }}
+      style={{ width: size, height: size }}
     >
       {name.slice(0, 1).toUpperCase()}
     </span>
@@ -95,8 +92,8 @@ export function SliderRow({
   return (
     <div>
       <div className="flex items-center justify-between mb-2">
-        <span className="text-[var(--text-secondary)] text-[12px]">{label}</span>
-        <span className="num text-[12px] text-[var(--text-primary)]">{display}</span>
+        <span className="row-sub">{label}</span>
+        <span className="num text-sm">{display}</span>
       </div>
       <Slider.Root
         className="slider"
@@ -106,10 +103,10 @@ export function SliderRow({
         step={step}
         onValueChange={(next) => onChange(next[0] ?? value)}
       >
-        <Slider.Track className="track">
-          <Slider.Range className="range" />
+        <Slider.Track className="slider-track">
+          <Slider.Range className="slider-range" />
         </Slider.Track>
-        <Slider.Thumb className="thumb" aria-label={label} />
+        <Slider.Thumb className="slider-thumb" aria-label={label} />
       </Slider.Root>
     </div>
   );
@@ -141,11 +138,25 @@ export function Segmented<T extends string>({
   );
 }
 
-export function CheckRow({ state, label, detail }: { state: CheckState; label: string; detail: string }) {
+export function CheckRow({
+  state,
+  label,
+  detail,
+}: {
+  state: CheckState;
+  label: string;
+  detail: string;
+}) {
   return (
     <div className="check-row">
-      <span className={`check-icon ${state}`}>
-        {state === "ok" ? <Check size={12} /> : state === "warn" ? <AlertTriangle size={12} /> : <X size={12} />}
+      <span className={`check-icon check-icon--${state}`}>
+        {state === "ok" ? (
+          <Check size={12} />
+        ) : state === "warn" ? (
+          <AlertTriangle size={12} />
+        ) : (
+          <X size={12} />
+        )}
       </span>
       <div className="min-w-0">
         <div className="row-title">{label}</div>
@@ -155,22 +166,21 @@ export function CheckRow({ state, label, detail }: { state: CheckState; label: s
   );
 }
 
-export function KeyValue({ k, v }: { k: string; v: ReactNode }) {
+export function StatTile({
+  label,
+  value,
+  unit,
+}: {
+  label: string;
+  value: string;
+  unit?: string;
+}) {
   return (
-    <div className="kv">
-      <span className="k">{k}</span>
-      <span className="v">{v}</span>
-    </div>
-  );
-}
-
-export function StatBlock({ label, value, unit }: { label: string; value: string; unit?: string }) {
-  return (
-    <div>
-      <div className="stat-label">{label}</div>
-      <div className="stat-value">
+    <div className="stat-tile">
+      <div className="stat-tile-label">{label}</div>
+      <div className="stat-tile-value">
         {value}
-        {unit ? <small>{unit}</small> : null}
+        {unit ? <span className="stat-tile-unit">{unit}</span> : null}
       </div>
     </div>
   );

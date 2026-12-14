@@ -66,7 +66,11 @@ function anchorContainerStyle(widget: HudWidget): CSSProperties {
 }
 
 function scaleOrigin(anchor: HudWidget["anchor"]): string {
-  const vertical = anchor.startsWith("top") ? "top" : anchor.startsWith("bottom") ? "bottom" : "center";
+  const vertical = anchor.startsWith("top")
+    ? "top"
+    : anchor.startsWith("bottom")
+      ? "bottom"
+      : "center";
   const horizontal = anchor.endsWith("left")
     ? "left"
     : anchor.endsWith("right")
@@ -78,7 +82,7 @@ function scaleOrigin(anchor: HudWidget["anchor"]): string {
 function WidgetPreview({ id }: { id: string }) {
   if (id === "keystrokes") {
     return (
-      <div className="keys" aria-hidden="true">
+      <div className="hud-keys" aria-hidden="true">
         <i className="blank" />
         <i>W</i>
         <i className="blank" />
@@ -101,8 +105,8 @@ function WidgetPreview({ id }: { id: string }) {
 
   return (
     <>
-      <span className="w-label">{label}</span>
-      <span className="w-value">{value}</span>
+      <span className="hud-widget-label">{label}</span>
+      <span>{value}</span>
     </>
   );
 }
@@ -190,45 +194,40 @@ export function HudCanvas({ widgets, selectedId, scene, onSelect, onMove }: Prop
       <div className="hud-safe" />
 
       <div className="hud-crosshair" aria-hidden="true">
-        <span className="v" />
-        <span className="h" />
+        <span className="hud-crosshair-v" />
+        <span className="hud-crosshair-h" />
       </div>
 
-      {widgets.map((widget) => (
-        <div key={widget.id} style={anchorContainerStyle(widget)}>
-          <div
-            className="hud-widget"
-            data-selected={widget.id === selectedId}
-            data-dragging={drag?.id === widget.id}
-            data-disabled={!widget.enabled}
-            style={{
-              background: `rgba(10, 12, 16, ${widget.enabled ? widget.opacity : 0.72})`,
-              borderStyle: widget.enabled ? "solid" : "dashed",
-              opacity: widget.enabled ? 1 : 0.42,
-              transform: `scale(${widget.scale})`,
-              transformOrigin: scaleOrigin(widget.anchor),
-            }}
-            role="button"
-            tabIndex={0}
-            aria-label={`${widget.label}, anchored ${widget.anchor.replace(/_/g, " ")}, x ${widget.x}, y ${widget.y}`}
-            onPointerDown={(event) => beginDrag(event, widget)}
-            onPointerMove={moveDrag}
-            onPointerUp={endDrag}
-            onPointerCancel={endDrag}
-          >
-            <WidgetPreview id={widget.id} />
-          </div>
-        </div>
-      ))}
+      {widgets.map((widget) => {
+        const widgetVars = {
+          "--widget-alpha": widget.enabled ? widget.opacity : 0.72,
+          transform: `scale(${widget.scale})`,
+          transformOrigin: scaleOrigin(widget.anchor),
+        } as CSSProperties;
 
-      <div
-        className="absolute left-3 bottom-3 mono text-[10px] px-2 py-1 rounded-[4px]"
-        style={{
-          background: "rgba(8,10,14,0.72)",
-          border: "1px solid var(--border-subtle)",
-          color: "var(--text-tertiary)",
-        }}
-      >
+        return (
+          <div key={widget.id} style={anchorContainerStyle(widget)}>
+            <div
+              className="hud-widget"
+              data-selected={widget.id === selectedId}
+              data-dragging={drag?.id === widget.id}
+              data-disabled={!widget.enabled}
+              style={widgetVars}
+              role="button"
+              tabIndex={0}
+              aria-label={`${widget.label}, anchored ${widget.anchor.replace(/_/g, " ")}, x ${widget.x}, y ${widget.y}`}
+              onPointerDown={(event) => beginDrag(event, widget)}
+              onPointerMove={moveDrag}
+              onPointerUp={endDrag}
+              onPointerCancel={endDrag}
+            >
+              <WidgetPreview id={widget.id} />
+            </div>
+          </div>
+        );
+      })}
+
+      <div className="hud-readout">
         {selected
           ? `${selected.label} · x ${selected.x} · y ${selected.y} · 8px grid`
           : "Drag widgets · 8px snap · arrow keys nudge"}

@@ -27,12 +27,16 @@ Read `docs/design-system.md` and `docs/architecture.md` before making structural
   - `apps/desktop/src/lib/bindings.generated.ts`
 - **Typed IPC only:** Never call raw Tauri `invoke("...")` from React. Register every command and event through `tauri-specta`, regenerate via `cargo xtask bindings`, and import from `src/lib/bindings.generated.ts`.
 
-## 3. UI & Visual Guardrails ("Obsidian Optics")
-- **90 / 8 / 2 Color Budget:** 90% obsidian/slate neutrals (`--bg-canvas` through `--bg-surface-active`), 8% subtle depth/glass, 2% Vantage Cobalt (`--accent-primary: #4C8DFF`). Reserve Cobalt strictly for one primary CTA per screen, active nav indicator, active toggle tracks, and focus rings. Zero gamer neon, rainbow sliders, or glowing card borders.
-- **Max 2 Elevation Layers:** Never nest bordered cards inside bordered panels inside bordered tabs. Use `1px` `--border-subtle` hairlines and `16px–20px` internal card padding.
-- **Typography & Tabular Numerals:** Use only the 8 defined `--type-*` scale tokens (`Geist` for UI, `JetBrains Mono` for versions/logs/metrics). Every dynamic number (FPS, ping, MB/s, %, RAM, timestamps) MUST use `JetBrains Mono` + `tabular-nums`. Max 2 font weights per card.
-- **Form Discipline:** Cap Settings forms at `max-width: 680px` and side inspectors at `340px–360px`. Tuck power-user controls (raw JVM flags, custom endpoints) inside collapsed accordions.
-- **Desktop ↔ In-Game Parity:** Desktop HUD Studio and the in-game `Right Shift` overlay share `design-tokens.json`, `8px` snap grid, 9-point responsive anchor coordinates, and live sync over `vantage-ipc`.
+## 3. UI & Visual Guardrails ("Cinematic Surface", v2)
+- **Single Loud Accent + Brand Exception:** `--accent-default` (`#2E56FF`) is the sole saturated accent for primary CTAs, active nav/tab underlines, active toggles, and meters. Only Modrinth (`--provider-modrinth`), CurseForge (`--provider-curseforge`), and semantic state pills (`ready`/`warn`/`error`/`legacy`) are exempt.
+- **Flat Hairline Surfaces:** Cards and stat tiles use `1px` `--border-hairline` with `--elevation-none`. Shadows (`--elevation-popover`, `--elevation-modal`) are allowed only on floating overlays.
+- **Scrimmed Art Only:** Hero art and 16:9 catalogue cards must layer dark scrim tokens (`--hero-scrim-*` / `--hero-card-scrim`) beneath foreground text. Non-hero pages stay strictly 2 planes (`--surface-canvas` → `--surface-card`).
+- **Zero-Literal Token Discipline:** No `#hex` or `rgba(` literals in `apps/desktop/src/**/*.tsx` (`grep -rE "#[0-9a-fA-F]{3,8}|rgba?\(" apps/desktop/src --include=*.tsx` must be empty). Every visual property resolves through `tokens.generated.css`.
+- **Contrast & Focus Floor:** Body text `≥ 4.5:1`, large text and interactive control borders (`--border-control`) `≥ 3.0:1`, visible `2px` `--border-focus` keyboard ring on every focusable control.
+- **Mono Tabular Telemetry:** All dynamic numbers (FPS, 1% lows, ping, MB/s, %, RAM, versions, share codes, timestamps) use `--font-family-mono` + `tabular-nums`.
+- **WebView2 60fps Motion Budget:** Animate `transform`/`opacity` only; zero animated `backdrop-filter`; nav transitions `≤ 180ms`; honor `prefers-reduced-motion` and the in-app Reduce Animations toggle.
+- **Dual-Viewport No-Overflow:** Every screen must render cleanly at `1200×740` and `1024×640` with zero horizontal scroll and zero clipped primary CTAs.
+- **Desktop ↔ In-Game Parity:** Desktop HUD Studio and the in-game `Right Shift` overlay share `design-tokens.json`, `8px` snap grid, 9-point anchors, and live sync over `vantage-ipc`.
 
 ## 4. Security, Privacy & Open-Source Invariants
 - **Zero Telemetry:** Never add analytics, background crash auto-upload, tracking IDs, or silent phone-home requests. Network traffic occurs solely on explicit user actions (OAuth, Mojang/Adoptium/Modrinth fetches, manual `mclo.gs` upload, manual update checks).

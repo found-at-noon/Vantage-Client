@@ -14,36 +14,53 @@ const RUST_OUT_REL: &str = "crates/vantage-hud-core/src/tokens.generated.rs";
 #[derive(Deserialize)]
 struct DesignTokens {
     meta: Meta,
-    colors: BTreeMap<String, BTreeMap<String, String>>,
-    effects: Effects,
+    surface: BTreeMap<String, String>,
+    text: BTreeMap<String, String>,
+    accent: BTreeMap<String, String>,
+    border: BTreeMap<String, String>,
+    state: BTreeMap<String, String>,
+    provider: BTreeMap<String, String>,
+    hero: HeroTokens,
+    elevation: BTreeMap<String, String>,
     typography: Typography,
     spacing_px: BTreeMap<String, f32>,
     layout_px: BTreeMap<String, f32>,
-    radii_px: BTreeMap<String, f32>,
-    shadows: BTreeMap<String, String>,
+    radius_px: BTreeMap<String, f32>,
     motion: Motion,
 }
 
 #[derive(Deserialize)]
 struct Meta {
     name: String,
+    schema: u32,
     version: String,
 }
 
 #[derive(Deserialize)]
-struct Effects {
-    #[serde(rename = "blur-glass")]
-    glass: String,
-    #[serde(rename = "blur-ingame")]
-    ingame: String,
-    #[serde(rename = "blur-ingame-px")]
-    ingame_px: f32,
+struct HeroTokens {
+    #[serde(rename = "scrim-top")]
+    scrim_top: String,
+    #[serde(rename = "scrim-bottom")]
+    scrim_bottom: String,
+    #[serde(rename = "scrim-left")]
+    scrim_left: String,
+    #[serde(rename = "card-scrim")]
+    card_scrim: String,
+    #[serde(rename = "mesh-legacy")]
+    mesh_legacy: String,
+    #[serde(rename = "mesh-modern")]
+    mesh_modern: String,
+    #[serde(rename = "mesh-classic")]
+    mesh_classic: String,
+    #[serde(rename = "blur-static-px")]
+    blur_static_px: f32,
 }
 
 #[derive(Deserialize)]
 struct Typography {
     fonts: BTreeMap<String, String>,
     scale: BTreeMap<String, TypeStyle>,
+    wordmark: Wordmark,
 }
 
 #[derive(Deserialize)]
@@ -56,14 +73,21 @@ struct TypeStyle {
 }
 
 #[derive(Deserialize)]
+struct Wordmark {
+    size_px: f32,
+    weight: u16,
+    tracking_em: f32,
+}
+
+#[derive(Deserialize)]
 struct Motion {
     easing: String,
-    #[serde(rename = "duration-fast-ms")]
-    duration_fast_ms: u32,
-    #[serde(rename = "duration-normal-ms")]
-    duration_normal_ms: u32,
-    #[serde(rename = "duration-modal-ms")]
-    duration_modal_ms: u32,
+    #[serde(rename = "fast-ms")]
+    fast_ms: u32,
+    #[serde(rename = "nav-ms")]
+    nav_ms: u32,
+    #[serde(rename = "modal-ms")]
+    modal_ms: u32,
 }
 
 pub fn run(root: &Path, check_only: bool) -> Result<()> {
@@ -125,18 +149,29 @@ fn verify_file(path: &Path, expected: &str) -> Result<()> {
     Ok(())
 }
 
+fn color_groups(tokens: &DesignTokens) -> [(&'static str, &BTreeMap<String, String>); 6] {
+    [
+        ("accent", &tokens.accent),
+        ("border", &tokens.border),
+        ("provider", &tokens.provider),
+        ("state", &tokens.state),
+        ("surface", &tokens.surface),
+        ("text", &tokens.text),
+    ]
+}
+
 fn generate_css(tokens: &DesignTokens, digest: &str) -> String {
-    let mut out = String::with_capacity(4096);
+    let mut out = String::with_capacity(5120);
     let _ = writeln!(out, "/* @generated sha256:{digest} */");
     let _ = writeln!(
         out,
-        "/* Source: {TOKENS_JSON_REL} ({} v{}) — DO NOT EDIT MANUALLY */",
-        tokens.meta.name, tokens.meta.version
+        "/* Source: {TOKENS_JSON_REL} ({} schema v{} / v{}) — DO NOT EDIT MANUALLY */",
+        tokens.meta.name, tokens.meta.schema, tokens.meta.version
     );
     out.push('\n');
 
     out.push_str("@theme {\n");
-    for (group, entries) in &tokens.colors {
+    for (group, entries) in color_groups(tokens) {
         for (name, value) in entries {
             let _ = writeln!(out, "  --color-{group}-{name}: {value};");
         }
@@ -144,19 +179,32 @@ fn generate_css(tokens: &DesignTokens, digest: &str) -> String {
     for (name, family) in &tokens.typography.fonts {
         let _ = writeln!(out, "  --font-{name}: {family};");
     }
-    for (name, px) in &tokens.radii_px {
+    for (name, px) in &tokens.radius_px {
         let _ = writeln!(out, "  --radius-{name}: {}px;", format_px(*px));
     }
     out.push_str("}\n\n");
 
     out.push_str(":root {\n");
-    for (group, entries) in &tokens.colors {
+    for (group, entries) in color_groups(tokens) {
         for (name, value) in entries {
             let _ = writeln!(out, "  --{group}-{name}: {value};");
         }
     }
-    let _ = writeln!(out, "  --blur-glass: {};", tokens.effects.glass);
-    let _ = writeln!(out, "  --blur-ingame: {};", tokens.effects.ingame);
+    let _ = writeln!(out, "  --hero-scrim-top: {};", tokens.hero.scrim_top);
+    let _ = writeln!(out, "  --hero-scrim-bottom: {};", tokens.hero.scrim_bottom);
+    let _ = writeln!(out, "  --hero-scrim-left: {};", tokens.hero.scrim_left);
+    let _ = writeln!(out, "  --hero-card-scrim: {};", tokens.hero.card_scrim);
+    let _ = writeln!(out, "  --hero-mesh-legacy: {};", tokens.hero.mesh_legacy);
+    let _ = writeln!(out, "  --hero-mesh-modern: {};", tokens.hero.mesh_modern);
+    let _ = writeln!(out, "  --hero-mesh-classic: {};", tokens.hero.mesh_classic);
+    let _ = writeln!(
+        out,
+        "  --hero-blur-static: blur({}px);",
+        format_px(tokens.hero.blur_static_px)
+    );
+    for (name, shadow) in &tokens.elevation {
+        let _ = writeln!(out, "  --elevation-{name}: {shadow};");
+    }
     for (name, family) in &tokens.typography.fonts {
         let _ = writeln!(out, "  --font-family-{name}: {family};");
     }
@@ -164,44 +212,44 @@ fn generate_css(tokens: &DesignTokens, digest: &str) -> String {
         let _ = writeln!(out, "  --type-{name}-size: {}px;", format_px(style.size_px));
         let _ = writeln!(
             out,
-            "  --type-{name}-line-height: {}px;",
+            "  --type-{name}-lh: {}px;",
             format_px(style.line_height_px)
         );
         let _ = writeln!(out, "  --type-{name}-weight: {};", style.weight);
         let _ = writeln!(
             out,
-            "  --type-{name}-tracking: {}em;",
+            "  --type-{name}-track: {}em;",
             format_px(style.tracking_em)
         );
     }
+    let _ = writeln!(
+        out,
+        "  --type-wordmark-size: {}px;",
+        format_px(tokens.typography.wordmark.size_px)
+    );
+    let _ = writeln!(
+        out,
+        "  --type-wordmark-weight: {};",
+        tokens.typography.wordmark.weight
+    );
+    let _ = writeln!(
+        out,
+        "  --type-wordmark-track: {}em;",
+        format_px(tokens.typography.wordmark.tracking_em)
+    );
     for (step, px) in &tokens.spacing_px {
         let _ = writeln!(out, "  --space-{step}: {}px;", format_px(*px));
     }
     for (name, px) in &tokens.layout_px {
         let _ = writeln!(out, "  --layout-{name}: {}px;", format_px(*px));
     }
-    for (name, px) in &tokens.radii_px {
+    for (name, px) in &tokens.radius_px {
         let _ = writeln!(out, "  --radius-{name}: {}px;", format_px(*px));
     }
-    for (name, shadow) in &tokens.shadows {
-        let _ = writeln!(out, "  --shadow-{name}: {shadow};");
-    }
     let _ = writeln!(out, "  --ease-vantage: {};", tokens.motion.easing);
-    let _ = writeln!(
-        out,
-        "  --duration-fast: {}ms;",
-        tokens.motion.duration_fast_ms
-    );
-    let _ = writeln!(
-        out,
-        "  --duration-normal: {}ms;",
-        tokens.motion.duration_normal_ms
-    );
-    let _ = writeln!(
-        out,
-        "  --duration-modal: {}ms;",
-        tokens.motion.duration_modal_ms
-    );
+    let _ = writeln!(out, "  --duration-fast: {}ms;", tokens.motion.fast_ms);
+    let _ = writeln!(out, "  --duration-nav: {}ms;", tokens.motion.nav_ms);
+    let _ = writeln!(out, "  --duration-modal: {}ms;", tokens.motion.modal_ms);
     out.push_str("}\n");
 
     out
@@ -212,8 +260,8 @@ fn generate_rust(tokens: &DesignTokens, digest: &str) -> Result<String> {
     let _ = writeln!(out, "// @generated sha256:{digest}");
     let _ = writeln!(
         out,
-        "// Source: {TOKENS_JSON_REL} ({} v{}) — DO NOT EDIT MANUALLY",
-        tokens.meta.name, tokens.meta.version
+        "// Source: {TOKENS_JSON_REL} ({} schema v{} / v{}) — DO NOT EDIT MANUALLY",
+        tokens.meta.name, tokens.meta.schema, tokens.meta.version
     );
     out.push('\n');
     out.push_str("#![allow(dead_code, clippy::all, clippy::pedantic)]\n\n");
@@ -230,15 +278,23 @@ fn generate_rust(tokens: &DesignTokens, digest: &str) -> Result<String> {
 
     out.push_str("pub mod colors {\n");
     out.push_str("    use super::Rgba;\n\n");
-    for (group, entries) in &tokens.colors {
+    for (group, entries) in color_groups(tokens) {
         for (name, value) in entries {
             let ident = to_const_ident(&format!("{group}_{name}"));
             let [r, g, b, a] = parse_color_rgba(value)
                 .with_context(|| format!("invalid color token {group}.{name} = '{value}'"))?;
-            let _ = writeln!(
-                out,
+            let line = format!(
                 "    pub const {ident}: Rgba = [{r:.4}_f32, {g:.4}_f32, {b:.4}_f32, {a:.4}_f32];"
             );
+            if line.len() > 100 {
+                let _ = writeln!(out, "    pub const {ident}: Rgba =");
+                let _ = writeln!(
+                    out,
+                    "        [{r:.4}_f32, {g:.4}_f32, {b:.4}_f32, {a:.4}_f32];"
+                );
+            } else {
+                let _ = writeln!(out, "{line}");
+            }
         }
     }
     out.push_str("}\n\n");
@@ -246,8 +302,8 @@ fn generate_rust(tokens: &DesignTokens, digest: &str) -> Result<String> {
     out.push_str("pub mod effects {\n");
     let _ = writeln!(
         out,
-        "    pub const BLUR_INGAME_PX: f32 = {:.2}_f32;",
-        tokens.effects.ingame_px
+        "    pub const BLUR_STATIC_PX: f32 = {:.2}_f32;",
+        tokens.hero.blur_static_px
     );
     out.push_str("}\n\n");
 
@@ -273,45 +329,43 @@ fn generate_rust(tokens: &DesignTokens, digest: &str) -> Result<String> {
     out.push_str("}\n\n");
 
     out.push_str("pub mod spacing {\n");
-    for (step, px) in &tokens.spacing_px {
-        let ident = format!("SPACE_{}", to_const_ident(step));
-        let _ = writeln!(out, "    pub const {ident}: f32 = {px:.2}_f32;");
-    }
+    write_px_module(&mut out, &tokens.spacing_px, "SPACE_");
     out.push_str("}\n\n");
 
     out.push_str("pub mod layout {\n");
-    for (name, px) in &tokens.layout_px {
-        let ident = to_const_ident(name);
-        let _ = writeln!(out, "    pub const {ident}: f32 = {px:.2}_f32;");
-    }
+    write_px_module(&mut out, &tokens.layout_px, "");
     out.push_str("}\n\n");
 
     out.push_str("pub mod radii {\n");
-    for (name, px) in &tokens.radii_px {
-        let ident = to_const_ident(name);
-        let _ = writeln!(out, "    pub const {ident}: f32 = {px:.2}_f32;");
-    }
+    write_px_module(&mut out, &tokens.radius_px, "");
     out.push_str("}\n\n");
 
     out.push_str("pub mod motion {\n");
     let _ = writeln!(
         out,
         "    pub const DURATION_FAST_MS: u32 = {};",
-        tokens.motion.duration_fast_ms
+        tokens.motion.fast_ms
     );
     let _ = writeln!(
         out,
-        "    pub const DURATION_NORMAL_MS: u32 = {};",
-        tokens.motion.duration_normal_ms
+        "    pub const DURATION_NAV_MS: u32 = {};",
+        tokens.motion.nav_ms
     );
     let _ = writeln!(
         out,
         "    pub const DURATION_MODAL_MS: u32 = {};",
-        tokens.motion.duration_modal_ms
+        tokens.motion.modal_ms
     );
     out.push_str("}\n");
 
     Ok(out)
+}
+
+fn write_px_module(out: &mut String, entries: &BTreeMap<String, f32>, prefix: &str) {
+    for (name, px) in entries {
+        let ident = format!("{prefix}{}", to_const_ident(name));
+        let _ = writeln!(out, "    pub const {ident}: f32 = {px:.2}_f32;");
+    }
 }
 
 fn format_px(val: f32) -> String {

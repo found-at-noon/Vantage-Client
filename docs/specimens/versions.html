@@ -1,0 +1,270 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Vantage Client — Gate 1 Specimen: Versions</title>
+    <link rel="stylesheet" href="/apps/desktop/node_modules/@fontsource/geist/400.css" />
+    <link rel="stylesheet" href="/apps/desktop/node_modules/@fontsource/geist/500.css" />
+    <link rel="stylesheet" href="/apps/desktop/node_modules/@fontsource/geist/600.css" />
+    <link rel="stylesheet" href="/apps/desktop/node_modules/@fontsource/geist/700.css" />
+    <link rel="stylesheet" href="/apps/desktop/node_modules/@fontsource/jetbrains-mono/400.css" />
+    <link rel="stylesheet" href="/apps/desktop/node_modules/@fontsource/jetbrains-mono/500.css" />
+    <link rel="stylesheet" href="/apps/desktop/src/styles/tokens.generated.css" />
+    <link rel="stylesheet" href="/docs/specimens/tokens-v2.generated.css" />
+    <link rel="stylesheet" href="/docs/specimens/specimen.css" />
+  </head>
+  <body>
+    <div class="stage-backdrop">
+      <div class="window-frame" id="frame" role="region" aria-label="Specimen Frame">
+        <!-- Frameless Top-Center Header -->
+        <header class="header">
+          <a class="brand" href="/docs/specimens/home.html">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path d="M3.5 5H7.2L12 16.4L16.8 5H20.5L13.6 20.5H10.4L3.5 5Z" fill="currentColor" />
+              <path d="M12 4.5L14 6.5L12 8.5L10 6.5L12 4.5Z" fill="var(--accent-default)" />
+            </svg>
+            <span class="brand-wordmark">VANTAGE</span>
+          </a>
+
+          <nav class="top-nav" aria-label="Primary">
+            <a class="nav-link" href="/docs/specimens/home.html">Home</a>
+            <a class="nav-link is-active" href="#">Versions</a>
+            <a class="nav-link" href="#">HUD</a>
+            <a class="nav-link" href="#">Console</a>
+          </nav>
+
+          <div class="header-right">
+            <span class="chrome-icon" title="Notifications & Crash Doctor">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75">
+                <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
+                <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
+              </svg>
+            </span>
+            <span class="chrome-icon" title="Settings">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75">
+                <circle cx="12" cy="12" r="3" />
+                <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z" />
+              </svg>
+            </span>
+            <span class="account-chip">
+              <span class="avatar-square">P</span>
+              <span>Player</span>
+            </span>
+            <span class="header-sep"></span>
+            <span class="win-controls" aria-hidden="true">
+              <span class="win-btn">—</span>
+              <span class="win-btn">□</span>
+              <span class="win-btn">×</span>
+            </span>
+          </div>
+        </header>
+
+        <div class="viewport-scroll">
+          <main class="container">
+            <div class="page-header">
+              <div>
+                <h1 class="page-title">Versions &amp; Profiles</h1>
+                <p class="page-sub">Every Minecraft release from 1.7.10 to 1.21.4 · isolated Temurin runtimes · Time-Machine protected</p>
+              </div>
+              <div class="pill-row">
+                <a class="btn btn--sm" href="#">Import VNT-XXXX</a>
+                <a class="btn btn--primary btn--sm" href="#">+ New Profile</a>
+              </div>
+            </div>
+
+            <!-- Provider segmented control + Era chips + Search -->
+            <div class="filter-bar">
+              <div class="provider-seg" role="group" aria-label="Source provider">
+                <span class="provider-btn is-active">
+                  <span class="provider-dot--vantage"></span> Vantage
+                </span>
+                <span class="provider-btn">
+                  <span class="provider-dot--modrinth"></span> Modrinth
+                </span>
+                <span class="provider-btn">
+                  <span class="provider-dot--curseforge"></span> CurseForge
+                </span>
+              </div>
+
+              <div class="chip-strip">
+                <span class="chip is-active">All</span>
+                <span class="chip">Modern 1.20+</span>
+                <span class="chip">Classic</span>
+                <span class="chip">Legacy PvP</span>
+                <span class="chip">Snapshots</span>
+              </div>
+
+              <div class="search-box">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <circle cx="11" cy="11" r="8" />
+                  <path d="m21 21-4.3-4.3" />
+                </svg>
+                <span>Search 1.8.9, Fabric…</span>
+              </div>
+            </div>
+
+            <div class="versions-grid">
+              <!-- Left: 3-column 16:9 Art Catalogue + Pagination -->
+              <div>
+                <div class="catalogue-grid">
+                  <article class="art-card is-selected">
+                    <div class="art-card-wash art-card-wash--legacy"></div>
+                    <div class="art-card-scrim"></div>
+                    <div class="art-card-top">
+                      <span class="pill pill--legacy">LEGACY</span>
+                      <span class="pill pill--ready"><span class="pill-dot"></span> Installed</span>
+                    </div>
+                    <div class="art-card-bottom">
+                      <h3 class="art-card-title mono">1.8.9</h3>
+                      <div class="art-card-sub mono">Temurin 8 · Full HUD</div>
+                    </div>
+                  </article>
+
+                  <article class="art-card">
+                    <div class="art-card-wash art-card-wash--modern"></div>
+                    <div class="art-card-scrim"></div>
+                    <div class="art-card-top">
+                      <span class="pill">MODERN</span>
+                      <span class="pill pill--ready"><span class="pill-dot"></span> Installed</span>
+                    </div>
+                    <div class="art-card-bottom">
+                      <h3 class="art-card-title mono">1.21.4</h3>
+                      <div class="art-card-sub mono">Temurin 21 · Full HUD</div>
+                    </div>
+                  </article>
+
+                  <article class="art-card">
+                    <div class="art-card-wash art-card-wash--legacy"></div>
+                    <div class="art-card-scrim"></div>
+                    <div class="art-card-top">
+                      <span class="pill pill--legacy">LEGACY</span>
+                      <span class="pill pill--ready"><span class="pill-dot"></span> Installed</span>
+                    </div>
+                    <div class="art-card-bottom">
+                      <h3 class="art-card-title mono">1.12.2</h3>
+                      <div class="art-card-sub mono">Temurin 8 · Full HUD</div>
+                    </div>
+                  </article>
+
+                  <article class="art-card">
+                    <div class="art-card-wash art-card-wash--modern"></div>
+                    <div class="art-card-scrim"></div>
+                    <div class="art-card-top">
+                      <span class="pill">MODERN</span>
+                      <span class="pill">Available</span>
+                    </div>
+                    <div class="art-card-bottom">
+                      <h3 class="art-card-title mono">1.20.4</h3>
+                      <div class="art-card-sub mono">Temurin 21 · Full HUD</div>
+                    </div>
+                  </article>
+
+                  <article class="art-card">
+                    <div class="art-card-wash art-card-wash--classic"></div>
+                    <div class="art-card-scrim"></div>
+                    <div class="art-card-top">
+                      <span class="pill">CLASSIC</span>
+                      <span class="pill">Available</span>
+                    </div>
+                    <div class="art-card-bottom">
+                      <h3 class="art-card-title mono">1.19.4</h3>
+                      <div class="art-card-sub mono">Temurin 17 · Full HUD</div>
+                    </div>
+                  </article>
+
+                  <article class="art-card">
+                    <div class="art-card-wash art-card-wash--legacy"></div>
+                    <div class="art-card-scrim"></div>
+                    <div class="art-card-top">
+                      <span class="pill pill--legacy">LEGACY</span>
+                      <span class="pill">Available</span>
+                    </div>
+                    <div class="art-card-bottom">
+                      <h3 class="art-card-title mono">1.7.10</h3>
+                      <div class="art-card-sub mono">Temurin 8 · Core HUD</div>
+                    </div>
+                  </article>
+                </div>
+
+                <div class="pagination" aria-label="Pages">
+                  <span class="page-chip is-active">1</span>
+                  <span class="page-chip">2</span>
+                  <span class="page-chip">3</span>
+                  <span class="page-chip">Next →</span>
+                </div>
+              </div>
+
+              <!-- Right: 360px Sticky Detail Inspector -->
+              <aside class="inspector" aria-label="Version details">
+                <div class="inspector-head">
+                  <div class="pill-row">
+                    <strong class="mono" style="font-size: var(--type-title-size);">1.8.9</strong>
+                    <span class="pill pill--legacy">Legacy PvP</span>
+                    <span class="pill pill--ready"><span class="pill-dot"></span> Installed</span>
+                  </div>
+                </div>
+
+                <div class="inspector-tabs">
+                  <span class="inspector-tab is-active">Overview</span>
+                  <span class="inspector-tab">Mods</span>
+                  <span class="inspector-tab">Snapshots</span>
+                  <span class="inspector-tab">Share</span>
+                </div>
+
+                <div class="inspector-body">
+                  <div class="kv-list">
+                    <div class="kv-row">
+                      <span class="kv-k">Isolated Runtime</span>
+                      <span class="kv-v mono">Temurin 8u514</span>
+                    </div>
+                    <div class="kv-row">
+                      <span class="kv-k">OpenGL Path</span>
+                      <span class="kv-v mono">2.1 fallback</span>
+                    </div>
+                    <div class="kv-row">
+                      <span class="kv-k">Auto-Profile Rule</span>
+                      <span class="kv-v mono">*.hypixel.net → PvP</span>
+                    </div>
+                    <div class="kv-row">
+                      <span class="kv-k">Time-Machine</span>
+                      <span class="kv-v mono">#42 · 2h ago</span>
+                    </div>
+                  </div>
+
+                  <div>
+                    <div class="eyebrow" style="margin-bottom: var(--space-2);">Vantage Bundle (zero JARs)</div>
+                    <div class="bundle-row">
+                      <div class="bundle-input">VNT-84K2</div>
+                      <span class="pill pill--ready"><span class="pill-dot"></span> Valid</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="inspector-foot">
+                  <a class="btn btn--primary" href="#">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 3 20 12 6 21 6 3" /></svg>
+                    <span>Launch 1.8.9 · Temurin 8</span>
+                  </a>
+                  <a class="btn btn--sm" href="#">Re-verify 766 assets · Rollback</a>
+                </div>
+              </aside>
+            </div>
+          </main>
+        </div>
+      </div>
+    </div>
+
+    <script>
+      const params = new URLSearchParams(location.search);
+      const w = Number(params.get("w"));
+      const h = Number(params.get("h"));
+      const frame = document.getElementById("frame");
+      if (w && h) {
+        frame.style.width = w + "px";
+        frame.style.height = h + "px";
+        if (w <= 1080) frame.classList.add("compact");
+      }
+    </script>
+  </body>
+</html>

@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json.schemastore.org/nothing.json",
+  "note": "One entry per committed hero image. Re-shoot from these values after a game update moves terrain. Coordinates are the camera position; yaw/pitch are the look direction handed to /tp.",
+  "images": [
+    {
+      "id": "dawn-valley",
+      "version": "1.8.9",
+      "seed": "TBD",
+      "pos": [0, 140, 0],
+      "yaw": 270,
+      "pitch": -4,
+      "time": 23000,
+      "weather": "clear",
+      "fov": 80,
+      "notes": "river in lower third, village silhouette on right third, dark ground bottom-left",
+      "status": "pending"
+    },
+    {
+      "id": "legacy-plains",
+      "version": "1.8.9",
+      "seed": "TBD",
+      "pos": [0, 90, 0],
+      "yaw": 270,
+      "pitch": -2,
+      "time": 23000,
+      "weather": "clear",
+      "fov": 80,
+      "notes": "deliberately dated look, era card",
+      "status": "pending"
+    }
+  ]
+}

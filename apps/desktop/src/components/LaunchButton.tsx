@@ -20,26 +20,25 @@ export function LaunchButton({
   onChoose,
 }: Props) {
   return (
-    <div className="launch" data-launching={launching}>
+    <div className="launch-split" data-disabled={Boolean(disabled || launching)}>
+      <span className="launch-fill" style={{ width: `${launching ? progress : 0}%` }} />
       <button
         type="button"
         className="launch-main"
         onClick={onLaunch}
         disabled={disabled || launching}
-        aria-label={launching ? `Launching Minecraft ${mcVersion}` : `Launch Minecraft ${mcVersion}`}
+        aria-label={
+          launching ? `Launching Minecraft ${mcVersion}` : `Launch Minecraft ${mcVersion}`
+        }
       >
-        <span className="fill" style={{ width: `${launching ? progress : 0}%` }} />
-        <span className="launch-label flex items-center gap-2">
-          <Play size={14} fill="currentColor" strokeWidth={0} />
-          {launching ? (
-            <span className="num">
-              {phase ?? "Starting"} · {progress}%
-            </span>
-          ) : (
-            <span>Launch {mcVersion}</span>
-          )}
-        </span>
-        {!launching ? <span className="launch-hint">Enter</span> : null}
+        <Play size={14} fill="currentColor" strokeWidth={0} />
+        {launching ? (
+          <span className="num">
+            {phase ?? "Starting"} · {progress}%
+          </span>
+        ) : (
+          <span>Launch {mcVersion}</span>
+        )}
       </button>
       <button
         type="button"
