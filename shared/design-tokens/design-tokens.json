@@ -1,0 +1,177 @@
+{
+  "meta": {
+    "name": "Vantage Client — Obsidian Optics",
+    "version": "1.0.0"
+  },
+  "colors": {
+    "bg": {
+      "canvas": "#0A0C10",
+      "rail": "#0D1016",
+      "surface": "#12161F",
+      "surface-elevated": "#171C28",
+      "surface-hover": "#1C2230",
+      "surface-active": "#22293A",
+      "inset": "#080A0E",
+      "glass-launcher": "rgba(13, 16, 22, 0.78)",
+      "glass-ingame": "rgba(10, 12, 17, 0.84)",
+      "hud-widget": "rgba(10, 12, 16, 0.56)",
+      "backdrop-dim-ingame": "rgba(0, 0, 0, 0.35)"
+    },
+    "border": {
+      "subtle": "rgba(255, 255, 255, 0.06)",
+      "default": "rgba(255, 255, 255, 0.10)",
+      "strong": "rgba(255, 255, 255, 0.18)",
+      "focus": "rgba(76, 141, 255, 0.65)"
+    },
+    "text": {
+      "primary": "#F2F5FA",
+      "secondary": "#9AA4B8",
+      "tertiary": "#647087",
+      "disabled": "#40495C"
+    },
+    "accent": {
+      "primary": "#4C8DFF",
+      "primary-hover": "#649EFF",
+      "primary-press": "#3B7BE8",
+      "primary-soft": "rgba(76, 141, 255, 0.14)",
+      "primary-edge": "rgba(76, 141, 255, 0.34)",
+      "secondary": "#2DD4BF",
+      "secondary-soft": "rgba(45, 212, 191, 0.12)"
+    },
+    "status": {
+      "ready-fg": "#4ADE80",
+      "ready-bg": "rgba(34, 197, 94, 0.12)",
+      "ready-border": "rgba(34, 197, 94, 0.28)",
+      "active-fg": "#7FB0FF",
+      "active-bg": "rgba(76, 141, 255, 0.14)",
+      "active-border": "rgba(76, 141, 255, 0.32)",
+      "warn-fg": "#FBBF24",
+      "warn-bg": "rgba(245, 158, 11, 0.12)",
+      "warn-border": "rgba(245, 158, 11, 0.28)",
+      "error-fg": "#F87171",
+      "error-bg": "rgba(239, 68, 68, 0.12)",
+      "error-border": "rgba(239, 68, 68, 0.30)"
+    },
+    "tag": {
+      "legacy-fg": "#C4B5FD",
+      "legacy-bg": "rgba(167, 139, 250, 0.12)",
+      "legacy-border": "rgba(167, 139, 250, 0.28)"
+    }
+  },
+  "effects": {
+    "blur-glass": "blur(18px) saturate(140%)",
+    "blur-ingame": "blur(20px) saturate(140%)",
+    "blur-ingame-px": 20.0
+  },
+  "typography": {
+    "fonts": {
+      "sans": "'Geist', 'Inter', system-ui, -apple-system, sans-serif",
+      "mono": "'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace"
+    },
+    "scale": {
+      "hero": {
+        "font": "sans",
+        "size_px": 28.0,
+        "line_height_px": 34.0,
+        "weight": 600,
+        "tracking_em": -0.025
+      },
+      "title": {
+        "font": "sans",
+        "size_px": 20.0,
+        "line_height_px": 28.0,
+        "weight": 600,
+        "tracking_em": -0.02
+      },
+      "section": {
+        "font": "sans",
+        "size_px": 14.0,
+        "line_height_px": 20.0,
+        "weight": 600,
+        "tracking_em": -0.01
+      },
+      "body": {
+        "font": "sans",
+        "size_px": 13.0,
+        "line_height_px": 20.0,
+        "weight": 400,
+        "tracking_em": 0.0
+      },
+      "control": {
+        "font": "sans",
+        "size_px": 13.0,
+        "line_height_px": 16.0,
+        "weight": 500,
+        "tracking_em": -0.005
+      },
+      "caption": {
+        "font": "sans",
+        "size_px": 12.0,
+        "line_height_px": 16.0,
+        "weight": 400,
+        "tracking_em": 0.0
+      },
+      "micro": {
+        "font": "sans",
+        "size_px": 11.0,
+        "line_height_px": 14.0,
+        "weight": 600,
+        "tracking_em": 0.05
+      },
+      "mono": {
+        "font": "mono",
+        "size_px": 12.0,
+        "line_height_px": 18.0,
+        "weight": 400,
+        "tracking_em": 0.0
+      }
+    }
+  },
+  "spacing_px": {
+    "1": 4.0,
+    "2": 8.0,
+    "3": 12.0,
+    "4": 16.0,
+    "5": 20.0,
+    "6": 24.0,
+    "8": 32.0,
+    "12": 48.0
+  },
+  "layout_px": {
+    "window-default-width": 1200.0,
+    "window-default-height": 740.0,
+    "window-min-width": 1024.0,
+    "window-min-height": 640.0,
+    "rail-width": 68.0,
+    "topbar-height": 44.0,
+    "hero-height": 280.0,
+    "settings-subnav-width": 200.0,
+    "settings-max-width": 680.0,
+    "hud-inspector-width": 340.0,
+    "version-inspector-width": 360.0,
+    "hud-snap-grid": 8.0,
+    "hud-safe-margin": 12.0,
+    "ingame-modal-width": 860.0,
+    "ingame-modal-height": 560.0
+  },
+  "radii_px": {
+    "window": 12.0,
+    "modal": 16.0,
+    "card": 12.0,
+    "control": 8.0,
+    "badge": 6.0,
+    "hud-widget": 6.0,
+    "pill": 9999.0
+  },
+  "shadows": {
+    "card": "0 1px 2px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.05)",
+    "popover": "0 12px 32px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.08)",
+    "cta": "0 4px 18px rgba(76, 141, 255, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.24)"
+  },
+  "motion": {
+    "easing": "cubic-bezier(0.16, 1, 0.3, 1)",
+    "duration-fast-ms": 120,
+    "duration-normal-ms": 180,
+    "duration-modal-ms": 200
+  }
+}

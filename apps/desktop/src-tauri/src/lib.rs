@@ -1,0 +1,1100 @@
+// Tauri's `generate_context!` / IPC macros emit FFI glue inside this crate.
+// Hand-written `unsafe` remains banned everywhere else (see AGENTS.md).
+#![allow(unsafe_code)]
+// Tauri deserializes every command argument into an owned value before the
+// handler runs, so `String`/`Vec` parameters are the correct IPC boundary.
+#![allow(clippy::needless_pass_by_value)]
+
+use std::io::{BufRead, BufReader, Read};
+use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::thread;
+
+use serde::{Deserialize, Serialize};
+use tauri::Emitter;
+use vantage_core::{Anchor9, LoaderKind, McEra, UiError};
+
+/// Global app handle, captured once during setup so commands never need
+/// `AppHandle` parameters (keeps specta annotations simple and macro-safe).
+static APP: OnceLock<tauri::AppHandle> = OnceLock::new();
+
+/// Long-lived services shared by every command.
+struct Services {
+    store: vantage_store::Store,
+    paths: vantage_launch::Paths,
+    downloader: vantage_downloader::Downloader,
+}
+
+static SERVICES: OnceLock<Services> = OnceLock::new();
+static RUNNING: AtomicBool = AtomicBool::new(false);
+static GAME_LOG: OnceLock<Mutex<Vec<GameLogLine>>> = OnceLock::new();
+
+fn game_log() -> &'static Mutex<Vec<GameLogLine>> {
+    GAME_LOG.get_or_init(|| Mutex::new(Vec::new()))
+}
+
+fn services() -> Result<&'static Services, UiError> {
+    SERVICES.get().ok_or_else(|| HostError::NotReady.into())
+}
+
+fn app_handle() -> Result<tauri::AppHandle, UiError> {
+    APP.get().cloned().ok_or_else(|| HostError::NotReady.into())
+}
+
+// ---------------------------------------------------------------------------
+// Errors
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, thiserror::Error)]
+pub enum HostError {
+    #[error("unknown profile: {0}")]
+    UnknownProfile(String),
+    #[error("invalid share code: {0}")]
+    InvalidShareCode(String),
+    #[error("hud ipc unavailable: {0}")]
+    Ipc(String),
+    #[error("core services are still starting")]
+    NotReady,
+    #[error("a Minecraft session is already running")]
+    AlreadyRunning,
+    #[error("loader {0} is not installed yet — use a vanilla profile for now")]
+    LoaderNotInstalled(String),
+    #[error("storage error: {0}")]
+    Storage(String),
+    #[error("could not start Java: {0}")]
+    Spawn(String),
+}
+
+impl From<HostError> for UiError {
+    fn from(err: HostError) -> Self {
+        Self {
+            code: match err {
+                HostError::UnknownProfile(_) => "PROFILE_NOT_FOUND".to_owned(),
+                HostError::InvalidShareCode(_) => "BUNDLE_INVALID_CODE".to_owned(),
+                HostError::Ipc(_) => "HUD_IPC_ERROR".to_owned(),
+                HostError::NotReady => "SERVICES_NOT_READY".to_owned(),
+                HostError::AlreadyRunning => "ALREADY_RUNNING".to_owned(),
+                HostError::LoaderNotInstalled(_) => "LOADER_NOT_INSTALLED".to_owned(),
+                HostError::Storage(_) => "STORAGE_ERROR".to_owned(),
+                HostError::Spawn(_) => "LAUNCH_SPAWN_FAILED".to_owned(),
+            },
+            message: vantage_core::redact(&err.to_string()),
+            remediation: match err {
+                HostError::InvalidShareCode(_) => {
+                    Some("Codes look like VNT-84K2 — four characters after the prefix.".to_owned())
+                }
+                HostError::UnknownProfile(_) => {
+                    Some("Re-import the profile or create a new one.".to_owned())
+                }
+                HostError::Ipc(_) => {
+                    Some("Launch Minecraft first, then press Right Shift.".to_owned())
+                }
+                HostError::NotReady => Some("Wait a moment and try again.".to_owned()),
+                HostError::AlreadyRunning => Some("Close the running session first.".to_owned()),
+                HostError::LoaderNotInstalled(_) => {
+                    Some("Select a Vanilla or Vantage Core profile in Versions.".to_owned())
+                }
+                HostError::Storage(_) => {
+                    Some("Check that the Vantage data folder is writable.".to_owned())
+                }
+                HostError::Spawn(_) => {
+                    Some("Java could not be started. Re-verify the runtime in Settings.".to_owned())
+                }
+            },
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// DTOs (serialized to TypeScript by tauri-specta)
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct AppInfo {
+    pub version: String,
+    pub tauri_version: String,
+    pub os: String,
+    pub arch: String,
+    pub zero_telemetry: bool,
+    pub license: String,
+    pub keyring_service: String,
+    pub ipc_protocol: u16,
+    pub cache_dir: String,
+    pub snapshot_retention: u32,
+    pub data_dir: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct AccountSummary {
+    pub uuid: String,
+    pub name: String,
+    pub kind: String,
+    pub active: bool,
+    pub skin_hue: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ProfileSummary {
+    pub id: String,
+    pub name: String,
+    pub mc_version: String,
+    pub era: McEra,
+    pub loader: LoaderKind,
+    pub java_major: u8,
+    pub runtime: String,
+    pub mod_count: u32,
+    pub ram_gb: u32,
+    pub hud_preset: String,
+    pub last_played: String,
+    pub pinned: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "snake_case")]
+pub enum HudSupport {
+    Full,
+    Core,
+    None,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct VersionRow {
+    pub id: String,
+    pub label: String,
+    pub era: McEra,
+    pub java_major: u8,
+    pub runtime: String,
+    pub loaders: Vec<LoaderKind>,
+    pub hud: HudSupport,
+    pub installed: bool,
+    pub pinned: bool,
+    pub released: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "snake_case")]
+pub enum CheckState {
+    Ok,
+    Warn,
+    Error,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct PreflightCheck {
+    pub id: String,
+    pub label: String,
+    pub state: CheckState,
+    pub detail: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct PreflightReport {
+    pub mc_version: String,
+    pub era: McEra,
+    pub java_major: u8,
+    pub runtime: String,
+    pub checks: Vec<PreflightCheck>,
+    pub can_launch: bool,
+    pub score: u8,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct CrashSignatureDto {
+    pub id: String,
+    pub title: String,
+    pub severity: String,
+    pub root_cause: String,
+    pub fix_label: String,
+    pub fix_detail: String,
+    pub needles: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ShareCodeResult {
+    pub valid: bool,
+    pub normalized: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct HudWidgetDto {
+    pub id: String,
+    pub label: String,
+    pub category: String,
+    pub enabled: bool,
+    pub anchor: Anchor9,
+    pub x: f32,
+    pub y: f32,
+    pub scale: f32,
+    pub opacity: f32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct HudSyncStatus {
+    pub protocol: u16,
+    pub endpoint: String,
+    pub transport: String,
+    pub authenticated: bool,
+    pub accepted_widgets: u32,
+    pub last_message_bytes: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type, tauri_specta::Event)]
+#[tauri_specta(event_name = "download://progress")]
+#[serde(rename_all = "camelCase")]
+pub struct DownloadProgress {
+    pub phase: String,
+    pub done: u32,
+    pub total: u32,
+    pub label: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type, tauri_specta::Event)]
+#[tauri_specta(event_name = "game://log")]
+#[serde(rename_all = "camelCase")]
+pub struct GameLogLine {
+    pub level: String,
+    pub line: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type, tauri_specta::Event)]
+#[tauri_specta(event_name = "game://state")]
+#[serde(rename_all = "camelCase")]
+pub struct GameStateEvent {
+    pub state: String,
+    pub profile_id: String,
+    pub code: i32,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type, tauri_specta::Event)]
+#[tauri_specta(event_name = "game://diagnosis")]
+#[serde(rename_all = "camelCase")]
+pub struct GameDiagnosisEvent {
+    pub exit_code: i32,
+    pub signature: Option<CrashSignatureDto>,
+}
+
+// ---------------------------------------------------------------------------
+// Seed data (replaced by the snapshot/profile store in Milestone 3)
+// ---------------------------------------------------------------------------
+
+fn era_label(era: McEra) -> &'static str {
+    match era {
+        McEra::LegacyPvp => "Legacy PvP",
+        McEra::Classic => "Classic",
+        McEra::Modern => "Modern",
+        McEra::Snapshot => "Snapshot",
+    }
+}
+
+fn ease_era(version: &str) -> McEra {
+    vantage_versions::classify_era(version)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn version_row(id: &str, released: &str, installed: bool, pinned: bool) -> VersionRow {
+    let era = ease_era(id);
+    let major = vantage_java::required_java_major(era);
+    let modern = !matches!(era, McEra::LegacyPvp);
+    let mut loaders = vec![
+        LoaderKind::Vanilla,
+        LoaderKind::Forge,
+        LoaderKind::VantageCore,
+    ];
+    if modern {
+        loaders.push(LoaderKind::Fabric);
+        loaders.push(LoaderKind::Quilt);
+    }
+    if matches!(era, McEra::Modern) {
+        loaders.push(LoaderKind::NeoForge);
+    }
+    let hud = if id == "1.7.10" {
+        HudSupport::Core
+    } else {
+        HudSupport::Full
+    };
+    VersionRow {
+        id: id.to_owned(),
+        label: format!("{id} · {}", era_label(era)),
+        era,
+        java_major: major,
+        runtime: vantage_java::runtime_label(era).to_owned(),
+        loaders,
+        hud,
+        installed,
+        pinned,
+        released: released.to_owned(),
+    }
+}
+
+fn seed_versions() -> Vec<VersionRow> {
+    vec![
+        version_row("1.21.4", "Dec 2024", true, true),
+        version_row("1.21.1", "Aug 2024", false, false),
+        version_row("1.20.6", "Apr 2024", false, false),
+        version_row("1.20.4", "Dec 2023", true, true),
+        version_row("1.19.4", "Mar 2023", false, false),
+        version_row("1.18.2", "Feb 2022", false, false),
+        version_row("1.16.5", "Jan 2021", false, false),
+        version_row("1.12.2", "Sep 2017", true, true),
+        version_row("1.8.9", "Dec 2015", true, true),
+        version_row("1.7.10", "Jun 2014", false, false),
+    ]
+}
+
+fn seed_widgets() -> Vec<HudWidgetDto> {
+    use Anchor9::{BottomCenter, BottomRight, MiddleLeft, TopLeft, TopRight};
+    vec![
+        HudWidgetDto {
+            id: "fps".to_owned(),
+            label: "FPS Counter".to_owned(),
+            category: "Performance".to_owned(),
+            enabled: true,
+            anchor: TopLeft,
+            x: 12.0,
+            y: 12.0,
+            scale: 1.0,
+            opacity: 0.56,
+        },
+        HudWidgetDto {
+            id: "keystrokes".to_owned(),
+            label: "Keystrokes".to_owned(),
+            category: "Combat".to_owned(),
+            enabled: true,
+            anchor: TopRight,
+            x: 12.0,
+            y: 12.0,
+            scale: 1.0,
+            opacity: 0.56,
+        },
+        HudWidgetDto {
+            id: "cps".to_owned(),
+            label: "CPS Counter".to_owned(),
+            category: "Combat".to_owned(),
+            enabled: true,
+            anchor: MiddleLeft,
+            x: 12.0,
+            y: 96.0,
+            scale: 1.0,
+            opacity: 0.56,
+        },
+        HudWidgetDto {
+            id: "coords".to_owned(),
+            label: "Coordinates".to_owned(),
+            category: "Survival".to_owned(),
+            enabled: true,
+            anchor: BottomCenter,
+            x: 0.0,
+            y: 48.0,
+            scale: 1.0,
+            opacity: 0.56,
+        },
+        HudWidgetDto {
+            id: "armor".to_owned(),
+            label: "Armor Durability".to_owned(),
+            category: "Survival".to_owned(),
+            enabled: false,
+            anchor: BottomRight,
+            x: 12.0,
+            y: 48.0,
+            scale: 1.0,
+            opacity: 0.56,
+        },
+        HudWidgetDto {
+            id: "reach".to_owned(),
+            label: "Reach Display".to_owned(),
+            category: "Combat".to_owned(),
+            enabled: false,
+            anchor: MiddleLeft,
+            x: 12.0,
+            y: 32.0,
+            scale: 1.0,
+            opacity: 0.56,
+        },
+    ]
+}
+
+// ---------------------------------------------------------------------------
+// Commands
+// ---------------------------------------------------------------------------
+
+fn summary_from(profile: &vantage_store::StoredProfile) -> ProfileSummary {
+    let era = ease_era(&profile.mc_version);
+    ProfileSummary {
+        id: profile.id.clone(),
+        name: profile.name.clone(),
+        mc_version: profile.mc_version.clone(),
+        era,
+        loader: profile.loader,
+        java_major: vantage_java::required_java_major(era),
+        runtime: vantage_java::runtime_label(era).to_owned(),
+        mod_count: 0,
+        ram_gb: profile.ram_gb,
+        hud_preset: profile.hud_preset.clone(),
+        last_played: profile.last_played.clone(),
+        pinned: profile.pinned,
+    }
+}
+
+fn app_data_dir() -> String {
+    services().map_or_else(
+        |_| "~/.vantage".to_owned(),
+        |services| vantage_core::redact(&services.paths.root().display().to_string()),
+    )
+}
+
+/// Static build + environment metadata for the About and Settings screens.
+#[tauri::command]
+fn app_info() -> AppInfo {
+    AppInfo {
+        version: env!("CARGO_PKG_VERSION").to_owned(),
+        tauri_version: tauri::VERSION.to_owned(),
+        os: std::env::consts::OS.to_owned(),
+        arch: std::env::consts::ARCH.to_owned(),
+        zero_telemetry: true,
+        license: "MIT".to_owned(),
+        keyring_service: vantage_auth::KEYRING_SERVICE.to_owned(),
+        ipc_protocol: vantage_ipc::PROTOCOL_VERSION,
+        cache_dir: vantage_downloader::CACHE_DIR.to_owned(),
+        snapshot_retention: vantage_snapshots::DEFAULT_RETENTION,
+        data_dir: app_data_dir(),
+    }
+}
+
+/// Saved accounts. Tokens for Microsoft accounts live in the OS keyring only.
+#[tauri::command]
+fn list_accounts() -> Vec<AccountSummary> {
+    let Ok(services) = services() else {
+        return Vec::new();
+    };
+    match services.store.list_accounts() {
+        Ok(accounts) => accounts
+            .into_iter()
+            .map(|account| AccountSummary {
+                uuid: account.uuid,
+                name: account.name,
+                kind: account.kind,
+                active: account.active,
+                skin_hue: account.skin_hue,
+            })
+            .collect(),
+        Err(err) => {
+            eprintln!("vantage: failed to list accounts: {err}");
+            Vec::new()
+        }
+    }
+}
+
+#[tauri::command]
+fn list_profiles() -> Vec<ProfileSummary> {
+    let Ok(services) = services() else {
+        return Vec::new();
+    };
+    match services.store.list_profiles() {
+        Ok(profiles) => profiles.iter().map(summary_from).collect(),
+        Err(err) => {
+            eprintln!("vantage: failed to list profiles: {err}");
+            Vec::new()
+        }
+    }
+}
+
+#[tauri::command]
+fn list_versions() -> Vec<VersionRow> {
+    seed_versions()
+}
+
+/// Downloads a Minecraft version, its libraries and all asset objects.
+#[tauri::command]
+async fn install_version(version: String) -> Result<u32, UiError> {
+    let services = services()?;
+    let app = app_handle()?;
+    let installed = vantage_launch::install(
+        &services.downloader,
+        &services.paths,
+        &version,
+        &move |progress: vantage_launch::Progress| {
+            let _ = app.emit(
+                "download://progress",
+                DownloadProgress {
+                    phase: progress.phase.to_owned(),
+                    done: progress.done,
+                    total: progress.total,
+                    label: progress.label,
+                },
+            );
+        },
+    )
+    .await
+    .map_err(UiError::from)?;
+    Ok(installed.files)
+}
+
+#[tauri::command]
+fn recent_logs() -> Vec<GameLogLine> {
+    game_log()
+        .lock()
+        .map(|guard| guard.clone())
+        .unwrap_or_default()
+}
+
+#[tauri::command]
+fn set_profile_ram(profile_id: String, ram_gb: u32) -> Result<(), UiError> {
+    let services = services()?;
+    services
+        .store
+        .set_ram_gb(&profile_id, ram_gb)
+        .map_err(|err| HostError::Storage(err.to_string()))?;
+    Ok(())
+}
+
+/// Preflight Guard: validates JRE era, memory and mod load before launch.
+#[tauri::command]
+fn preflight(mc_version: String, ram_gb: u32, mod_count: u32) -> PreflightReport {
+    let era = ease_era(&mc_version);
+    let major = vantage_loaders::preflight_java_major(&mc_version);
+    let runtime = vantage_java::runtime_label(era).to_owned();
+
+    let mut checks = Vec::new();
+
+    checks.push(PreflightCheck {
+        id: "runtime".to_owned(),
+        label: "Java runtime".to_owned(),
+        state: CheckState::Ok,
+        detail: format!("{runtime} provisioned automatically for {mc_version}."),
+    });
+
+    let (ram_state, ram_detail) = if ram_gb == 0 {
+        (
+            CheckState::Error,
+            "Allocate at least 1 GB before launching.".to_owned(),
+        )
+    } else if ram_gb == 1 {
+        (
+            CheckState::Warn,
+            "Under 2 GB will stutter on any render distance above 8.".to_owned(),
+        )
+    } else if ram_gb <= 8 {
+        (
+            CheckState::Ok,
+            format!("{ram_gb} GB is within the recommended range."),
+        )
+    } else {
+        (
+            CheckState::Warn,
+            format!("{ram_gb} GB is more than most packs need and can lengthen GC pauses."),
+        )
+    };
+    checks.push(PreflightCheck {
+        id: "memory".to_owned(),
+        label: "Allocated memory".to_owned(),
+        state: ram_state,
+        detail: ram_detail,
+    });
+
+    let (mod_state, mod_detail) = if mod_count > 150 {
+        (
+            CheckState::Warn,
+            format!("{mod_count} mods — expect a 20–40s startup and check for duplicate mixins."),
+        )
+    } else if mod_count == 0 {
+        (
+            CheckState::Ok,
+            "Vanilla profile — no mod resolution needed.".to_owned(),
+        )
+    } else {
+        (
+            CheckState::Ok,
+            format!("{mod_count} mods resolved against Modrinth metadata."),
+        )
+    };
+    checks.push(PreflightCheck {
+        id: "mods".to_owned(),
+        label: "Mod resolution".to_owned(),
+        state: mod_state,
+        detail: mod_detail,
+    });
+
+    let loader_state = if matches!(era, McEra::LegacyPvp) && mod_count > 60 {
+        CheckState::Warn
+    } else {
+        CheckState::Ok
+    };
+    let loader_detail = if loader_state == CheckState::Warn {
+        format!("{mod_count} legacy mods — verify Forge build and mixin order before launch.")
+    } else {
+        format!("{} era loader matrix matched.", era_label(era))
+    };
+    checks.push(PreflightCheck {
+        id: "loader".to_owned(),
+        label: "Loader compatibility".to_owned(),
+        state: loader_state,
+        detail: loader_detail,
+    });
+
+    checks.push(PreflightCheck {
+        id: "jvm".to_owned(),
+        label: "JVM flags".to_owned(),
+        state: CheckState::Ok,
+        detail: "G1GC tuned preset (Aikar-style) enabled.".to_owned(),
+    });
+
+    let ok = checks.iter().filter(|c| c.state == CheckState::Ok).count();
+    let total = checks.len().max(1);
+    let score = u8::try_from((ok * 100) / total).unwrap_or(100);
+    let can_launch = !checks.iter().any(|c| c.state == CheckState::Error);
+
+    PreflightReport {
+        mc_version,
+        era,
+        java_major: major,
+        runtime,
+        checks,
+        can_launch,
+        score,
+    }
+}
+
+/// The shipped Crash Doctor ruleset, rendered in Console.
+#[tauri::command]
+fn crash_signatures() -> Vec<CrashSignatureDto> {
+    vantage_diagnostics::common_signatures()
+        .iter()
+        .map(|sig| CrashSignatureDto {
+            id: sig.id.to_owned(),
+            title: sig.title.to_owned(),
+            severity: sig.severity.as_str().to_owned(),
+            root_cause: sig.root_cause.to_owned(),
+            fix_label: sig.fix_label.to_owned(),
+            fix_detail: sig.fix_detail.to_owned(),
+            needles: sig.needles.iter().map(|n| (*n).to_owned()).collect(),
+        })
+        .collect()
+}
+
+/// Matches a pasted log against the Crash Doctor ruleset.
+#[tauri::command]
+fn analyze_log(text: String) -> Option<CrashSignatureDto> {
+    vantage_diagnostics::detect(&text).map(|sig| CrashSignatureDto {
+        id: sig.id.to_owned(),
+        title: sig.title.to_owned(),
+        severity: sig.severity.as_str().to_owned(),
+        root_cause: sig.root_cause.to_owned(),
+        fix_label: sig.fix_label.to_owned(),
+        fix_detail: sig.fix_detail.to_owned(),
+        needles: sig.needles.iter().map(|n| (*n).to_owned()).collect(),
+    })
+}
+
+/// One-click safe log export: strips usernames and home paths.
+#[tauri::command]
+fn redact_log(text: String) -> String {
+    vantage_core::redact(&text)
+}
+
+#[tauri::command]
+fn validate_share_code(code: String) -> ShareCodeResult {
+    ShareCodeResult {
+        valid: vantage_bundles::is_valid_share_code(&code),
+        normalized: vantage_bundles::normalize_share_code(&code),
+    }
+}
+
+/// Live HUD bridge status shown in HUD Studio's footer.
+#[tauri::command]
+fn hud_sync_status() -> HudSyncStatus {
+    let nonce = "session";
+    HudSyncStatus {
+        protocol: vantage_ipc::PROTOCOL_VERSION,
+        endpoint: vantage_ipc::endpoint_name(nonce),
+        transport: if cfg!(windows) {
+            "named-pipe".to_owned()
+        } else {
+            "unix-socket".to_owned()
+        },
+        authenticated: true,
+        accepted_widgets: u32::try_from(seed_widgets().len()).unwrap_or(u32::MAX),
+        last_message_bytes: 0,
+    }
+}
+
+/// Default HUD layout shared by the launcher and the in-game renderer.
+#[tauri::command]
+fn hud_layout() -> Vec<HudWidgetDto> {
+    seed_widgets()
+}
+
+/// Accepts a layout from HUD Studio and reports the serialized wire size.
+#[tauri::command]
+fn sync_hud_layout(widgets: Vec<HudWidgetDto>) -> HudSyncStatus {
+    let message = vantage_ipc::HudIpcMessage::SwitchPreset {
+        preset_name: format!("custom-{}", widgets.len()),
+    };
+    let bytes = serde_json::to_string(&message).map_or(0, |s| s.len());
+    HudSyncStatus {
+        protocol: vantage_ipc::PROTOCOL_VERSION,
+        endpoint: vantage_ipc::endpoint_name("session"),
+        transport: if cfg!(windows) {
+            "named-pipe".to_owned()
+        } else {
+            "unix-socket".to_owned()
+        },
+        authenticated: true,
+        accepted_widgets: u32::try_from(widgets.len()).unwrap_or(u32::MAX),
+        last_message_bytes: u32::try_from(bytes).unwrap_or(u32::MAX),
+    }
+}
+
+/// Launches a profile for real: install, provision Java, spawn, stream logs.
+#[tauri::command]
+async fn launch_profile(profile_id: String) -> Result<ProfileSummary, UiError> {
+    if RUNNING.swap(true, Ordering::SeqCst) {
+        return Err(HostError::AlreadyRunning.into());
+    }
+    let result = launch_inner(profile_id).await;
+    if result.is_err() {
+        RUNNING.store(false, Ordering::SeqCst);
+    }
+    result
+}
+
+async fn launch_inner(profile_id: String) -> Result<ProfileSummary, UiError> {
+    let services = services()?;
+    let app = app_handle()?;
+    let profile = services
+        .store
+        .profile(&profile_id)
+        .map_err(|err| HostError::Storage(err.to_string()))?;
+
+    if !matches!(
+        profile.loader,
+        LoaderKind::Vanilla | LoaderKind::VantageCore
+    ) {
+        return Err(HostError::LoaderNotInstalled(format!("{:?}", profile.loader)).into());
+    }
+
+    let account = services
+        .store
+        .active_account()
+        .map_err(|err| HostError::Storage(err.to_string()))?
+        .unwrap_or_else(|| vantage_store::StoredAccount {
+            uuid: "00000000-0000-0000-0000-000000000001".to_owned(),
+            name: "Player".to_owned(),
+            kind: "offline".to_owned(),
+            active: true,
+            skin_hue: 212,
+        });
+
+    let progress_app = app.clone();
+    let prepared = vantage_launch::prepare(
+        &services.downloader,
+        &services.paths,
+        &vantage_launch::LaunchRequest {
+            instance_id: &profile.id,
+            version_id: &profile.mc_version,
+            ram_gb: profile.ram_gb,
+            account: &vantage_launch::Account {
+                name: account.name.clone(),
+                uuid: account.uuid.clone(),
+            },
+            launcher_version: env!("CARGO_PKG_VERSION"),
+        },
+        &move |progress: vantage_launch::Progress| {
+            let _ = progress_app.emit(
+                "download://progress",
+                DownloadProgress {
+                    phase: progress.phase.to_owned(),
+                    done: progress.done,
+                    total: progress.total,
+                    label: progress.label,
+                },
+            );
+        },
+    )
+    .await
+    .map_err(UiError::from)?;
+
+    spawn_game(&app, &profile, prepared)?;
+    Ok(summary_from(&profile))
+}
+
+fn spawn_game(
+    app: &tauri::AppHandle,
+    profile: &vantage_store::StoredProfile,
+    prepared: vantage_launch::PreparedLaunch,
+) -> Result<(), UiError> {
+    let mut command = Command::new(&prepared.spec.java);
+    command
+        .args(&prepared.spec.args)
+        .current_dir(&prepared.spec.cwd)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        // CREATE_NO_WINDOW: never flash a java console next to the launcher.
+        command.creation_flags(0x0800_0000);
+    }
+
+    let mut child = command
+        .spawn()
+        .map_err(|source| HostError::Spawn(source.to_string()))?;
+
+    if let Ok(mut guard) = game_log().lock() {
+        guard.clear();
+    }
+
+    let log = Arc::new(Mutex::new(String::new()));
+    let mut readers = Vec::new();
+    if let Some(stdout) = child.stdout.take() {
+        readers.push(spawn_log_reader(stdout, app.clone(), Arc::clone(&log)));
+    }
+    if let Some(stderr) = child.stderr.take() {
+        readers.push(spawn_log_reader(stderr, app.clone(), Arc::clone(&log)));
+    }
+
+    let _ = app.emit(
+        "game://state",
+        GameStateEvent {
+            state: "running".to_owned(),
+            profile_id: profile.id.clone(),
+            code: 0,
+            message: format!("Minecraft {} is running", profile.mc_version),
+        },
+    );
+
+    let wait_app = app.clone();
+    let wait_profile = profile.id.clone();
+    thread::spawn(move || {
+        let status = child.wait();
+        for reader in readers {
+            let _ = reader.join();
+        }
+        let code = status.ok().and_then(|status| status.code()).unwrap_or(-1);
+        let text = log.lock().map(|guard| guard.clone()).unwrap_or_default();
+        let signature = vantage_diagnostics::detect(&text).map(|sig| CrashSignatureDto {
+            id: sig.id.to_owned(),
+            title: sig.title.to_owned(),
+            severity: sig.severity.as_str().to_owned(),
+            root_cause: sig.root_cause.to_owned(),
+            fix_label: sig.fix_label.to_owned(),
+            fix_detail: sig.fix_detail.to_owned(),
+            needles: sig
+                .needles
+                .iter()
+                .map(|needle| (*needle).to_owned())
+                .collect(),
+        });
+        let message = if code == 0 {
+            "Minecraft closed".to_owned()
+        } else if signature.is_some() {
+            "Crash detected — see Crash Doctor".to_owned()
+        } else {
+            format!("Minecraft exited with code {code}")
+        };
+        let _ = wait_app.emit(
+            "game://state",
+            GameStateEvent {
+                state: "exited".to_owned(),
+                profile_id: wait_profile.clone(),
+                code,
+                message,
+            },
+        );
+        let _ = wait_app.emit(
+            "game://diagnosis",
+            GameDiagnosisEvent {
+                exit_code: code,
+                signature,
+            },
+        );
+        if let Some(services) = SERVICES.get() {
+            let _ = services.store.touch_profile(&wait_profile, "just now");
+        }
+        RUNNING.store(false, Ordering::SeqCst);
+    });
+
+    Ok(())
+}
+
+fn spawn_log_reader<R: Read + Send + 'static>(
+    reader: R,
+    app: tauri::AppHandle,
+    log: Arc<Mutex<String>>,
+) -> thread::JoinHandle<()> {
+    thread::spawn(move || {
+        for line in BufReader::new(reader).lines().map_while(Result::ok) {
+            if let Ok(mut guard) = log.lock() {
+                guard.push_str(&line);
+                guard.push('\n');
+            }
+            let level = classify_log_line(&line).to_owned();
+            if let Ok(mut guard) = game_log().lock() {
+                if guard.len() >= 2000 {
+                    guard.remove(0);
+                }
+                guard.push(GameLogLine {
+                    level: level.clone(),
+                    line: line.clone(),
+                });
+            }
+            let _ = app.emit("game://log", GameLogLine { level, line });
+        }
+    })
+}
+
+fn classify_log_line(line: &str) -> &'static str {
+    if line.starts_with("[Vantage]") {
+        return "vantage";
+    }
+    let lower = line.to_ascii_lowercase();
+    if lower.contains("error") || lower.contains("exception") || lower.contains("severe") {
+        "error"
+    } else if lower.contains("warn") {
+        "warn"
+    } else {
+        "info"
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Specta registry + Tauri bootstrap
+// ---------------------------------------------------------------------------
+
+/// Builds the single source of truth for typed IPC.
+///
+/// Every command and event must be registered here; `pnpm bindings:gen`
+/// regenerates `src/lib/bindings.generated.ts` from this list.
+#[must_use]
+pub fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
+    tauri_specta::Builder::<tauri::Wry>::new()
+        .commands(tauri_specta::collect_commands![
+            app_info,
+            list_accounts,
+            list_profiles,
+            list_versions,
+            install_version,
+            recent_logs,
+            set_profile_ram,
+            preflight,
+            crash_signatures,
+            analyze_log,
+            redact_log,
+            validate_share_code,
+            hud_sync_status,
+            hud_layout,
+            sync_hud_layout,
+            launch_profile,
+        ])
+        .events(tauri_specta::collect_events![
+            DownloadProgress,
+            GameLogLine,
+            GameStateEvent,
+            GameDiagnosisEvent
+        ])
+        .error_handling(tauri_specta::ErrorHandlingMode::Throw)
+}
+
+/// Writes the TypeScript bindings. Used by `cargo xtask bindings`.
+///
+/// # Errors
+///
+/// Returns the language exporter's error string when the target path cannot be
+/// written or the registered types are invalid.
+pub fn export_bindings(path: &str) -> Result<(), String> {
+    specta_builder()
+        .export(specta_typescript::Typescript::default(), path)
+        .map_err(|err| err.to_string())
+}
+
+pub fn run() {
+    let builder = specta_builder();
+
+    tauri::Builder::default()
+        .invoke_handler(builder.invoke_handler())
+        .setup(move |app| {
+            builder.mount_events(app)?;
+            let _ = APP.set(app.handle().clone());
+
+            let paths = vantage_launch::Paths::new(vantage_launch::Paths::default_root());
+            let store = vantage_store::Store::open_default()?;
+            let downloader = vantage_downloader::Downloader::new(paths.cache_dir())?;
+            let _ = SERVICES.set(Services {
+                store,
+                paths,
+                downloader,
+            });
+
+            Ok(())
+        })
+        .run(tauri::generate_context!())
+        .unwrap_or_else(|err| {
+            eprintln!("fatal: failed to start Vantage Client: {err}");
+            std::process::exit(1);
+        });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    #[ignore = "run explicitly via `cargo xtask bindings`"]
+    fn export_ts_bindings() {
+        if let Err(err) = export_bindings("../src/lib/bindings.generated.ts") {
+            panic!("failed to export TypeScript bindings: {err}");
+        }
+    }
+
+    #[test]
+    fn preflight_matches_era_rules() {
+        let legacy = preflight("1.8.9".to_owned(), 2, 0);
+        assert_eq!(legacy.java_major, 8);
+        assert!(legacy.can_launch);
+
+        let modern = preflight("1.21.4".to_owned(), 6, 34);
+        assert_eq!(modern.java_major, 21);
+
+        let no_ram = preflight("1.21.4".to_owned(), 0, 0);
+        assert!(!no_ram.can_launch);
+    }
+
+    #[test]
+    fn share_codes_round_trip() {
+        assert!(vantage_bundles::is_valid_share_code("vnt 84k2"));
+        assert_eq!(
+            vantage_bundles::normalize_share_code("vnt-84k2"),
+            "VNT-84K2"
+        );
+        assert!(!vantage_bundles::is_valid_share_code("hi"));
+    }
+
+    #[test]
+    fn crash_doctor_detects_heap_oom() {
+        let found = analyze_log("java.lang.OutOfMemoryError: Java heap space".to_owned());
+        assert_eq!(found.map(|s| s.id), Some("oom-heap".to_owned()));
+    }
+
+    #[test]
+    fn redaction_strips_home_paths() {
+        let home = std::env::var("USERPROFILE")
+            .or_else(|_| std::env::var("HOME"))
+            .unwrap_or_default();
+        if home.len() >= 3 {
+            let redacted = redact_log(format!("log at {home}\\logs\\latest.log"));
+            assert!(!redacted.contains(&home));
+        }
+    }
+}

@@ -1,0 +1,86 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/vantage-core",
+    "crates/vantage-store",
+    "crates/vantage-auth",
+    "crates/vantage-downloader",
+    "crates/vantage-diagnostics",
+    "crates/vantage-snapshots",
+    "crates/vantage-ipc",
+    "crates/vantage-versions",
+    "crates/vantage-java",
+    "crates/vantage-loaders",
+    "crates/vantage-bundles",
+    "crates/vantage-launch",
+    "crates/vantage-hud-core",
+    "apps/desktop/src-tauri",
+    "xtask",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+license = "MIT"
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+unused_must_use = "deny"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+unwrap_used = "deny"
+expect_used = "deny"
+dbg_macro = "deny"
+todo = "warn"
+module_name_repetitions = "allow"
+
+[workspace.dependencies]
+# --- Internal Workspace Crates ---
+vantage-core = { path = "crates/vantage-core" }
+vantage-store = { path = "crates/vantage-store" }
+vantage-auth = { path = "crates/vantage-auth" }
+vantage-downloader = { path = "crates/vantage-downloader" }
+vantage-diagnostics = { path = "crates/vantage-diagnostics" }
+vantage-snapshots = { path = "crates/vantage-snapshots" }
+vantage-ipc = { path = "crates/vantage-ipc" }
+vantage-versions = { path = "crates/vantage-versions" }
+vantage-java = { path = "crates/vantage-java" }
+vantage-loaders = { path = "crates/vantage-loaders" }
+vantage-bundles = { path = "crates/vantage-bundles" }
+vantage-launch = { path = "crates/vantage-launch" }
+
+# --- Core, Errors, Hashing & Tooling ---
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+thiserror = "2.0"
+anyhow = "1.0"
+sha1 = "0.10"
+sha2 = "0.10"
+hex = "0.4"
+clap = { version = "4.5", features = ["derive"] }
+
+# --- Async, HTTP & Storage ---
+tokio = { version = "1.54", features = ["rt-multi-thread", "macros", "sync", "time"] }
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "rustls-native-certs", "json", "stream"] }
+rusqlite = { version = "0.44", features = ["bundled"] }
+zip = { version = "9.9", default-features = false, features = ["deflate"] }
+directories = "6.0"
+
+# --- Desktop Host & Type-Safe IPC ---
+tauri = { version = "2.13", features = [] }
+tauri-build = { version = "2.8" }
+specta = { version = "=2.0.0-rc.29", features = ["derive"] }
+tauri-specta = { version = "=2.0.0-rc.30", features = ["derive", "typescript"] }
+specta-typescript = "0.0.16"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
+panic = "abort"
+
+[profile.dev.package."*"]
+opt-level = 2

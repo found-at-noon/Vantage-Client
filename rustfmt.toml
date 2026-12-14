@@ -1,0 +1,5 @@
+# rustfmt configuration
+# Generated files are owned by `cargo xtask tokens`; the generator emits
+# rustfmt-clean output so `cargo fmt --check` stays green without unstable flags.
+max_width = 100
+use_field_init_shorthand = true

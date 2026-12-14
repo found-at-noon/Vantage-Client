@@ -1,0 +1,21 @@
+[package]
+name = "vantage-hud-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[lints]
+workspace = true
+
+[dependencies]
+thiserror.workspace = true
+vantage-core.workspace = true
+vantage-ipc.workspace = true
+
+[build-dependencies]
+hex.workspace = true
+sha2.workspace = true

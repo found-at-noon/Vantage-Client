@@ -1,0 +1,306 @@
+#![allow(clippy::missing_errors_doc, clippy::must_use_candidate)]
+
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+
+use rusqlite::{Connection, params};
+use thiserror::Error;
+use vantage_core::LoaderKind;
+
+#[derive(Debug, Error)]
+pub enum Error {
+    #[error("storage I/O error: {0}")]
+    Io(#[from] std::io::Error),
+    #[error("database error: {0}")]
+    Sqlite(#[from] rusqlite::Error),
+    #[error("profile not found: {0}")]
+    ProfileNotFound(String),
+    #[error("storage lock poisoned")]
+    LockPoisoned,
+}
+
+/// A persisted launcher profile. Mirrors what the UI needs without leaking
+/// Tauri types into storage.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StoredProfile {
+    pub id: String,
+    pub name: String,
+    pub mc_version: String,
+    pub loader: LoaderKind,
+    pub ram_gb: u32,
+    pub hud_preset: String,
+    pub last_played: String,
+    pub pinned: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StoredAccount {
+    pub uuid: String,
+    pub name: String,
+    pub kind: String,
+    pub active: bool,
+    pub skin_hue: u32,
+}
+
+pub struct Store {
+    conn: Mutex<Connection>,
+}
+
+impl Store {
+    /// Opens (and migrates) the database at `path`, seeding defaults on first run.
+    pub fn open(path: &Path) -> Result<Self, Error> {
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        let conn = Connection::open(path)?;
+        conn.pragma_update(None, "journal_mode", "WAL")?;
+        conn.pragma_update(None, "foreign_keys", "ON")?;
+        let store = Self {
+            conn: Mutex::new(conn),
+        };
+        store.migrate()?;
+        store.seed()?;
+        Ok(store)
+    }
+
+    /// `%APPDATA%\Vantage\vantage.db` (or the platform equivalent).
+    pub fn default_path() -> PathBuf {
+        directories::BaseDirs::new().map_or_else(
+            || PathBuf::from(".vantage"),
+            |dirs| dirs.data_dir().join("Vantage").join("vantage.db"),
+        )
+    }
+
+    pub fn open_default() -> Result<Self, Error> {
+        Self::open(&Self::default_path())
+    }
+
+    fn conn(&self) -> Result<std::sync::MutexGuard<'_, Connection>, Error> {
+        self.conn.lock().map_err(|_| Error::LockPoisoned)
+    }
+
+    fn migrate(&self) -> Result<(), Error> {
+        let conn = self.conn()?;
+        conn.execute_batch(
+            "CREATE TABLE IF NOT EXISTS profiles (
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                mc_version TEXT NOT NULL,
+                loader TEXT NOT NULL,
+                ram_gb INTEGER NOT NULL DEFAULT 4,
+                hud_preset TEXT NOT NULL DEFAULT 'Minimal PvP',
+                last_played TEXT NOT NULL DEFAULT 'Never',
+                pinned INTEGER NOT NULL DEFAULT 0,
+                created_at INTEGER NOT NULL DEFAULT 0
+            );
+            CREATE TABLE IF NOT EXISTS accounts (
+                uuid TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                kind TEXT NOT NULL DEFAULT 'offline',
+                active INTEGER NOT NULL DEFAULT 0,
+                skin_hue INTEGER NOT NULL DEFAULT 212
+            );
+            CREATE TABLE IF NOT EXISTS settings (
+                key TEXT PRIMARY KEY,
+                value TEXT NOT NULL
+            );",
+        )?;
+        Ok(())
+    }
+
+    fn seed(&self) -> Result<(), Error> {
+        let conn = self.conn()?;
+        let profile_count: i64 =
+            conn.query_row("SELECT COUNT(*) FROM profiles", [], |row| row.get(0))?;
+        if profile_count == 0 {
+            let seeds = [
+                (
+                    "hypixel-189",
+                    "Hypixel 1.8.9 PvP",
+                    "1.8.9",
+                    "vantage_core",
+                    2,
+                    "Minimal PvP",
+                    "2h ago",
+                    1,
+                ),
+                (
+                    "smp-1214",
+                    "SMP 1.21.4 Fabric",
+                    "1.21.4",
+                    "fabric",
+                    6,
+                    "Survival Focus",
+                    "Yesterday",
+                    1,
+                ),
+                (
+                    "vanilla-204",
+                    "Vanilla+ 1.20.4",
+                    "1.20.4",
+                    "vanilla",
+                    4,
+                    "Clean",
+                    "Last week",
+                    0,
+                ),
+            ];
+            for (id, name, version, loader, ram, hud, played, pinned) in seeds {
+                conn.execute(
+                    "INSERT INTO profiles (id, name, mc_version, loader, ram_gb, hud_preset, last_played, pinned, created_at)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, unixepoch())",
+                    params![id, name, version, loader, ram, hud, played, pinned],
+                )?;
+            }
+        }
+
+        let account_count: i64 =
+            conn.query_row("SELECT COUNT(*) FROM accounts", [], |row| row.get(0))?;
+        if account_count == 0 {
+            conn.execute(
+                "INSERT INTO accounts (uuid, name, kind, active, skin_hue)
+                 VALUES ('00000000-0000-0000-0000-000000000001', 'Player', 'offline', 1, 212)",
+                [],
+            )?;
+        }
+        Ok(())
+    }
+
+    pub fn list_profiles(&self) -> Result<Vec<StoredProfile>, Error> {
+        let conn = self.conn()?;
+        let mut stmt = conn.prepare(
+            "SELECT id, name, mc_version, loader, ram_gb, hud_preset, last_played, pinned
+             FROM profiles ORDER BY pinned DESC, created_at ASC",
+        )?;
+        let rows = stmt.query_map([], |row| {
+            Ok(StoredProfile {
+                id: row.get(0)?,
+                name: row.get(1)?,
+                mc_version: row.get(2)?,
+                loader: parse_loader(&row.get::<_, String>(3)?),
+                ram_gb: row.get(4)?,
+                hud_preset: row.get(5)?,
+                last_played: row.get(6)?,
+                pinned: row.get::<_, i64>(7)? != 0,
+            })
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row?);
+        }
+        Ok(out)
+    }
+
+    pub fn profile(&self, id: &str) -> Result<StoredProfile, Error> {
+        self.list_profiles()?
+            .into_iter()
+            .find(|profile| profile.id == id)
+            .ok_or_else(|| Error::ProfileNotFound(id.to_owned()))
+    }
+
+    pub fn set_ram_gb(&self, id: &str, ram_gb: u32) -> Result<(), Error> {
+        let conn = self.conn()?;
+        let changed = conn.execute(
+            "UPDATE profiles SET ram_gb = ?1 WHERE id = ?2",
+            params![ram_gb, id],
+        )?;
+        if changed == 0 {
+            return Err(Error::ProfileNotFound(id.to_owned()));
+        }
+        Ok(())
+    }
+
+    pub fn touch_profile(&self, id: &str, last_played: &str) -> Result<(), Error> {
+        let conn = self.conn()?;
+        conn.execute(
+            "UPDATE profiles SET last_played = ?1 WHERE id = ?2",
+            params![last_played, id],
+        )?;
+        Ok(())
+    }
+
+    pub fn list_accounts(&self) -> Result<Vec<StoredAccount>, Error> {
+        let conn = self.conn()?;
+        let mut stmt =
+            conn.prepare("SELECT uuid, name, kind, active, skin_hue FROM accounts ORDER BY active DESC, name ASC")?;
+        let rows = stmt.query_map([], |row| {
+            Ok(StoredAccount {
+                uuid: row.get(0)?,
+                name: row.get(1)?,
+                kind: row.get(2)?,
+                active: row.get::<_, i64>(3)? != 0,
+                skin_hue: row.get(4)?,
+            })
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row?);
+        }
+        Ok(out)
+    }
+
+    pub fn active_account(&self) -> Result<Option<StoredAccount>, Error> {
+        Ok(self
+            .list_accounts()?
+            .into_iter()
+            .find(|account| account.active))
+    }
+
+    pub fn set_setting(&self, key: &str, value: &str) -> Result<(), Error> {
+        let conn = self.conn()?;
+        conn.execute(
+            "INSERT INTO settings (key, value) VALUES (?1, ?2)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            params![key, value],
+        )?;
+        Ok(())
+    }
+
+    pub fn setting(&self, key: &str) -> Result<Option<String>, Error> {
+        let conn = self.conn()?;
+        let mut stmt = conn.prepare("SELECT value FROM settings WHERE key = ?1")?;
+        let mut rows = stmt.query(params![key])?;
+        if let Some(row) = rows.next()? {
+            return Ok(Some(row.get(0)?));
+        }
+        Ok(None)
+    }
+}
+
+fn parse_loader(value: &str) -> LoaderKind {
+    match value {
+        "vantage_core" => LoaderKind::VantageCore,
+        "fabric" => LoaderKind::Fabric,
+        "neo_forge" => LoaderKind::NeoForge,
+        "forge" => LoaderKind::Forge,
+        "quilt" => LoaderKind::Quilt,
+        _ => LoaderKind::Vanilla,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn seeds_once_and_persists_ram() {
+        let dir = std::env::temp_dir().join(format!("vantage-store-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let path = dir.join("v.db");
+        let store = Store::open(&path).unwrap_or_else(|err| panic!("open: {err}"));
+        let profiles = store.list_profiles().unwrap_or_default();
+        assert_eq!(profiles.len(), 3);
+        store
+            .set_ram_gb("hypixel-189", 3)
+            .unwrap_or_else(|err| panic!("ram: {err}"));
+        drop(store);
+
+        let reopened = Store::open(&path).unwrap_or_else(|err| panic!("reopen: {err}"));
+        let profile = reopened
+            .profile("hypixel-189")
+            .unwrap_or_else(|err| panic!("profile: {err}"));
+        assert_eq!(profile.ram_gb, 3);
+        assert_eq!(reopened.list_profiles().unwrap_or_default().len(), 3);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

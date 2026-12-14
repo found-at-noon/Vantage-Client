@@ -1,0 +1,159 @@
+/** Shapes mirrored from `apps/desktop/src-tauri/src/lib.rs` via tauri-specta. */
+
+export type McEra = "legacy_pvp" | "classic" | "modern" | "snapshot";
+
+export type LoaderKind =
+  | "vantage_core"
+  | "fabric"
+  | "neo_forge"
+  | "forge"
+  | "quilt"
+  | "vanilla";
+
+export type HudSupport = "full" | "core" | "none";
+
+export type CheckState = "ok" | "warn" | "error";
+
+export type Anchor9 =
+  | "top_left"
+  | "top_center"
+  | "top_right"
+  | "middle_left"
+  | "center"
+  | "middle_right"
+  | "bottom_left"
+  | "bottom_center"
+  | "bottom_right";
+
+export interface AppInfo {
+  version: string;
+  tauriVersion: string;
+  os: string;
+  arch: string;
+  zeroTelemetry: boolean;
+  license: string;
+  keyringService: string;
+  ipcProtocol: number;
+  cacheDir: string;
+  snapshotRetention: number;
+  dataDir: string;
+}
+
+export interface AccountSummary {
+  uuid: string;
+  name: string;
+  kind: string;
+  active: boolean;
+  skinHue: number;
+}
+
+export interface ProfileSummary {
+  id: string;
+  name: string;
+  mcVersion: string;
+  era: McEra;
+  loader: LoaderKind;
+  javaMajor: number;
+  runtime: string;
+  modCount: number;
+  ramGb: number;
+  hudPreset: string;
+  lastPlayed: string;
+  pinned: boolean;
+}
+
+export interface VersionRow {
+  id: string;
+  label: string;
+  era: McEra;
+  javaMajor: number;
+  runtime: string;
+  loaders: LoaderKind[];
+  hud: HudSupport;
+  installed: boolean;
+  pinned: boolean;
+  released: string;
+}
+
+export interface PreflightCheck {
+  id: string;
+  label: string;
+  state: CheckState;
+  detail: string;
+}
+
+export interface PreflightReport {
+  mcVersion: string;
+  era: McEra;
+  javaMajor: number;
+  runtime: string;
+  checks: PreflightCheck[];
+  canLaunch: boolean;
+  score: number;
+}
+
+export interface CrashSignature {
+  id: string;
+  title: string;
+  severity: string;
+  rootCause: string;
+  fixLabel: string;
+  fixDetail: string;
+  needles: string[];
+}
+
+export interface HudWidget {
+  id: string;
+  label: string;
+  category: string;
+  enabled: boolean;
+  anchor: Anchor9;
+  x: number;
+  y: number;
+  scale: number;
+  opacity: number;
+}
+
+export interface HudSyncStatus {
+  protocol: number;
+  endpoint: string;
+  transport: string;
+  authenticated: boolean;
+  acceptedWidgets: number;
+  lastMessageBytes: number;
+}
+
+export interface ShareCodeResult {
+  valid: boolean;
+  normalized: string;
+}
+
+export interface DownloadProgress {
+  phase: string;
+  done: number;
+  total: number;
+  label: string;
+}
+
+export interface GameLogLine {
+  level: string;
+  line: string;
+}
+
+export interface GameStateEvent {
+  state: string;
+  profileId: string;
+  code: number;
+  message: string;
+}
+
+export interface GameDiagnosis {
+  exitCode: number;
+  signature: CrashSignature | null;
+}
+
+export interface LogLine {
+  time: string;
+  level: "info" | "warn" | "error" | "vantage";
+  message: string;
+}

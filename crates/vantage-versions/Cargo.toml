@@ -1,0 +1,16 @@
+[package]
+name = "vantage-versions"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+vantage-core.workspace = true
+vantage-downloader.workspace = true

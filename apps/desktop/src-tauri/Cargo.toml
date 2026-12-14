@@ -1,0 +1,38 @@
+[package]
+name = "vantage-desktop"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lib]
+name = "vantage_desktop"
+crate-type = ["rlib"]
+
+[lints]
+workspace = true
+
+[build-dependencies]
+tauri-build.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+specta.workspace = true
+specta-typescript.workspace = true
+tauri-specta.workspace = true
+tauri.workspace = true
+
+vantage-auth.workspace = true
+vantage-bundles.workspace = true
+vantage-core = { workspace = true, features = ["specta"] }
+vantage-diagnostics.workspace = true
+vantage-downloader.workspace = true
+vantage-ipc.workspace = true
+vantage-java.workspace = true
+vantage-launch.workspace = true
+vantage-loaders.workspace = true
+vantage-snapshots.workspace = true
+vantage-store.workspace = true
+vantage-versions.workspace = true

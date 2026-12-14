@@ -1,0 +1,16 @@
+﻿{
+  "name": "vantage-client-workspace",
+  "private": true,
+  "packageManager": "pnpm@10.0.0",
+  "scripts": {
+    "dev": "cargo xtask tokens && pnpm --filter @vantage/desktop tauri dev",
+    "preview:ui": "pnpm --filter @vantage/desktop preview:ui",
+    "build": "cargo xtask verify-codegen && pnpm --filter @vantage/desktop tauri build",
+    "tokens:gen": "cargo xtask tokens",
+    "tokens:check": "cargo xtask tokens --check",
+    "bindings:gen": "cargo xtask bindings",
+    "verify:codegen": "cargo xtask verify-codegen",
+    "check:deps": "cargo xtask check-deps",
+    "typecheck": "pnpm --filter @vantage/desktop typecheck"
+  }
+}

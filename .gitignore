@@ -1,0 +1,27 @@
+# Rust
+/target/
+**/*.rs.bk
+*.pdb
+
+# Node / pnpm / Vite / Tauri frontend build output
+node_modules/
+dist/
+.pnpm-store/
+apps/desktop/src-tauri/gen/
+
+# OS & Editors
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/settings.json
+!.vscode/extensions.json
+
+# Local runtime data, credentials, JREs & copyrighted Minecraft assets (NEVER commit)
+.vantage-dev-data/
+*.vantage
+*.jar
+hs_err_pid*.log
+crash-reports/
+.env
+.env.*

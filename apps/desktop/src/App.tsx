@@ -1,0 +1,309 @@
+import { AnimatePresence, motion } from "motion/react";
+import { useEffect, useState } from "react";
+import { BrandMark } from "./components/BrandMark";
+import { NavRail } from "./components/NavRail";
+import { TopBar } from "./components/TopBar";
+import { ConsoleScreen } from "./screens/ConsoleScreen";
+import { HomeScreen } from "./screens/HomeScreen";
+import { HudStudioScreen } from "./screens/HudStudioScreen";
+import { SettingsScreen } from "./screens/SettingsScreen";
+import { VersionsScreen } from "./screens/VersionsScreen";
+import {
+  api,
+  IS_TAURI,
+  onDownloadProgress,
+  onGameState,
+} from "./lib/ipc";
+import { screenLabels, type Screen } from "./lib/screens";
+import type {
+  AccountSummary,
+  AppInfo,
+  DownloadProgress,
+  GameStateEvent,
+  PreflightReport,
+  ProfileSummary,
+  VersionRow,
+} from "./lib/types";
+import { Check } from "lucide-react";
+
+interface Toast {
+  id: number;
+  message: string;
+}
+
+interface TaskState {
+  percent: number;
+  phase: string | null;
+  message: string;
+}
+
+export default function App() {
+  const [screen, setScreen] = useState<Screen>("home");
+  const [profiles, setProfiles] = useState<ProfileSummary[]>([]);
+  const [versions, setVersions] = useState<VersionRow[]>([]);
+  const [accounts, setAccounts] = useState<AccountSummary[]>([]);
+  const [info, setInfo] = useState<AppInfo | null>(null);
+  const [activeId, setActiveId] = useState<string | null>(null);
+  const [preflight, setPreflight] = useState<PreflightReport | null>(null);
+  const [task, setTask] = useState<TaskState | null>(null);
+  const [toasts, setToasts] = useState<Toast[]>([]);
+
+  const notify = (message: string) => {
+    const id = Date.now() + Math.random();
+    setToasts((current) => [...current, { id, message }]);
+    window.setTimeout(() => {
+      setToasts((current) => current.filter((toast) => toast.id !== id));
+    }, 3600);
+  };
+
+  useEffect(() => {
+    void Promise.all([api.profiles(), api.accounts(), api.appInfo(), api.versions()]).then(
+      ([nextProfiles, nextAccounts, nextInfo, nextVersions]) => {
+        setProfiles(nextProfiles);
+        setAccounts(nextAccounts);
+        setInfo(nextInfo);
+        setVersions(nextVersions);
+        setActiveId(
+          (current) =>
+            current ?? nextProfiles.find((profile) => profile.pinned)?.id ?? nextProfiles[0]?.id ?? null,
+        );
+      },
+    );
+  }, []);
+
+  const activeProfile =
+    profiles.find((profile) => profile.id === activeId) ?? profiles[0] ?? null;
+
+  useEffect(() => {
+    if (!activeProfile) return;
+    let alive = true;
+    void api
+      .preflight(activeProfile.mcVersion, activeProfile.ramGb, activeProfile.modCount)
+      .then((report) => {
+        if (alive) setPreflight(report);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [activeProfile]);
+
+  // Real download progress from Rust (install or launch prep).
+  useEffect(() => {
+    let unlisten: (() => void) | undefined;
+    void onDownloadProgress((progress: DownloadProgress) => {
+      const percent =
+        progress.total > 0 ? Math.min(100, Math.round((progress.done / progress.total) * 100)) : 0;
+      setTask({
+        percent,
+        phase: progress.phase,
+        message: `${progress.phase} · ${progress.label}`,
+      });
+    }).then((fn) => {
+      unlisten = fn;
+    });
+    return () => unlisten?.();
+  }, []);
+
+  // Real game lifecycle.
+  useEffect(() => {
+    let unlisten: (() => void) | undefined;
+    void onGameState((state: GameStateEvent) => {
+      if (state.state === "running") {
+        setTask(null);
+        notify(state.message);
+      } else if (state.state === "exited") {
+        setTask(null);
+        notify(state.message);
+        if (state.code !== 0) setScreen("console");
+      }
+    }).then((fn) => {
+      unlisten = fn;
+    });
+    return () => unlisten?.();
+  }, []);
+
+  const handleLaunch = async (profile: ProfileSummary) => {
+    setTask({ percent: 0, phase: "preparing", message: `Preparing ${profile.mcVersion}` });
+    try {
+      await api.launch(profile.id);
+      if (!IS_TAURI) {
+        setTask({ percent: 100, phase: "ready", message: "Preview: Minecraft would start" });
+        window.setTimeout(() => setTask(null), 1000);
+        notify("Preview mode — no JVM spawned");
+      }
+    } catch (error) {
+      setTask(null);
+      notify(error instanceof Error ? error.message : "Launch failed — open Console for details");
+    }
+  };
+
+  const handleInstall = async (version: string) => {
+    setTask({ percent: 0, phase: "preparing", message: `Installing ${version}` });
+    try {
+      const files = await api.installVersion(version, (progress) => {
+        const percent =
+          progress.total > 0 ? Math.round((progress.done / progress.total) * 100) : 0;
+        setTask({ percent, phase: progress.phase, message: `${progress.phase} · ${progress.label}` });
+      });
+      notify(`${version} installed · ${files} files verified`);
+    } catch (error) {
+      notify(error instanceof Error ? error.message : `Install of ${version} failed`);
+    } finally {
+      window.setTimeout(() => setTask(null), 600);
+    }
+  };
+
+  const handleRamChange = (ramGb: number) => {
+    if (!activeProfile) return;
+    setProfiles((current) =>
+      current.map((profile) =>
+        profile.id === activeProfile.id ? { ...profile, ramGb } : profile,
+      ),
+    );
+    void api.setProfileRam(activeProfile.id, ramGb).catch(() => {
+      notify("Could not persist memory setting");
+    });
+  };
+
+  const selectAccount = (uuid: string) => {
+    setAccounts((current) =>
+      current.map((account) => ({ ...account, active: account.uuid === uuid })),
+    );
+    const account = accounts.find((item) => item.uuid === uuid);
+    if (account) notify(`Switched to ${account.name}`);
+  };
+
+  const addAccount = () => {
+    const name = `Vantage${Math.floor(Math.random() * 900 + 100)}`;
+    const account: AccountSummary = {
+      uuid: crypto.randomUUID(),
+      name,
+      kind: "offline",
+      active: true,
+      skinHue: Math.floor(Math.random() * 360),
+    };
+    setAccounts((current) => [account, ...current.map((item) => ({ ...item, active: false }))]);
+    notify(`Signed in as ${name} — offline account, stored locally`);
+  };
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (target && ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName)) return;
+      if (event.key === "Enter" && screen === "home" && activeProfile && !task) {
+        event.preventDefault();
+        void handleLaunch(activeProfile);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
+
+  const renderScreen = () => {
+    if (!activeProfile) return null;
+
+    switch (screen) {
+      case "home":
+        return (
+          <HomeScreen
+            profiles={profiles}
+            activeProfile={activeProfile}
+            preflight={preflight}
+            launching={Boolean(task)}
+            launchPercent={task?.percent ?? 0}
+            launchPhase={task?.phase ?? null}
+            onLaunch={() => void handleLaunch(activeProfile)}
+            onNavigate={setScreen}
+            onSelectProfile={(id) => {
+              setActiveId(id);
+              const profile = profiles.find((item) => item.id === id);
+              if (profile) notify(`Active profile → ${profile.name}`);
+            }}
+            onNotify={notify}
+          />
+        );
+      case "versions":
+        return (
+          <VersionsScreen
+            versions={versions}
+            profiles={profiles}
+            onNotify={notify}
+            onInstall={(version) => void handleInstall(version)}
+            onLaunch={(mcVersion) => {
+              const profile =
+                profiles.find((item) => item.mcVersion === mcVersion) ?? activeProfile;
+              notify(`Launching ${mcVersion} with ${profile.name}`);
+              void handleLaunch(profile);
+            }}
+          />
+        );
+      case "hud":
+        return <HudStudioScreen onNotify={notify} />;
+      case "console":
+        return <ConsoleScreen onNotify={notify} />;
+      case "settings":
+        return (
+          <SettingsScreen
+            info={info}
+            profile={activeProfile}
+            onRamChange={handleRamChange}
+            onNotify={notify}
+          />
+        );
+      default:
+        return null;
+    }
+  };
+
+  return (
+    <div className="shell">
+      <NavRail
+        screen={screen}
+        onNavigate={setScreen}
+        consoleAlert={preflight ? !preflight.canLaunch : false}
+      />
+
+      <div className="main">
+        <TopBar
+          section={screenLabels[screen]}
+          task={task ? { message: task.message, percent: task.percent } : null}
+          accounts={accounts}
+          onSelectAccount={selectAccount}
+          onAddAccount={addAccount}
+          onNotify={notify}
+        />
+
+        {activeProfile ? (
+          <AnimatePresence mode="wait" initial={false}>
+            <motion.div
+              key={screen}
+              className="screen"
+              initial={{ opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -4 }}
+              transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+            >
+              {renderScreen()}
+            </motion.div>
+          </AnimatePresence>
+        ) : (
+          <div className="screen grid place-items-center">
+            <div className="flex flex-col items-center gap-3">
+              <BrandMark size={32} />
+              <div className="row-sub">Starting Vantage Client…</div>
+            </div>
+          </div>
+        )}
+      </div>
+
+      <div className="toast-host" aria-live="polite">
+        {toasts.map((toast) => (
+          <div key={toast.id} className="toast">
+            <Check size={14} />
+            <span>{toast.message}</span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}

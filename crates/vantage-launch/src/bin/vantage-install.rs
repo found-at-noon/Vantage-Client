@@ -1,0 +1,86 @@
+use anyhow::Result;
+use std::process::{Command, Stdio};
+use std::time::Duration;
+use vantage_downloader::Downloader;
+use vantage_launch::Paths;
+
+/// Contributor tool:
+///   cargo run -p vantage-launch --bin vantage-install -- 1.8.9
+///   cargo run -p vantage-launch --bin vantage-install -- 1.8.9 --prepare
+///   cargo run -p vantage-launch --bin vantage-install -- 1.8.9 --run
+#[tokio::main]
+async fn main() -> Result<()> {
+    let args: Vec<String> = std::env::args().collect();
+    let version = args.get(1).cloned().unwrap_or_else(|| "1.8.9".to_owned());
+    let prepare = args.iter().any(|arg| arg == "--prepare" || arg == "--run");
+    let run = args.iter().any(|arg| arg == "--run");
+
+    let paths = Paths::new(Paths::default_root());
+    println!("vantage-install {version}");
+    println!("  data: {}", paths.root().display());
+
+    let downloader = Downloader::new(paths.cache_dir())?;
+    let installed = vantage_launch::install(&downloader, &paths, &version, &|progress| {
+        if progress.done == progress.total || progress.done % 25 == 0 {
+            println!(
+                "  [{}] {:>4}/{:<4} {}",
+                progress.phase, progress.done, progress.total, progress.label
+            );
+        }
+    })
+    .await?;
+
+    println!(
+        "installed {} ({} files, assets index {})",
+        installed.version.id,
+        installed.files,
+        installed.version.asset_index_id().unwrap_or("none")
+    );
+
+    if !prepare {
+        return Ok(());
+    }
+
+    let account = vantage_launch::Account {
+        name: "Player".to_owned(),
+        uuid: "00000000-0000-0000-0000-000000000001".to_owned(),
+    };
+    let prepared = vantage_launch::prepare(
+        &downloader,
+        &paths,
+        &vantage_launch::LaunchRequest {
+            instance_id: "smoke",
+            version_id: &version,
+            ram_gb: 2,
+            account: &account,
+            launcher_version: "0.1.0",
+        },
+        &|progress| {
+            println!("  [{}] {}", progress.phase, progress.label);
+        },
+    )
+    .await?;
+
+    println!("java: {}", prepared.spec.java.display());
+    println!("cwd:  {}", prepared.spec.cwd.display());
+    println!("args:");
+    for arg in &prepared.spec.args {
+        println!("  {arg}");
+    }
+
+    if run {
+        println!("spawning Minecraft for 25s…");
+        let mut child = Command::new(&prepared.spec.java)
+            .args(&prepared.spec.args)
+            .current_dir(&prepared.spec.cwd)
+            .stdout(Stdio::inherit())
+            .stderr(Stdio::inherit())
+            .spawn()?;
+        tokio::time::sleep(Duration::from_secs(25)).await;
+        let _ = child.kill();
+        let _ = child.wait();
+        println!("smoke window elapsed");
+    }
+
+    Ok(())
+}
