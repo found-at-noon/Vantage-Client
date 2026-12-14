@@ -483,6 +483,10 @@ pub struct LaunchContext<'a> {
     pub assets_dir: &'a Path,
     pub natives_dir: &'a Path,
     pub version_jar: Option<&'a Path>,
+    /// Optional `-javaagent` JAR that records local frame statistics.
+    pub stats_agent: Option<&'a Path>,
+    /// Where the agent writes its JSON summary, when enabled.
+    pub stats_file: Option<&'a Path>,
     pub player_name: &'a str,
     pub player_uuid: &'a str,
     pub ram_gb: u32,
@@ -534,6 +538,12 @@ pub fn build_launch(version: &VersionJson, ctx: &LaunchContext<'_>) -> LaunchSpe
 
     let mut args = vec![format!("-Xmx{}G", ctx.ram_gb.max(1))];
     args.push("-Dminecraft.launcher.brand=Vantage".to_owned());
+    if let Some(agent) = ctx.stats_agent {
+        args.push(format!("-javaagent:{}", agent.display()));
+    }
+    if let Some(file) = ctx.stats_file {
+        args.push(format!("-Dvantage.stats.file={}", file.display()));
+    }
 
     let jvm_args = version
         .arguments
@@ -820,6 +830,8 @@ mod tests {
             assets_dir: dir,
             natives_dir: dir,
             version_jar: Some(Path::new("C:/vantage/1.8.9.jar")),
+            stats_agent: None,
+            stats_file: None,
             player_name: "Player",
             player_uuid: "uuid-1",
             ram_gb: 4,
@@ -861,6 +873,8 @@ mod tests {
             assets_dir: dir,
             natives_dir: dir,
             version_jar: Some(Path::new("C:/vantage/1.8.9.jar")),
+            stats_agent: None,
+            stats_file: None,
             player_name: "Player",
             player_uuid: "uuid-1",
             ram_gb: 2,
@@ -878,6 +892,47 @@ mod tests {
             spec.args
                 .iter()
                 .any(|arg| arg == "-Dfabric.gameVersion=1.8.9")
+        );
+    }
+
+    #[test]
+    fn launch_args_include_stats_agent() {
+        let parsed = version(
+            r#"{
+                "id": "1.8.9",
+                "mainClass": "net.minecraft.client.main.Main",
+                "minecraftArguments": "--username ${auth_player_name}",
+                "assets": "1.8",
+                "libraries": []
+            }"#,
+        );
+        let dir = Path::new("C:/vantage");
+        let agent = dir.join("vantage-agent.jar");
+        let stats = dir.join("session.json");
+        let ctx = LaunchContext {
+            java: Path::new("java.exe"),
+            game_dir: dir,
+            libraries_dir: dir,
+            assets_dir: dir,
+            natives_dir: dir,
+            version_jar: Some(Path::new("C:/vantage/1.8.9.jar")),
+            stats_agent: Some(&agent),
+            stats_file: Some(&stats),
+            player_name: "Player",
+            player_uuid: "uuid-1",
+            ram_gb: 2,
+            launcher_version: "0.1.0",
+        };
+        let spec = build_launch(&parsed, &ctx);
+        assert!(
+            spec.args
+                .iter()
+                .any(|arg| arg == &format!("-javaagent:{}", agent.display()))
+        );
+        assert!(
+            spec.args
+                .iter()
+                .any(|arg| arg == &format!("-Dvantage.stats.file={}", stats.display()))
         );
     }
 }

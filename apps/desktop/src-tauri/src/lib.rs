@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
 
 use serde::{Deserialize, Serialize};
-use tauri::Emitter;
+use tauri::{Emitter, Manager};
 use vantage_core::{Anchor9, LoaderKind, McEra, RendererPreference, UiError};
 
 /// Global app handle, captured once during setup so commands never need
@@ -268,6 +268,42 @@ pub struct CrashSignatureDto {
 pub struct CrashFixResult {
     pub message: String,
     pub snapshot: SnapshotSummary,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AgentStats {
+    frames: u32,
+    seconds: f64,
+    avg_fps: f64,
+    p1_low_fps: f64,
+    peak_fps: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionStatsSummary {
+    pub profile_id: String,
+    pub finished_at: u32,
+    pub seconds: f64,
+    pub frames: u32,
+    pub avg_fps: f64,
+    pub p1_low_fps: f64,
+    pub peak_fps: f64,
+    pub exit_code: i32,
+}
+
+fn session_summary(stats: vantage_store::SessionStats) -> SessionStatsSummary {
+    SessionStatsSummary {
+        profile_id: stats.profile_id,
+        finished_at: u32::try_from(stats.finished_at).unwrap_or(u32::MAX),
+        seconds: stats.seconds,
+        frames: stats.frames,
+        avg_fps: stats.avg_fps,
+        p1_low_fps: stats.p1_low_fps,
+        peak_fps: stats.peak_fps,
+        exit_code: stats.exit_code,
+    }
 }
 
 fn signature_dto(sig: &vantage_diagnostics::CrashSignature) -> CrashSignatureDto {
@@ -587,6 +623,27 @@ fn app_data_dir() -> String {
     )
 }
 
+/// Locates the local frame-sampling agent shipped next to the app or built
+/// into `src-tauri/resources` for development.
+fn stats_agent_path() -> Option<std::path::PathBuf> {
+    let packaged = APP.get().and_then(|app| {
+        let dir = app.path().resource_dir().ok()?;
+        [
+            dir.join("resources").join("vantage-agent.jar"),
+            dir.join("vantage-agent.jar"),
+        ]
+        .into_iter()
+        .find(|path| path.is_file())
+    });
+    if let Some(path) = packaged {
+        return Some(path);
+    }
+    let source = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("resources")
+        .join("vantage-agent.jar");
+    source.is_file().then_some(source)
+}
+
 /// Static build + environment metadata for the About and Settings screens.
 #[tauri::command]
 fn app_info() -> AppInfo {
@@ -864,6 +921,17 @@ fn apply_crash_fix(
     mod_file: Option<String>,
 ) -> Result<CrashFixResult, UiError> {
     apply_crash_fix_inner(services()?, &profile_id, &signature_id, mod_file)
+}
+
+/// Last measured session for a profile (local agent only).
+#[tauri::command]
+fn last_session_stats(profile_id: String) -> Result<Option<SessionStatsSummary>, UiError> {
+    let services = services()?;
+    services
+        .store
+        .latest_session_stats(&profile_id)
+        .map(|stats| stats.map(session_summary))
+        .map_err(|err| HostError::Storage(err.to_string()).into())
 }
 
 fn apply_crash_fix_inner(
@@ -1634,6 +1702,7 @@ async fn launch_inner(profile_id: String) -> Result<ProfileSummary, UiError> {
         });
 
     let progress_app = app.clone();
+    let stats_agent = stats_agent_path();
     let prepared = vantage_launch::prepare(
         &services.downloader,
         &services.paths,
@@ -1648,6 +1717,7 @@ async fn launch_inner(profile_id: String) -> Result<ProfileSummary, UiError> {
                 uuid: account.uuid.clone(),
             },
             launcher_version: env!("CARGO_PKG_VERSION"),
+            stats_agent: stats_agent.as_deref(),
         },
         &move |progress: vantage_launch::Progress| {
             let _ = progress_app.emit(
@@ -1666,6 +1736,52 @@ async fn launch_inner(profile_id: String) -> Result<ProfileSummary, UiError> {
 
     spawn_game(&app, &profile, prepared)?;
     Ok(summary_from(&profile))
+}
+
+/// Reads the agent's JSON summary after a graceful exit and stores it locally.
+fn record_session_stats(services: &Services, profile_id: &str, exit_code: i32) {
+    let path = services
+        .paths
+        .instances_dir()
+        .join(profile_id)
+        .join(".vantage")
+        .join("session.json");
+    let temp = path.with_extension("json.tmp");
+    let bytes = std::fs::read(&path).or_else(|_| std::fs::read(&temp));
+    let Ok(bytes) = bytes else {
+        return;
+    };
+    let _ = std::fs::remove_file(&path);
+    let _ = std::fs::remove_file(&temp);
+    let Ok(stats) = serde_json::from_slice::<AgentStats>(&bytes) else {
+        return;
+    };
+    if stats.frames < 2
+        || !stats.seconds.is_finite()
+        || stats.seconds < 1.0
+        || !stats.avg_fps.is_finite()
+        || !stats.p1_low_fps.is_finite()
+        || !stats.peak_fps.is_finite()
+    {
+        return;
+    }
+    let finished_at = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |elapsed| {
+            i64::try_from(elapsed.as_secs()).unwrap_or(i64::MAX)
+        });
+    let _ = services
+        .store
+        .insert_session_stats(&vantage_store::SessionStats {
+            profile_id: profile_id.to_owned(),
+            finished_at,
+            seconds: stats.seconds,
+            frames: stats.frames,
+            avg_fps: stats.avg_fps,
+            p1_low_fps: stats.p1_low_fps,
+            peak_fps: stats.peak_fps,
+            exit_code,
+        });
 }
 
 fn spawn_game(
@@ -1764,6 +1880,7 @@ fn spawn_game(
             },
         );
         if let Some(services) = SERVICES.get() {
+            record_session_stats(services, &wait_profile, code);
             let _ = services.store.touch_profile(&wait_profile, "just now");
         }
         RUNNING.store(false, Ordering::SeqCst);
@@ -1803,6 +1920,11 @@ fn classify_log_line(line: &str) -> &'static str {
         return "vantage";
     }
     let lower = line.to_ascii_lowercase();
+    // 1.8.9–1.12.2 try to start the removed Twitch integration at launch and log
+    // this at ERROR level; it is harmless, so show it as plain info.
+    if lower.contains("couldn't initialize twitch stream") {
+        return "info";
+    }
     if lower.contains("error") || lower.contains("exception") || lower.contains("severe") {
         "error"
     } else if lower.contains("warn") {
@@ -1836,6 +1958,7 @@ pub fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             set_profile_ram,
             set_profile_renderer,
             apply_crash_fix,
+            last_session_stats,
             renderer_status,
             performance_preset_status,
             install_performance_preset,
@@ -1917,6 +2040,20 @@ mod tests {
         if let Err(err) = export_bindings("../src/lib/bindings.generated.ts") {
             panic!("failed to export TypeScript bindings: {err}");
         }
+    }
+
+    #[test]
+    fn twitch_init_line_is_classified_as_info() {
+        assert_eq!(
+            classify_log_line(
+                "[15:05:05] [Client thread/ERROR]: Couldn't initialize twitch stream"
+            ),
+            "info"
+        );
+        assert_eq!(
+            classify_log_line("[15:05:05] [Client thread/ERROR]: Real failure"),
+            "error"
+        );
     }
 
     #[test]
@@ -2035,6 +2172,38 @@ mod tests {
         assert!(instance.join("mods-disabled").join("conflict.jar").exists());
         assert_eq!(ok_or_panic(services.snapshots.list("p1")).len(), 1);
         assert!(result.message.contains("conflict.jar"));
+
+        drop(services);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn records_agent_session_stats_only_once() {
+        let root = std::env::temp_dir().join(format!("vantage-agent-stats-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let services = test_services(&root);
+        let dir = services.paths.instances_dir().join("p1").join(".vantage");
+        ok_or_panic(std::fs::create_dir_all(&dir));
+        let record = dir.join("session.json");
+        ok_or_panic(std::fs::write(
+            &record,
+            br#"{"frames":120000,"seconds":600.5,"avgFps":199.83,"p1LowFps":142.10,"peakFps":420}"#,
+        ));
+
+        record_session_stats(&services, "p1", 0);
+        assert!(!record.exists());
+        let latest = ok_or_panic(services.store.latest_session_stats("p1"))
+            .unwrap_or_else(|| panic!("session stats missing"));
+        assert_eq!(latest.frames, 120_000);
+        assert!((latest.avg_fps - 199.83).abs() < f64::EPSILON);
+        assert_eq!(latest.exit_code, 0);
+
+        // A second exit without a fresh report must not duplicate the row.
+        record_session_stats(&services, "p1", 0);
+        assert_eq!(
+            ok_or_panic(services.store.latest_session_stats("p1")).map(|stats| stats.frames),
+            Some(120_000)
+        );
 
         drop(services);
         let _ = std::fs::remove_dir_all(&root);

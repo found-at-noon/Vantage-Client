@@ -22,6 +22,8 @@ export const commands = {
 	setProfileRenderer: (profileId: string, renderer: RendererPreference, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_profile_renderer", { profileId, renderer }, options),
 	/** Applies a Crash Doctor repair to the crashed profile, snapshotting first. */
 	applyCrashFix: (profileId: string, signatureId: string, modFile: string | null, options?: InvokeOptions) => __TAURI_INVOKE<CrashFixResult>("apply_crash_fix", { profileId, signatureId, modFile }, options),
+	/** Last measured session for a profile (local agent only). */
+	lastSessionStats: (profileId: string, options?: InvokeOptions) => __TAURI_INVOKE<SessionStatsSummary | null>("last_session_stats", { profileId }, options),
 	/** Reports whether `VulkanMod` can run for this version and what `Auto` resolves to. */
 	rendererStatus: (mcVersion: string, loader: LoaderKind, preference: RendererPreference, options?: InvokeOptions) => __TAURI_INVOKE<RendererStatus>("renderer_status", { mcVersion, loader, preference }, options),
 	performancePresetStatus: (profileId: string, options?: InvokeOptions) => __TAURI_INVOKE<PerformancePresetStatus | null>("performance_preset_status", { profileId }, options),
@@ -43,11 +45,19 @@ export const commands = {
 	analyzeLog: (text: string, options?: InvokeOptions) => __TAURI_INVOKE<CrashSignatureDto | null>("analyze_log", { text }, options),
 	/** One-click safe log export: strips usernames and home paths. */
 	redactLog: (text: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("redact_log", { text }, options),
-	/** Live HUD bridge status shown in HUD Studio's footer. */
+	/**
+	 * Status of the in-game HUD bridge. The bridge is not built yet, so this is
+	 * explicitly offline rather than reporting a fake authenticated session.
+	 */
 	hudSyncStatus: (options?: InvokeOptions) => __TAURI_INVOKE<HudSyncStatus>("hud_sync_status", undefined, options),
 	/** HUD layout shared by the launcher and the in-game renderer (persisted in SQLite). */
 	hudLayout: (options?: InvokeOptions) => __TAURI_INVOKE<HudWidgetDto[]>("hud_layout", undefined, options),
-	/** Accepts a layout from HUD Studio, persists it, and reports the wire size. */
+	/**
+	 * Persists a HUD layout locally and reports the stored size.
+	 * 
+	 * Nothing is sent over IPC yet: the in-game overlay is not built, so the
+	 * status stays `authenticated: false` and `transport: none`.
+	 */
 	syncHudLayout: (widgets: HudWidgetDto[], options?: InvokeOptions) => __TAURI_INVOKE<HudSyncStatus>("sync_hud_layout", { widgets }, options),
 	/** Launches a profile for real: install, provision Java, spawn, stream logs. */
 	launchProfile: (profileId: string, options?: InvokeOptions) => __TAURI_INVOKE<ProfileSummary_Serialize>("launch_profile", { profileId }, options),
@@ -299,6 +309,17 @@ export type RendererStatus = {
 	vulkanSupported: boolean,
 	vulkanRuntime: boolean,
 	note: string,
+};
+
+export type SessionStatsSummary = {
+	profileId: string,
+	finishedAt: number,
+	seconds: number | null,
+	frames: number,
+	avgFps: number | null,
+	p1LowFps: number | null,
+	peakFps: number | null,
+	exitCode: number,
 };
 
 export type SnapshotSummary = {

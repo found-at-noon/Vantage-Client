@@ -5,12 +5,22 @@
 ![Stage: Alpha](https://img.shields.io/badge/stage-alpha-FBBF24?style=flat-square)
 ![Version](https://img.shields.io/badge/version-0.1.0-2E56FF?style=flat-square)
 
-An open-source Minecraft launcher written in Rust, with a Tauri v2 + React desktop UI
-("Cinematic Surface"). **Alpha:** vanilla **1.8.9** and Fabric **1.21.4** install and launch
+**A free, open-source Minecraft launcher that launches any version, sets up Java and Fabric
+for you, and tells you in plain English why your game crashed — without tracking anything.**
+
+- **Any version** — 1.7.10 to current releases, with the right Java runtime downloaded and managed for you
+- **Fabric in a click** — installs Fabric and a tested set of performance mods for you
+- **Crash Doctor** — reads the error log and explains what went wrong, instead of "game crashed"
+- **No account needed to start** — offline accounts work today; Microsoft sign-in is still on the way
+- **Zero tracking** — no analytics, no pings, no account data leaving your PC
+
+Built with a Rust core and a Tauri v2 + React desktop UI ("Cinematic Surface").
+**Alpha:** vanilla **1.8.9** and Fabric **1.21.4** install and launch
 end to end today, and supported Fabric versions get **Vulkan via VulkanMod** by default.
 Fabric profiles can also switch to a one-click **Sodium performance preset**, and
 1.8.9 has a separate **Ornithe + Argentum** FPS profile. Modern **Forge and NeoForge**
-install through their official installers. The Versions catalogue comes from Mojang's
+install through their official installers. Home reports the last session's measured FPS,
+1% low and peak from a local agent. The Versions catalogue comes from Mojang's
 Piston Meta manifest. Microsoft sign-in and the in-game HUD are **not built yet**;
 Time-Machine snapshots cover profile and HUD settings only. Bundles are file-based:
 the `VNT-XXXX` code identifies a `.vantage` manifest, which you share as a file.
@@ -24,8 +34,9 @@ Not an official Minecraft product. Not approved by or associated with Mojang or 
 <!-- FEATURE_STATUS:START -->
 | Status | Feature | What actually works today |
 | :--- | :--- | :--- |
-| ![shipped](https://img.shields.io/badge/shipped-2E56FF?style=flat-square) | **Cinematic Surface UI** | Frameless top-center navigation, era-keyed hero backdrop, token schema v2, 1200x740 and 1024x640 layouts. |
+| ![shipped](https://img.shields.io/badge/shipped-2E56FF?style=flat-square) | **Cinematic Surface UI** | Frameless top-center navigation, era-keyed hero backdrop, token schema v2, 1200x827 and 1024x640 layouts. |
 | ![shipped](https://img.shields.io/badge/shipped-2E56FF?style=flat-square) | **Fabric loader installs** | Fabric Meta resolution, version-JSON merge and Maven libraries with sidecar checksums. 1.21.4 verified. |
+| ![shipped](https://img.shields.io/badge/shipped-2E56FF?style=flat-square) | **Last-session performance stats** | A local Java agent instruments LWJGL 2/3 buffer swaps and writes average FPS, 1% low, peak FPS, frames and sampled time next to the instance. The launcher stores the summary in SQLite and shows it on Home; nothing leaves the machine. Sessions with no rendered frames record nothing, and force-killed sessions keep the last 5-second checkpoint. Verified on 1.8.9 and 1.21.4. |
 | ![shipped](https://img.shields.io/badge/shipped-2E56FF?style=flat-square) | **Live console and safe log export** | Streams stdout/stderr, replays the current session, redacts paths, usernames and tokens by default. |
 | ![shipped](https://img.shields.io/badge/shipped-2E56FF?style=flat-square) | **Local profiles and accounts** | SQLite profiles and offline accounts in %APPDATA%\Vantage. No account required to launch. |
 | ![shipped](https://img.shields.io/badge/shipped-2E56FF?style=flat-square) | **Ornithe + Argentum (1.8.9)** | Separate Ornithe Gen 2 1.8.9 profile with OSL, Argentum and Pylon (LWJGL 3), running on Temurin 25. Jars are SHA-1 verified; Argentum is All Rights Reserved and downloaded on demand. Verified on 1.8.9. |
@@ -57,14 +68,14 @@ The design goals are deliberately narrow:
 - **Local first.** Profiles, accounts and settings live in SQLite under `%APPDATA%\\Vantage`.
   No account is required to launch.
 - **Failures are explainable.** Crash Doctor turns JVM output into a plain-English cause.
-  (Detection is real; one-click fixes are not.)
+  (Detection and the heap/mod repairs are real; other signatures are guidance-only.)
 - **One visual system.** The launcher and the future in-game overlay share
   [`shared/design-tokens/design-tokens.json`](shared/design-tokens/design-tokens.json).
 
 ## Quick start
 
-Prerequisites: Rust **1.85+**, Node **20+**, pnpm **10**, WebView2 (preinstalled on Windows 11).
-Verified on Windows; Linux and macOS are untested.
+Prerequisites: Rust **1.85+**, Node **20+**, pnpm **10**, a JDK **17+** (builds the local FPS
+agent), WebView2 (preinstalled on Windows 11). Verified on Windows; Linux and macOS are untested.
 
 ```bash
 pnpm install
@@ -88,6 +99,11 @@ The launch path was exercised against real Mojang metadata and assets:
   and live logs streamed into Console.
 - Fabric launch: `net.fabricmc.loader.impl.launch.knot.KnotClient` started, Mixin and LWJGL
   3.3.3 initialized, and the 1.21.4 client reached its resource/sound startup.
+- Forge `54.1.22` and NeoForge `21.4.161` on 1.21.4: official installers produced runnable
+  profiles and both clients reached `Setting user` / `Sound engine started`.
+- Session stats: the local agent recorded and Home displayed a 1.8.9 session (LWJGL 2
+  `Display.update`) and a 1.21.4 session (LWJGL 3 `GLFW.glfwSwapBuffers`) with average,
+  1% low, peak and frame count.
 
 ## Verification
 
@@ -110,14 +126,18 @@ pnpm readme:check                 # feature table matches the code
 | `crates/vantage-downloader` | HTTP, SHA-1/SHA-256 verification, retries. |
 | `crates/vantage-versions` | Piston Meta, rules, classpath and argv. |
 | `crates/vantage-java` | Isolated Adoptium Temurin runtimes. |
-| `crates/vantage-launch` | Install, native extraction, launch plans. |
-| `crates/vantage-diagnostics` | Crash Doctor signatures and exit diagnosis. |
-| `crates/vantage-{auth,snapshots,bundles,ipc,loaders}` | Contracts for planned slices. |
+| `crates/vantage-loaders` | Fabric/Ornithe profiles and official Forge/NeoForge installers. |
+| `crates/vantage-mods` | Verified jars, VulkanMod, Sodium and Argentum presets. |
+| `crates/vantage-launch` | Install, native extraction, launch plans, session stats wiring. |
+| `crates/vantage-diagnostics` | Crash Doctor signatures, repair kinds and exit diagnosis. |
+| `crates/vantage-snapshots` / `vantage-bundles` | Time-Machine snapshots and `.vantage` exchange. |
+| `crates/vantage-auth` / `vantage-ipc` | OAuth/keyring contracts; HUD bridge contract. |
 | `crates/vantage-hud-core` | Generated token constants (no renderer yet). |
 | `apps/desktop/src-tauri` | Thin Tauri v2 host and typed `tauri-specta` commands. |
 | `apps/desktop/src` | React 19 UI, Cinematic Surface design system. |
+| `tools/vantage-agent` | Local LWJGL frame sampler (built by `cargo xtask agent`). |
 | `shared/design-tokens` | Single source of truth for every visual token. |
-| `xtask` | Pure-Rust codegen and invariant checks. |
+| `xtask` | Pure-Rust codegen, invariant checks and the agent build. |
 | `docs` | Design system, architecture, direction and feature status. |
 
 ## Documentation
@@ -143,7 +163,7 @@ pnpm readme:check                 # feature table matches the code
 - **M11 — In-game HUD (JNI) + Right Shift overlay + auto-profiles** ⏳
 
 **Alpha → Beta** requires: Microsoft sign-in with keyring storage, full instance snapshots,
-cross-machine bundle sharing, real one-click Crash Doctor fixes, and an in-game HUD that
+cross-machine bundle sharing, the remaining Crash Doctor repairs, and an in-game HUD that
 matches HUD Studio. Until then: alpha.
 
 ## License

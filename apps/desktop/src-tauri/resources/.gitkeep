@@ -1,0 +1,4 @@
+This directory is bundled as a Tauri resource. `cargo xtask agent` writes
+`vantage-agent.jar` here (git-ignored); the launcher launches the game with it
+to record local session FPS. Keep this file so a fresh clone can compile and
+bundle before the agent is built.

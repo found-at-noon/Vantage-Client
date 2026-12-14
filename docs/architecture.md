@@ -35,9 +35,9 @@
 
 ## 4. Desktop Frontend (Cinematic Surface v2)
 
-- **Shell:** frameless `1200×740` window (min `1024×640`), `56px` top-center navigation header (`VANTAGE` uppercase left, `Home`/`Versions`/`HUD`/`Console` centered with `2px` electric indigo underline, inline `Bell`/`Settings`/`Account`/window controls right). Dragging uses `data-tauri-drag-region="deep"` on the header, so empty space drags the window while buttons keep their clicks.
+- **Shell:** frameless `1200×827` window (min `1024×640`), `56px` top-center navigation header (`VANTAGE` uppercase left, `Home`/`Versions`/`HUD`/`Console` centered with `2px` electric indigo underline, inline `Bell`/`Settings`/`Account`/window controls right). Dragging uses `data-tauri-drag-region="deep"` on the header, so empty space drags the window while buttons keep their clicks.
 - **Screens:**
-  - `Home`: full-bleed era-keyed hero backdrop, `48px` display title, Preflight Guard strip, split Launch CTA, conditional Crash Doctor banner, 5-up profile-fact tiles (preflight, heap, Java, enabled mods, loader), 3-up 16:9 profile cards, server-address copy strip.
+  - `Home`: full-bleed era-keyed hero backdrop, `48px` display title, Preflight Guard strip, split Launch CTA, conditional Crash Doctor banner, 5-up last-session tiles (average FPS, 1% low, peak FPS, frames, sampled time from the local agent), 3-up 16:9 profile cards, server-address copy strip.
   - `Versions`: era filter chips, 3-column (2-column compact) 16:9 release catalogue + pagination, sticky `360px` detail inspector (`Overview` / `Mods` / `Snapshots` / `Share`).
   - `HUD Studio`: 16:9 magnetic snap canvas (`8px` grid, 9-point anchors) + `360px` sectioned inspector (`Modules` / `Style` / `Auto-Profiles`).
   - `Console`: live JVM stdout/stderr replay (`recent_logs` + `game://log`), pinned Crash Doctor surface with the real RAM repair or a mod picker, default redacted log copy.
@@ -63,6 +63,7 @@
 | `set_profile_ram` | Persists the memory allocation for a profile. |
 | `crash_signatures` / `analyze_log` | Crash Doctor ruleset, repair kind and signature matching. |
 | `apply_crash_fix` | Snapshots the crashed profile, then raises RAM or disables a chosen mod. |
+| `last_session_stats` | Last measured FPS summary for a profile (local agent only). |
 | `redact_log` | One-click scrubbing before a log leaves the host. |
 | `hud_layout` / `sync_hud_layout` / `hud_sync_status` | HUD Studio ↔ in-game bridge contract. |
 | `create_snapshot` / `list_snapshots` / `restore_snapshot` | Time-Machine capture and rollback (profile + HUD). |
@@ -78,9 +79,16 @@ Events: `download://progress`, `game://log`, `game://state`, `game://diagnosis` 
 4. **Download** client jar, library artifacts, native classifiers and the asset index, verifying SHA-1 and reusing verified files.
 5. **Loader merge (Fabric/Ornithe/Forge/NeoForge):** fetch the loader profile (Fabric Meta, Ornithe Meta v3, or run the official Forge/NeoForge installer), flatten it onto the vanilla parent (child `mainClass` wins, arguments append, libraries dedupe by `group:artifact`, including classifier variants), and resolve Maven libraries with `.sha1` sidecars when the profile omits a hash. Ornithe Gen 2 additionally appends the `/v3/versions/gen2/libraries/<mc>` logging/Math upgrades and uses Fabric Loader with Calamus mappings. Forge/NeoForge installer profiles are read back from `versions/<id>/<id>.json` and launched without the vanilla jar on the classpath.
 6. **Provision** Temurin per era via Adoptium (SHA-256 verified zip, extracted under `java/temurin-<major>`). Ornithe profiles use Temurin 25 so Argentum's `JAVA_25` Mixin config can load.
-7. **Apply the renderer** (see section 6), then prepare the instance dir, extract natives and build argv (legacy `minecraftArguments` or modern `arguments`). JVM profiles that supply only partial `arguments.jvm` still get `-cp` and `-Djava.library.path` injected.
-8. **Spawn** with `CREATE_NO_WINDOW`, pipe stdout/stderr into `game://log`, then emit `game://state` and `game://diagnosis` (Crash Doctor signature on non-zero exit).
-9. **Contributor smoke tool:** `cargo run -p vantage-launch --bin vantage-install -- 1.8.9 --run` installs and launches vanilla 1.8.9 headlessly. Add `--fabric`, `--vulkan` or `--opengl` for the modern path.
+7. **Apply the renderer** (see section 6), then prepare the instance dir, extract natives and build argv (legacy `minecraftArguments` or modern `arguments`). JVM profiles that supply only partial `arguments.jvm` still get `-cp` and `-Djava.library.path` injected. When the local stats agent is present, `-javaagent:<jar>` and `-Dvantage.stats.file=<instance>/.vantage/session.json` are added first.
+8. **Spawn** with `CREATE_NO_WINDOW`, pipe stdout/stderr into `game://log`, then emit `game://state` and `game://diagnosis` (Crash Doctor signature on non-zero exit). After the JVM exits, the launcher reads the agent's session summary into SQLite.
+9. **Contributor smoke tool:** `cargo run -p vantage-launch --bin vantage-install -- 1.8.9 --run` installs and launches vanilla 1.8.9 headlessly. Add `--fabric`, `--vulkan` or `--opengl` for the modern path, and `--stats-agent <jar>` to exercise FPS recording.
+
+### Local session statistics (`vantage-agent`)
+
+- `tools/vantage-agent` is a small Java agent built by `cargo xtask agent` (needs a JDK 17+ and downloads Apache ASM with a SHA-1 check). The built JAR lands in `apps/desktop/src-tauri/resources/` and is bundled as a Tauri resource; `*.jar` is git-ignored, so it is never committed.
+- The agent instruments two stable library calls instead of Minecraft classes, so it needs no per-version mappings: LWJGL 2 `org.lwjgl.opengl.Display.update()` and LWJGL 3 `org.lwjgl.glfw.GLFW.glfwSwapBuffers(long)`. Both run once per presented frame on the render thread.
+- It keeps a millisecond histogram, ignores gaps longer than 1 s (loading, alt-tab), and writes average FPS, 1% low (mean of the slowest 1% of sampled frame times), peak FPS (best 1-second window), frames and sampled seconds. The flusher checkpoints every 5 s; the shutdown hook writes the final summary, so a force-killed session keeps its last checkpoint. Fewer than 120 sampled frames or under 2 s records nothing.
+- `vantage-desktop` validates the JSON, inserts it into the `session_stats` table (newest 20 per profile) and exposes `last_session_stats`. Home shows the latest values for the active profile and states that they were measured locally. Nothing is uploaded.
 
 ## 6. Renderer Selection (OpenGL / Vulkan)
 

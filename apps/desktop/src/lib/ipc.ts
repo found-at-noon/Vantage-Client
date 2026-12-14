@@ -19,6 +19,7 @@ import type {
   ProfileSummary,
   RendererPreference,
   RendererStatus,
+  SessionStats,
   SnapshotSummary,
   VersionRow,
 } from "./types";
@@ -85,6 +86,12 @@ export const api = {
 
   analyzeLog: (text: string) =>
     live<CrashSignature | null>(() => commands.analyzeLog(text), () => fx.detectSignature(text)),
+
+  lastSessionStats: (profileId: string) =>
+    live<SessionStats | null>(
+      () => commands.lastSessionStats(profileId),
+      () => null,
+    ),
 
   redactLog: (text: string) =>
     live<string>(

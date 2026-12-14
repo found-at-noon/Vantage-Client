@@ -15,13 +15,14 @@ import { downloadBundle } from "../lib/bundles";
 import { api } from "../lib/ipc";
 import { eraLabels, eraTone, loaderLabels } from "../lib/labels";
 import type { Screen } from "../lib/screens";
-import type { GameDiagnosis, PreflightReport, ProfileSummary } from "../lib/types";
+import type { GameDiagnosis, PreflightReport, ProfileSummary, SessionStats } from "../lib/types";
 
 interface Props {
   profiles: ProfileSummary[];
   activeProfile: ProfileSummary;
   preflight: PreflightReport | null;
   diagnosis: GameDiagnosis | null;
+  session: SessionStats | null;
   launching: boolean;
   launchPercent: number;
   launchPhase: string | null;
@@ -38,11 +39,22 @@ const servers = [
   { name: "CubeCraft", host: "play.cubecraft.net" },
 ];
 
+function formatDuration(seconds: number): string {
+  const total = Math.max(0, Math.round(seconds));
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const rest = total % 60;
+  if (hours > 0) return `${hours}h ${String(minutes).padStart(2, "0")}m`;
+  if (minutes > 0) return `${minutes}m ${String(rest).padStart(2, "0")}s`;
+  return `${rest}s`;
+}
+
 export function HomeScreen({
   profiles,
   activeProfile,
   preflight,
   diagnosis,
+  session,
   launching,
   launchPercent,
   launchPhase,
@@ -232,22 +244,39 @@ export function HomeScreen({
           </section>
         ) : null}
 
-        {/* Profile facts — every value comes from the stored profile */}
-        <section className="stats-row" aria-label="Profile facts">
+        {/* Last-session performance, measured locally by the frame agent */}
+        <section className="stats-row" aria-label="Last session performance">
           <StatTile
-            label="Preflight"
-            value={preflight ? `${preflight.score}%` : "…"}
-            unit={preflight ? `${preflight.checks.length} checks` : undefined}
+            label="Average FPS"
+            value={session ? session.avgFps.toFixed(0) : "—"}
+            unit={session ? "fps" : "no samples"}
           />
-          <StatTile label="Heap Budget" value={`${activeProfile.ramGb}.0`} unit="GB" />
-          <StatTile label="Java" value={String(activeProfile.javaMajor)} unit="Temurin" />
           <StatTile
-            label="Enabled Mods"
-            value={String(activeProfile.modCount)}
-            unit={activeProfile.modCount === 1 ? "jar" : "jars"}
+            label="1% Low"
+            value={session ? session.p1LowFps.toFixed(0) : "—"}
+            unit={session ? "fps" : "no samples"}
           />
-          <StatTile label="Loader" value={loaderLabels[activeProfile.loader]} />
+          <StatTile
+            label="Peak FPS"
+            value={session ? session.peakFps.toFixed(0) : "—"}
+            unit={session ? "fps" : "no samples"}
+          />
+          <StatTile
+            label="Sampled"
+            value={session ? formatDuration(session.seconds) : "—"}
+            unit={session ? "active" : undefined}
+          />
+          <StatTile
+            label="Frames"
+            value={session ? session.frames.toLocaleString() : "—"}
+            unit={session ? "rendered" : undefined}
+          />
         </section>
+        <p className="row-sub">
+          {session
+            ? "Last session · measured locally by the Vantage agent — nothing is uploaded."
+            : "No session samples yet — launch this profile once to record FPS locally."}
+        </p>
 
         {/* 3-up 16:9 Profile Cards */}
         <section aria-label="Recent profiles">

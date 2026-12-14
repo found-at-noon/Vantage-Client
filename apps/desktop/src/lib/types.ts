@@ -144,6 +144,17 @@ export interface CrashFixResult {
   snapshot: SnapshotSummary;
 }
 
+export interface SessionStats {
+  profileId: string;
+  finishedAt: number;
+  seconds: number;
+  frames: number;
+  avgFps: number;
+  p1LowFps: number;
+  peakFps: number;
+  exitCode: number;
+}
+
 export interface HudWidget {
   id: string;
   label: string;

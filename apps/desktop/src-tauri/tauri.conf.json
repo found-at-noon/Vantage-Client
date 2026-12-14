@@ -15,7 +15,7 @@
         "label": "main",
         "title": "Vantage Client",
         "width": 1200,
-        "height": 803,
+        "height": 827,
         "minWidth": 1024,
         "minHeight": 640,
         "center": true,
@@ -33,6 +33,7 @@
   "bundle": {
     "active": true,
     "targets": "all",
+    "resources": ["resources"],
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
@@ -40,7 +41,7 @@
       "icons/icon.ico"
     ],
     "category": "Game",
-    "shortDescription": "Vantage Client",
-    "longDescription": "A fast, open-source Minecraft launcher and in-game client."
+    "shortDescription": "Free, open-source Minecraft launcher with Crash Doctor",
+    "longDescription": "Launch any version of Minecraft, set up Fabric and a tested set of performance mods in a click, and see in plain English why your game crashed. Free, open source, and zero tracking. NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT."
   }
 }

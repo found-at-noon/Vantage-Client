@@ -44,10 +44,25 @@
       }
     },
     {
+      "id": "session-stats",
+      "name": "Last-session performance stats",
+      "status": "shipped",
+      "note": "A local Java agent instruments LWJGL 2/3 buffer swaps and writes average FPS, 1% low, peak FPS, frames and sampled time next to the instance. The launcher stores the summary in SQLite and shows it on Home; nothing leaves the machine. Sessions with no rendered frames record nothing, and force-killed sessions keep the last 5-second checkpoint. Verified on 1.8.9 and 1.21.4.",
+      "evidence": {
+        "paths": [
+          "tools/vantage-agent",
+          "crates/vantage-launch",
+          "crates/vantage-store",
+          "apps/desktop/src/screens/HomeScreen.tsx"
+        ],
+        "bindings": ["lastSessionStats"]
+      }
+    },
+    {
       "id": "design",
       "name": "Cinematic Surface UI",
       "status": "shipped",
-      "note": "Frameless top-center navigation, era-keyed hero backdrop, token schema v2, 1200x740 and 1024x640 layouts.",
+      "note": "Frameless top-center navigation, era-keyed hero backdrop, token schema v2, 1200x827 and 1024x640 layouts.",
       "evidence": {
         "paths": [
           "apps/desktop/src/components/TopHeader.tsx",

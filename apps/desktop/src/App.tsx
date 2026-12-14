@@ -19,6 +19,7 @@ import type {
   GameStateEvent,
   PreflightReport,
   ProfileSummary,
+  SessionStats,
   VersionRow,
 } from "./lib/types";
 import { ConsoleScreen } from "./screens/ConsoleScreen";
@@ -47,6 +48,8 @@ export default function App() {
   const [activeId, setActiveId] = useState<string | null>(null);
   const [preflight, setPreflight] = useState<PreflightReport | null>(null);
   const [diagnosis, setDiagnosis] = useState<GameDiagnosis | null>(null);
+  const [sessionStats, setSessionStats] = useState<SessionStats | null>(null);
+  const [statsVersion, setStatsVersion] = useState(0);
   const [task, setTask] = useState<TaskState | null>(null);
   const [reduceMotion, setReduceMotion] = useState(false);
   const [toasts, setToasts] = useState<Toast[]>([]);
@@ -103,6 +106,17 @@ export default function App() {
   }, [activeProfile]);
 
   useEffect(() => {
+    if (!activeProfile) return;
+    let alive = true;
+    void api.lastSessionStats(activeProfile.id).then((stats) => {
+      if (alive) setSessionStats(stats);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [activeProfile, statsVersion]);
+
+  useEffect(() => {
     let unlisten: (() => void) | undefined;
     void onDownloadProgress((progress: DownloadProgress) => {
       const percent =
@@ -130,6 +144,7 @@ export default function App() {
       } else if (state.state === "exited") {
         setTask(null);
         notify(state.message);
+        setStatsVersion((current) => current + 1);
         if (state.code !== 0) setScreen("console");
       }
     }).then((fn) => {
@@ -240,6 +255,7 @@ export default function App() {
             activeProfile={activeProfile}
             preflight={preflight}
             diagnosis={diagnosis}
+            session={sessionStats}
             launching={Boolean(task)}
             launchPercent={task?.percent ?? 0}
             launchPhase={task?.phase ?? null}

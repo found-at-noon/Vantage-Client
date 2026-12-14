@@ -12,6 +12,7 @@ use vantage_launch::Paths;
 ///   cargo run -p vantage-launch --bin vantage-install -- 1.21.4 --fabric --performance --run
 ///   cargo run -p vantage-launch --bin vantage-install -- 1.8.9 --ornithe --argentum --run
 ///   cargo run -p vantage-launch --bin vantage-install -- 1.21.4 --neoforge --run
+///   cargo run -p vantage-launch --bin vantage-install -- 1.8.9 --run --stats-agent target/agent/vantage-agent.jar
 #[tokio::main]
 async fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().collect();
@@ -38,6 +39,11 @@ async fn main() -> Result<()> {
     } else {
         RendererPreference::Auto
     };
+    let stats_agent = args
+        .iter()
+        .position(|arg| arg == "--stats-agent")
+        .and_then(|index| args.get(index + 1))
+        .map(std::path::PathBuf::from);
 
     let paths = Paths::new(Paths::default_root());
     println!("vantage-install {version}");
@@ -84,6 +90,7 @@ async fn main() -> Result<()> {
             renderer,
             account: &account,
             launcher_version: "0.1.0",
+            stats_agent: stats_agent.as_deref(),
         },
         &|progress| {
             println!("  [{}] {}", progress.phase, progress.label);

@@ -1,3 +1,4 @@
+mod agent;
 mod check_deps;
 mod tokens;
 
@@ -25,6 +26,8 @@ enum Task {
         #[arg(long)]
         check: bool,
     },
+    /// Build the local FPS-sampling Java agent into Tauri resources.
+    Agent,
     /// Export TypeScript IPC bindings from vantage-desktop (tauri-specta).
     Bindings,
     /// Verify workspace acyclic crate boundaries and lean vantage-hud-core invariants.
@@ -68,6 +71,7 @@ fn main() -> Result<()> {
 
     match cli.command {
         Task::Tokens { check } => tokens::run(&root, check),
+        Task::Agent => agent::run(&root),
         Task::Bindings => run_bindings(&root),
         Task::CheckDeps => check_deps::run(&root),
         Task::VerifyCodegen => {

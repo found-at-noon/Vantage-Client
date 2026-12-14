@@ -43,6 +43,20 @@ pub struct StoredAccount {
     pub skin_hue: u32,
 }
 
+/// One measured game session. Frame values come from the local agent; no
+/// session data leaves the machine.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SessionStats {
+    pub profile_id: String,
+    pub finished_at: i64,
+    pub seconds: f64,
+    pub frames: u32,
+    pub avg_fps: f64,
+    pub p1_low_fps: f64,
+    pub peak_fps: f64,
+    pub exit_code: i32,
+}
+
 pub struct Store {
     conn: Mutex<Connection>,
 }
@@ -105,7 +119,20 @@ impl Store {
             CREATE TABLE IF NOT EXISTS settings (
                 key TEXT PRIMARY KEY,
                 value TEXT NOT NULL
-            );",
+            );
+            CREATE TABLE IF NOT EXISTS session_stats (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                profile_id TEXT NOT NULL,
+                finished_at INTEGER NOT NULL,
+                seconds REAL NOT NULL,
+                frames INTEGER NOT NULL,
+                avg_fps REAL NOT NULL,
+                p1_low_fps REAL NOT NULL,
+                peak_fps REAL NOT NULL,
+                exit_code INTEGER NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS session_stats_profile
+                ON session_stats(profile_id, id DESC);",
         )?;
 
         let mut statement = conn.prepare("PRAGMA table_info(profiles)")?;
@@ -303,6 +330,58 @@ impl Store {
         self.setting("hud_layout")
     }
 
+    /// Stores a measured session and keeps the newest 20 per profile.
+    pub fn insert_session_stats(&self, stats: &SessionStats) -> Result<(), Error> {
+        let conn = self.conn()?;
+        conn.execute(
+            "INSERT INTO session_stats
+                (profile_id, finished_at, seconds, frames, avg_fps, p1_low_fps, peak_fps, exit_code)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            params![
+                stats.profile_id,
+                stats.finished_at,
+                stats.seconds,
+                stats.frames,
+                stats.avg_fps,
+                stats.p1_low_fps,
+                stats.peak_fps,
+                stats.exit_code,
+            ],
+        )?;
+        conn.execute(
+            "DELETE FROM session_stats
+             WHERE profile_id = ?1
+               AND id NOT IN (
+                   SELECT id FROM session_stats WHERE profile_id = ?1 ORDER BY id DESC LIMIT 20
+               )",
+            params![stats.profile_id],
+        )?;
+        Ok(())
+    }
+
+    /// Last measured session for a profile, newest first.
+    pub fn latest_session_stats(&self, profile_id: &str) -> Result<Option<SessionStats>, Error> {
+        let conn = self.conn()?;
+        let mut statement = conn.prepare(
+            "SELECT profile_id, finished_at, seconds, frames, avg_fps, p1_low_fps, peak_fps, exit_code
+             FROM session_stats WHERE profile_id = ?1 ORDER BY id DESC LIMIT 1",
+        )?;
+        let mut rows = statement.query(params![profile_id])?;
+        let Some(row) = rows.next()? else {
+            return Ok(None);
+        };
+        Ok(Some(SessionStats {
+            profile_id: row.get(0)?,
+            finished_at: row.get(1)?,
+            seconds: row.get(2)?,
+            frames: u32::try_from(row.get::<_, i64>(3)?).unwrap_or(0),
+            avg_fps: row.get(4)?,
+            p1_low_fps: row.get(5)?,
+            peak_fps: row.get(6)?,
+            exit_code: row.get(7)?,
+        }))
+    }
+
     pub fn list_accounts(&self) -> Result<Vec<StoredAccount>, Error> {
         let conn = self.conn()?;
         let mut stmt =
@@ -410,6 +489,35 @@ mod tests {
             .unwrap_or_else(|err| panic!("profile: {err}"));
         assert_eq!(profile.ram_gb, 3);
         assert_eq!(reopened.list_profiles().unwrap_or_default().len(), 3);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn keeps_latest_session_stats_per_profile() {
+        let dir = std::env::temp_dir().join(format!("vantage-stats-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let store = Store::open(&dir.join("v.db")).unwrap_or_else(|err| panic!("open: {err}"));
+        let stats = SessionStats {
+            profile_id: "hypixel-189".to_owned(),
+            finished_at: 1_700_000_000,
+            seconds: 812.5,
+            frames: 240_000,
+            avg_fps: 295.4,
+            p1_low_fps: 188.2,
+            peak_fps: 612.0,
+            exit_code: 0,
+        };
+        store
+            .insert_session_stats(&stats)
+            .unwrap_or_else(|err| panic!("insert: {err}"));
+        let latest = store
+            .latest_session_stats("hypixel-189")
+            .unwrap_or_else(|err| panic!("latest: {err}"));
+        assert_eq!(latest, Some(stats));
+        assert_eq!(
+            store.latest_session_stats("missing").unwrap_or_default(),
+            None
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -22,6 +22,8 @@ pub enum Error {
     Mods(#[from] vantage_mods::Error),
     #[error("loader {0} is not supported yet")]
     UnsupportedLoader(String),
+    #[error("stats agent is missing at {0}")]
+    StatsAgent(String),
     #[error("VulkanMod does not support Minecraft {0} on this loader")]
     VulkanUnsupported(String),
     #[error("no Vulkan loader was found on this system")]
@@ -393,6 +395,8 @@ pub struct LaunchRequest<'a> {
     pub renderer: RendererPreference,
     pub account: &'a Account,
     pub launcher_version: &'a str,
+    /// Optional local FPS agent; when absent, no session stats are recorded.
+    pub stats_agent: Option<&'a Path>,
 }
 
 /// Resolves the requested loader into a launchable version profile.
@@ -445,6 +449,23 @@ where
     };
     download_libraries(downloader, paths, &merged, on_progress).await?;
     Ok(merged)
+}
+
+/// Ensures the instance's stats directory exists and drops stale reports.
+fn prepare_stats_file(game_dir: &Path, enabled: bool) -> Result<Option<PathBuf>, Error> {
+    if !enabled {
+        return Ok(None);
+    }
+    let file = game_dir.join(".vantage").join("session.json");
+    if let Some(parent) = file.parent() {
+        std::fs::create_dir_all(parent).map_err(|source| Error::Io {
+            path: parent.display().to_string(),
+            source,
+        })?;
+    }
+    let _ = std::fs::remove_file(&file);
+    let _ = std::fs::remove_file(file.with_extension("json.tmp"));
+    Ok(Some(file))
 }
 
 /// Downloads the version, provisions Java, extracts natives and builds argv.
@@ -512,6 +533,19 @@ where
     )
     .await?;
 
+    let stats_agent = if let Some(agent) = request.stats_agent {
+        if !agent.is_file() {
+            return Err(Error::StatsAgent(agent.display().to_string()));
+        }
+        Some(std::path::absolute(agent).map_err(|source| Error::Io {
+            path: agent.display().to_string(),
+            source,
+        })?)
+    } else {
+        None
+    };
+    let stats_file = prepare_stats_file(&game_dir, stats_agent.is_some())?;
+
     let version_jar = (!matches!(request.loader, LoaderKind::Forge | LoaderKind::NeoForge))
         .then(|| paths.version_jar(version_id));
     let ctx = LaunchContext {
@@ -521,6 +555,8 @@ where
         assets_dir: &paths.assets_dir(),
         natives_dir: &natives,
         version_jar: version_jar.as_deref(),
+        stats_agent: stats_agent.as_deref(),
+        stats_file: stats_file.as_deref(),
         player_name: &request.account.name,
         player_uuid: &request.account.uuid,
         ram_gb: request.ram_gb,
