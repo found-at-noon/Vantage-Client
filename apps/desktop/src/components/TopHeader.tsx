@@ -1,4 +1,5 @@
-import { Bell, Settings } from "lucide-react";
+import { Bell, Download, Settings } from "lucide-react";
+import { formatPhase } from "../lib/labels";
 import type { AccountSummary } from "../lib/types";
 import type { Screen } from "../lib/screens";
 import { AccountsMenu } from "./AccountsMenu";
@@ -6,6 +7,7 @@ import { BrandMark } from "./BrandMark";
 import { WindowControls } from "./WindowControls";
 
 interface Task {
+  phase: string | null;
   message: string;
   percent: number;
 }
@@ -73,10 +75,27 @@ export function TopHeader({
 
       <div className="header-right">
         {task ? (
-          <div className="task-pill" role="status" aria-live="polite">
-            <span className="task-pill-label">{task.message}</span>
-            <span className="num">{task.percent}%</span>
-          </div>
+          <button
+            type="button"
+            className="task-chip"
+            role="status"
+            aria-live="polite"
+            title={`${task.message} (${task.percent}%)`}
+            aria-label={`${formatPhase(task.phase)} ${task.percent}% — open Console`}
+            onClick={() => onNavigate("console")}
+          >
+            <Download size={13} className="task-chip-icon" aria-hidden="true" />
+            <span className="task-chip-phase">{formatPhase(task.phase)}</span>
+            <span className="task-chip-pct num">{task.percent}%</span>
+            <span className="task-chip-meter" aria-hidden="true">
+              <span
+                className="task-chip-fill"
+                style={{
+                  transform: `scaleX(${Math.max(0, Math.min(100, task.percent)) / 100})`,
+                }}
+              />
+            </span>
+          </button>
         ) : null}
 
         <button

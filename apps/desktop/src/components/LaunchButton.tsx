@@ -1,4 +1,5 @@
 import { ChevronDown, Play } from "lucide-react";
+import { formatPhase } from "../lib/labels";
 
 interface Props {
   mcVersion: string;
@@ -34,7 +35,7 @@ export function LaunchButton({
         <Play size={14} fill="currentColor" strokeWidth={0} />
         {launching ? (
           <span className="num">
-            {phase ?? "Starting"} · {progress}%
+            {formatPhase(phase)} · {progress}%
           </span>
         ) : (
           <span>Launch {mcVersion}</span>

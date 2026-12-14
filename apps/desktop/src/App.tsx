@@ -289,7 +289,7 @@ export default function App() {
       <TopHeader
         screen={screen}
         onNavigate={setScreen}
-        task={task ? { message: task.message, percent: task.percent } : null}
+        task={task ? { phase: task.phase, message: task.message, percent: task.percent } : null}
         consoleAlert={consoleAlert}
         accounts={accounts}
         onSelectAccount={selectAccount}
