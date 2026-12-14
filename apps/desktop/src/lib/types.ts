@@ -157,3 +157,11 @@ export interface LogLine {
   level: "info" | "warn" | "error" | "vantage";
   message: string;
 }
+
+export interface SnapshotSummary {
+  id: number;
+  profileId: string;
+  reason: string;
+  createdAt: number;
+  sizeBytes: number;
+}

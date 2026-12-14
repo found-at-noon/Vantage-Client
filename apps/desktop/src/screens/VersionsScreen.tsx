@@ -10,6 +10,7 @@ import type {
   PreflightReport,
   ProfileSummary,
   ShareCodeResult,
+  SnapshotSummary,
   VersionRow,
 } from "../lib/types";
 
@@ -18,6 +19,7 @@ interface Props {
   profiles: ProfileSummary[];
   onLaunch: (mcVersion: string) => void;
   onInstall: (version: string) => void;
+  onProfileRestored: () => void;
   onNotify: (message: string) => void;
 }
 
@@ -48,15 +50,16 @@ const sampleMods = [
   { name: "Zoomify", version: "2.14.0", enabled: false, category: "Utility" },
 ];
 
-const timeline = [
-  { label: "Mod update · Sodium 0.6.9 → 0.6.13", when: "2h ago", reason: "Before mod update" },
-  { label: "HUD preset switched · Minimal PvP", when: "Yesterday", reason: "Before HUD edit" },
-  { label: "Loader upgraded · Fabric 0.16.9", when: "4d ago", reason: "Before loader change" },
-];
-
 const PAGE_SIZE = 6;
 
-export function VersionsScreen({ versions, profiles, onLaunch, onInstall, onNotify }: Props) {
+export function VersionsScreen({
+  versions,
+  profiles,
+  onLaunch,
+  onInstall,
+  onProfileRestored,
+  onNotify,
+}: Props) {
   const [provider, setProvider] = useState<Provider>("vantage");
   const [query, setQuery] = useState("");
   const [era, setEra] = useState<EraFilter>("all");
@@ -69,6 +72,8 @@ export function VersionsScreen({ versions, profiles, onLaunch, onInstall, onNoti
   const [shareCode, setShareCode] = useState("VNT-84K2");
   const [shareResult, setShareResult] = useState<ShareCodeResult | null>(null);
   const [mods, setMods] = useState(sampleMods);
+  const [snapshots, setSnapshots] = useState<SnapshotSummary[]>([]);
+  const [snapshotsLoading, setSnapshotsLoading] = useState(false);
 
   const filtered = useMemo(() => {
     const needle = query.trim().toLowerCase();
@@ -90,6 +95,36 @@ export function VersionsScreen({ versions, profiles, onLaunch, onInstall, onNoti
 
   const selected = versions.find((version) => version.id === selectedId) ?? versions[0];
   const modCount = profiles.find((profile) => profile.mcVersion === selected?.id)?.modCount ?? 0;
+  const selectedProfileId =
+    profiles.find((profile) => profile.mcVersion === selected?.id)?.id ?? null;
+
+  const loadSnapshots = () => {
+    if (!selectedProfileId) {
+      setSnapshots([]);
+      return;
+    }
+    void api.listSnapshots(selectedProfileId).then(setSnapshots);
+  };
+
+  useEffect(() => {
+    if (!selectedProfileId) {
+      setSnapshots([]);
+      return;
+    }
+    let alive = true;
+    setSnapshotsLoading(true);
+    void api
+      .listSnapshots(selectedProfileId)
+      .then((list) => {
+        if (alive) setSnapshots(list);
+      })
+      .finally(() => {
+        if (alive) setSnapshotsLoading(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [selectedProfileId]);
 
   useEffect(() => {
     if (!selected) return;
@@ -417,24 +452,70 @@ export function VersionsScreen({ versions, profiles, onLaunch, onInstall, onNoti
                     <span className="eyebrow inline-flex items-center gap-1.5">
                       <History size={12} /> Time-Machine
                     </span>
-                    <Pill tone="guide">20 retained</Pill>
+                    <div className="chip-row">
+                      <Pill tone="guide">20 retained</Pill>
+                      <button
+                        type="button"
+                        className="btn btn--sm"
+                        disabled={!selectedProfileId}
+                        onClick={() => {
+                          if (!selectedProfileId) return;
+                          void api
+                            .createSnapshot(selectedProfileId, "Manual snapshot")
+                            .then((snapshot) => {
+                              onNotify(`Snapshot #${snapshot.id} captured`);
+                              loadSnapshots();
+                            })
+                            .catch((err: unknown) =>
+                              onNotify(err instanceof Error ? err.message : "Snapshot failed"),
+                            );
+                        }}
+                      >
+                        Snapshot now
+                      </button>
+                    </div>
                   </div>
-                  <div className="timeline">
-                    {timeline.map((item, index) => (
-                      <div key={item.label} className="timeline-item" data-latest={index === 0}>
-                        <div className="row-title">{item.label}</div>
-                        <div className="row-sub">
-                          {item.reason} · {item.when}
+
+                  {!selectedProfileId ? (
+                    <div className="row-sub">No profile exists for this version yet.</div>
+                  ) : snapshots.length > 0 ? (
+                    <div className="timeline">
+                      {snapshots.map((snapshot, index) => (
+                        <div key={snapshot.id} className="timeline-item" data-latest={index === 0}>
+                          <div className="row-title">{snapshot.reason}</div>
+                          <div className="row-sub mono">
+                            {new Date(snapshot.createdAt * 1000).toLocaleString()} ·{" "}
+                            {Math.max(1, Math.round(snapshot.sizeBytes / 1024))} KB
+                          </div>
+                          <button
+                            type="button"
+                            className="btn btn--sm mt-2"
+                            onClick={() => {
+                              void api
+                                .restoreSnapshot(snapshot.id)
+                                .then(() => {
+                                  onNotify(`Restored: ${snapshot.reason}`);
+                                  onProfileRestored();
+                                  loadSnapshots();
+                                })
+                                .catch((err: unknown) =>
+                                  onNotify(err instanceof Error ? err.message : "Restore failed"),
+                                );
+                            }}
+                          >
+                            <RotateCcw size={12} /> Rollback
+                          </button>
                         </div>
-                        <button
-                          type="button"
-                          className="btn btn--sm mt-2"
-                          onClick={() => onNotify(`Restored snapshot: ${item.label}`)}
-                        >
-                          <RotateCcw size={12} /> Rollback
-                        </button>
-                      </div>
-                    ))}
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="row-sub">
+                      {snapshotsLoading ? "Loading snapshots…" : "No snapshots yet."}
+                    </div>
+                  )}
+
+                  <div className="row-sub">
+                    Captures profile settings and the HUD layout. Instance files and mods are not included yet.
                   </div>
                 </Tabs.Content>
 

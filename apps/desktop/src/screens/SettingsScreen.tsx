@@ -10,6 +10,7 @@ import {
 import { useEffect, useState } from "react";
 import { GithubIcon } from "../components/GithubIcon";
 import { Pill, Segmented, SliderRow, Toggle } from "../components/common";
+import { api } from "../lib/ipc";
 import type { AppInfo, ProfileSummary } from "../lib/types";
 
 interface Props {
@@ -314,7 +315,18 @@ export function SettingsScreen({
                   <button
                     type="button"
                     className="btn btn--primary btn--sm"
-                    onClick={() => onNotify("Manual snapshot captured")}
+                    onClick={() => {
+                      if (!profile) {
+                        onNotify("No active profile to snapshot");
+                        return;
+                      }
+                      void api
+                        .createSnapshot(profile.id, "Manual snapshot")
+                        .then((snapshot) => onNotify(`Snapshot #${snapshot.id} captured`))
+                        .catch((err: unknown) =>
+                          onNotify(err instanceof Error ? err.message : "Snapshot failed"),
+                        );
+                    }}
                   >
                     Snapshot now
                   </button>

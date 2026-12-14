@@ -79,6 +79,10 @@ export default function App() {
 
   const activeProfile = profiles.find((profile) => profile.id === activeId) ?? profiles[0] ?? null;
 
+  const refreshProfiles = () => {
+    void api.profiles().then(setProfiles);
+  };
+
   useEffect(() => {
     if (!activeProfile) return;
     let alive = true;
@@ -257,6 +261,7 @@ export default function App() {
               notify(`Launching ${mcVersion} with ${profile.name}`);
               void handleLaunch(profile);
             }}
+            onProfileRestored={refreshProfiles}
           />
         );
       case "hud":

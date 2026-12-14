@@ -219,6 +219,39 @@ impl Store {
         Ok(())
     }
 
+    /// Replaces the mutable profile fields during a Time-Machine restore.
+    pub fn replace_profile(&self, profile: &StoredProfile) -> Result<(), Error> {
+        let conn = self.conn()?;
+        let changed = conn.execute(
+            "UPDATE profiles
+             SET name = ?1, mc_version = ?2, loader = ?3, ram_gb = ?4,
+                 hud_preset = ?5, last_played = ?6, pinned = ?7
+             WHERE id = ?8",
+            params![
+                profile.name,
+                profile.mc_version,
+                loader_key(profile.loader),
+                profile.ram_gb,
+                profile.hud_preset,
+                profile.last_played,
+                i64::from(profile.pinned),
+                profile.id
+            ],
+        )?;
+        if changed == 0 {
+            return Err(Error::ProfileNotFound(profile.id.clone()));
+        }
+        Ok(())
+    }
+
+    pub fn set_hud_layout(&self, json: &str) -> Result<(), Error> {
+        self.set_setting("hud_layout", json)
+    }
+
+    pub fn hud_layout(&self) -> Result<Option<String>, Error> {
+        self.setting("hud_layout")
+    }
+
     pub fn list_accounts(&self) -> Result<Vec<StoredAccount>, Error> {
         let conn = self.conn()?;
         let mut stmt =
@@ -275,6 +308,17 @@ fn parse_loader(value: &str) -> LoaderKind {
         "forge" => LoaderKind::Forge,
         "quilt" => LoaderKind::Quilt,
         _ => LoaderKind::Vanilla,
+    }
+}
+
+fn loader_key(loader: LoaderKind) -> &'static str {
+    match loader {
+        LoaderKind::VantageCore => "vantage_core",
+        LoaderKind::Fabric => "fabric",
+        LoaderKind::NeoForge => "neo_forge",
+        LoaderKind::Forge => "forge",
+        LoaderKind::Quilt => "quilt",
+        LoaderKind::Vanilla => "vanilla",
     }
 }
 

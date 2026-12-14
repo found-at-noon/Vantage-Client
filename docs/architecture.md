@@ -58,6 +58,7 @@
 | `redact_log` | One-click scrubbing before a log leaves the host. |
 | `validate_share_code` | Canonical `VNT-XXXX` verification. |
 | `hud_layout` / `sync_hud_layout` / `hud_sync_status` | HUD Studio ↔ in-game bridge contract. |
+| `create_snapshot` / `list_snapshots` / `restore_snapshot` | Time-Machine capture and rollback (profile + HUD). |
 | `launch_profile` | Installs if needed, provisions Java, spawns the JVM and streams logs. |
 
 Events: `download://progress`, `game://log`, `game://state`, `game://diagnosis`.
@@ -72,3 +73,12 @@ Events: `download://progress`, `game://log`, `game://state`, `game://diagnosis`.
 5. **Prepare** the instance dir, extract natives, build argv (legacy `minecraftArguments` or modern `arguments`).
 6. **Spawn** with `CREATE_NO_WINDOW`, pipe stdout/stderr into `game://log`, then emit `game://state` and `game://diagnosis` (Crash Doctor signature on non-zero exit).
 7. **Contributor smoke tool:** `cargo run -p vantage-launch --bin vantage-install -- 1.8.9 --run` installs and launches vanilla 1.8.9 headlessly.
+
+## 6. Time-Machine Snapshots
+
+- `vantage-snapshots` keeps a SQLite index at `%APPDATA%\Vantage\snapshots.db`.
+- A snapshot stores the profile summary and the persisted HUD layout as JSON.
+- `install_version` captures a snapshot for every profile using that version before touching files.
+- Restore rewrites the profile row and HUD layout, then the UI refreshes.
+- Retention is 20 snapshots per profile; prune runs after each capture.
+- Not captured yet: instance files, mods, worlds. The UI labels this explicitly.

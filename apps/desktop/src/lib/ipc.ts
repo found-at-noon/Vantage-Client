@@ -13,6 +13,7 @@ import type {
   PreflightReport,
   ProfileSummary,
   ShareCodeResult,
+  SnapshotSummary,
   VersionRow,
 } from "./types";
 
@@ -28,7 +29,6 @@ function live<T>(run: () => Promise<unknown>, mock: () => T | Promise<T>): Promi
   return run() as Promise<T>;
 }
 
-/** Browser-only preview progress so the UI still animates without a backend. */
 function simulateInstall(onProgress?: (progress: DownloadProgress) => void): void {
   if (!onProgress) return;
   const phases = ["manifest", "client", "libraries", "assets", "java", "launch"];
@@ -41,6 +41,23 @@ function simulateInstall(onProgress?: (progress: DownloadProgress) => void): voi
     if (step >= phases.length) window.clearInterval(timer);
   }, 280);
 }
+
+let mockSnapshots: SnapshotSummary[] = [
+  {
+    id: 2,
+    profileId: "hypixel-189",
+    reason: "Before install 1.8.9",
+    createdAt: Math.floor(Date.now() / 1000) - 7200,
+    sizeBytes: 1460,
+  },
+  {
+    id: 1,
+    profileId: "hypixel-189",
+    reason: "Manual snapshot",
+    createdAt: Math.floor(Date.now() / 1000) - 86400,
+    sizeBytes: 1380,
+  },
+];
 
 export const api = {
   appInfo: () => live<AppInfo>(() => commands.appInfo(), () => fx.appInfo),
@@ -101,6 +118,39 @@ export const api = {
     live<null>(
       () => commands.setProfileRam(profileId, ramGb),
       () => null,
+    ),
+
+  listSnapshots: (profileId: string) =>
+    live<SnapshotSummary[]>(
+      () => commands.listSnapshots(profileId),
+      () => mockSnapshots.filter((snapshot) => snapshot.profileId === profileId),
+    ),
+
+  createSnapshot: (profileId: string, reason: string) =>
+    live<SnapshotSummary>(
+      () => commands.createSnapshot(profileId, reason),
+      () => {
+        const snapshot: SnapshotSummary = {
+          id: mockSnapshots.length + 1,
+          profileId,
+          reason,
+          createdAt: Math.floor(Date.now() / 1000),
+          sizeBytes: 1460,
+        };
+        mockSnapshots = [snapshot, ...mockSnapshots];
+        return snapshot;
+      },
+    ),
+
+  restoreSnapshot: (snapshotId: number) =>
+    live<ProfileSummary>(
+      () => commands.restoreSnapshot(snapshotId),
+      () => {
+        const snapshot = mockSnapshots.find((item) => item.id === snapshotId);
+        const profile = fx.profiles.find((item) => item.id === snapshot?.profileId);
+        if (!profile) throw new Error(`unknown snapshot ${snapshotId}`);
+        return profile;
+      },
     ),
 
   recentLogs: () =>

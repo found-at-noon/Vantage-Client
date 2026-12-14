@@ -114,9 +114,12 @@
     {
       "id": "time-machine",
       "name": "Time-Machine snapshots",
-      "status": "planned",
-      "note": "No snapshot store or rollback yet. The UI timeline is a preview.",
-      "evidence": { "paths": [], "bindings": [] }
+      "status": "partial",
+      "note": "SQLite snapshots of profile settings and HUD layout with rollback and 20-snapshot retention. Instance files and mods are not captured yet.",
+      "evidence": {
+        "paths": ["crates/vantage-snapshots"],
+        "bindings": ["createSnapshot", "listSnapshots", "restoreSnapshot"]
+      }
     },
     {
       "id": "bundles",

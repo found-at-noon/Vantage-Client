@@ -22,6 +22,7 @@ static APP: OnceLock<tauri::AppHandle> = OnceLock::new();
 /// Long-lived services shared by every command.
 struct Services {
     store: vantage_store::Store,
+    snapshots: vantage_snapshots::SnapshotStore,
     paths: vantage_launch::Paths,
     downloader: vantage_downloader::Downloader,
 }
@@ -247,6 +248,16 @@ pub struct HudSyncStatus {
     pub authenticated: bool,
     pub accepted_widgets: u32,
     pub last_message_bytes: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct SnapshotSummary {
+    pub id: u32,
+    pub profile_id: String,
+    pub reason: String,
+    pub created_at: u32,
+    pub size_bytes: u32,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, specta::Type, tauri_specta::Event)]
@@ -520,6 +531,19 @@ fn list_versions() -> Vec<VersionRow> {
 async fn install_version(version: String) -> Result<u32, UiError> {
     let services = services()?;
     let app = app_handle()?;
+
+    if let Ok(profiles) = services.store.list_profiles() {
+        for profile in profiles {
+            if profile.mc_version == version {
+                let _ = capture_profile_snapshot(
+                    services,
+                    &profile,
+                    &format!("Before install {version}"),
+                );
+            }
+        }
+    }
+
     let installed = vantage_launch::install(
         &services.downloader,
         &services.paths,
@@ -547,6 +571,94 @@ fn recent_logs() -> Vec<GameLogLine> {
         .lock()
         .map(|guard| guard.clone())
         .unwrap_or_default()
+}
+
+fn snapshot_summary(record: &vantage_snapshots::Snapshot) -> SnapshotSummary {
+    SnapshotSummary {
+        id: u32::try_from(record.id).unwrap_or(u32::MAX),
+        profile_id: record.profile_id.clone(),
+        reason: record.reason.clone(),
+        created_at: u32::try_from(record.created_at).unwrap_or(u32::MAX),
+        size_bytes: u32::try_from(record.size_bytes).unwrap_or(u32::MAX),
+    }
+}
+
+fn capture_profile_snapshot(
+    services: &Services,
+    profile: &vantage_store::StoredProfile,
+    reason: &str,
+) -> Result<SnapshotSummary, UiError> {
+    let hud = services
+        .store
+        .hud_layout()
+        .ok()
+        .flatten()
+        .and_then(|encoded| serde_json::from_str(&encoded).ok());
+    let payload = vantage_snapshots::SnapshotPayload {
+        profile: serde_json::to_value(summary_from(profile))
+            .map_err(|err| HostError::Storage(err.to_string()))?,
+        hud,
+    };
+    services
+        .snapshots
+        .create(&profile.id, reason, &payload)
+        .map(|record| snapshot_summary(&record))
+        .map_err(|err| HostError::Storage(err.to_string()).into())
+}
+
+#[tauri::command]
+fn create_snapshot(profile_id: String, reason: String) -> Result<SnapshotSummary, UiError> {
+    let services = services()?;
+    let profile = services
+        .store
+        .profile(&profile_id)
+        .map_err(|err| HostError::Storage(err.to_string()))?;
+    capture_profile_snapshot(services, &profile, &reason)
+}
+
+#[tauri::command]
+fn list_snapshots(profile_id: String) -> Result<Vec<SnapshotSummary>, UiError> {
+    let services = services()?;
+    services
+        .snapshots
+        .list(&profile_id)
+        .map(|records| records.iter().map(snapshot_summary).collect())
+        .map_err(|err| HostError::Storage(err.to_string()).into())
+}
+
+#[tauri::command]
+fn restore_snapshot(snapshot_id: u32) -> Result<ProfileSummary, UiError> {
+    let services = services()?;
+    let payload = services
+        .snapshots
+        .payload(i64::from(snapshot_id))
+        .map_err(|err| HostError::Storage(err.to_string()))?;
+    let summary: ProfileSummary = serde_json::from_value(payload.profile)
+        .map_err(|err| HostError::Storage(err.to_string()))?;
+    let stored = vantage_store::StoredProfile {
+        id: summary.id.clone(),
+        name: summary.name,
+        mc_version: summary.mc_version,
+        loader: summary.loader,
+        ram_gb: summary.ram_gb,
+        hud_preset: summary.hud_preset,
+        last_played: summary.last_played,
+        pinned: summary.pinned,
+    };
+    services
+        .store
+        .replace_profile(&stored)
+        .map_err(|err| HostError::Storage(err.to_string()))?;
+    if let Some(hud) = payload.hud {
+        let encoded =
+            serde_json::to_string(&hud).map_err(|err| HostError::Storage(err.to_string()))?;
+        let _ = services.store.set_hud_layout(&encoded);
+    }
+    let restored = services
+        .store
+        .profile(&stored.id)
+        .map_err(|err| HostError::Storage(err.to_string()))?;
+    Ok(summary_from(&restored))
 }
 
 #[tauri::command]
@@ -729,15 +841,26 @@ fn hud_sync_status() -> HudSyncStatus {
     }
 }
 
-/// Default HUD layout shared by the launcher and the in-game renderer.
+/// HUD layout shared by the launcher and the in-game renderer (persisted in SQLite).
 #[tauri::command]
 fn hud_layout() -> Vec<HudWidgetDto> {
+    if let Ok(services) = services()
+        && let Ok(Some(encoded)) = services.store.hud_layout()
+        && let Ok(layout) = serde_json::from_str(&encoded)
+    {
+        return layout;
+    }
     seed_widgets()
 }
 
-/// Accepts a layout from HUD Studio and reports the serialized wire size.
+/// Accepts a layout from HUD Studio, persists it, and reports the wire size.
 #[tauri::command]
 fn sync_hud_layout(widgets: Vec<HudWidgetDto>) -> HudSyncStatus {
+    if let Ok(services) = services()
+        && let Ok(encoded) = serde_json::to_string(&widgets)
+    {
+        let _ = services.store.set_hud_layout(&encoded);
+    }
     let message = vantage_ipc::HudIpcMessage::SwitchPreset {
         preset_name: format!("custom-{}", widgets.len()),
     };
@@ -988,6 +1111,9 @@ pub fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             list_versions,
             install_version,
             recent_logs,
+            create_snapshot,
+            list_snapshots,
+            restore_snapshot,
             set_profile_ram,
             preflight,
             crash_signatures,
@@ -1031,9 +1157,11 @@ pub fn run() {
 
             let paths = vantage_launch::Paths::new(vantage_launch::Paths::default_root());
             let store = vantage_store::Store::open_default()?;
+            let snapshots = vantage_snapshots::SnapshotStore::open_default()?;
             let downloader = vantage_downloader::Downloader::new(paths.cache_dir())?;
             let _ = SERVICES.set(Services {
                 store,
+                snapshots,
                 paths,
                 downloader,
             });

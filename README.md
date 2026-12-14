@@ -28,11 +28,11 @@ Not an official Minecraft product. Not approved by or associated with Mojang or 
 | ![partial](https://img.shields.io/badge/partial-FBBF24?style=flat-square) | **Crash Doctor** | Signatures and exit-code diagnosis are real. One-click fixes are UI-only and do not mutate the profile yet. |
 | ![partial](https://img.shields.io/badge/partial-FBBF24?style=flat-square) | **HUD Studio (desktop)** | 8px snap grid, 9-point anchors and layout sync exist in the launcher. The in-game overlay is not built. |
 | ![partial](https://img.shields.io/badge/partial-FBBF24?style=flat-square) | **Preflight Guard** | Era-aware Java mapping and runtime/heap checks are real. Loader and mod conflict validation is not implemented. |
+| ![partial](https://img.shields.io/badge/partial-FBBF24?style=flat-square) | **Time-Machine snapshots** | SQLite snapshots of profile settings and HUD layout with rollback and 20-snapshot retention. Instance files and mods are not captured yet. |
 | ![planned](https://img.shields.io/badge/planned-555D70?style=flat-square) | **Contextual auto-profiles** | Rule UI is a preview; server and version triggers are not wired. |
 | ![planned](https://img.shields.io/badge/planned-555D70?style=flat-square) | **Forge and NeoForge installs** | Installer processor pipeline and loader profiles are not implemented. |
 | ![planned](https://img.shields.io/badge/planned-555D70?style=flat-square) | **In-game HUD (Right Shift)** | vantage-hud-core only carries generated token constants today. There is no renderer or JNI bridge. |
 | ![planned](https://img.shields.io/badge/planned-555D70?style=flat-square) | **Microsoft sign-in** | Device-code flow and keyring storage are not implemented. Offline accounts work today. |
-| ![planned](https://img.shields.io/badge/planned-555D70?style=flat-square) | **Time-Machine snapshots** | No snapshot store or rollback yet. The UI timeline is a preview. |
 | ![planned](https://img.shields.io/badge/planned-555D70?style=flat-square) | **Vantage Bundles (VNT-XXXX)** | Share-code validation exists; export and import do not. |
 <!-- FEATURE_STATUS:END -->
 
@@ -126,8 +126,9 @@ pnpm readme:check                 # feature table matches the code
 - **M3 — Real vanilla launch (1.8.9)** ✅
 - **M4 — Fabric loader support (1.21.4)** ✅
 - **M5 — Forge/NeoForge + Microsoft auth** ⏳ *(auth blocked on an Azure public client ID)*
-- **M6 — Time-Machine snapshots + Vantage Bundles** ⏳
-- **M7 — In-game HUD (JNI) + Right Shift overlay + auto-profiles** ⏳
+- **M6 — Time-Machine snapshots (profile + HUD)** ✅ *(partial: instance files/mods pending)*
+- **M7 — Vantage Bundles** ⏳
+- **M8 — In-game HUD (JNI) + Right Shift overlay + auto-profiles** ⏳
 
 **Alpha → Beta** requires: Microsoft sign-in with keyring storage, NeoForge (or Forge) launching,
 working snapshots and bundle import/export, real one-click Crash Doctor fixes, and an in-game HUD

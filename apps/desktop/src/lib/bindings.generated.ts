@@ -15,6 +15,9 @@ export const commands = {
 	/** Downloads a Minecraft version, its libraries and all asset objects. */
 	installVersion: (version: string, options?: InvokeOptions) => __TAURI_INVOKE<number>("install_version", { version }, options),
 	recentLogs: (options?: InvokeOptions) => __TAURI_INVOKE<GameLogLine[]>("recent_logs", undefined, options),
+	createSnapshot: (profileId: string, reason: string, options?: InvokeOptions) => __TAURI_INVOKE<SnapshotSummary>("create_snapshot", { profileId, reason }, options),
+	listSnapshots: (profileId: string, options?: InvokeOptions) => __TAURI_INVOKE<SnapshotSummary[]>("list_snapshots", { profileId }, options),
+	restoreSnapshot: (snapshotId: number, options?: InvokeOptions) => __TAURI_INVOKE<ProfileSummary>("restore_snapshot", { snapshotId }, options),
 	setProfileRam: (profileId: string, ramGb: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_profile_ram", { profileId, ramGb }, options),
 	/** Preflight Guard: validates JRE era, memory and mod load before launch. */
 	preflight: (mcVersion: string, ramGb: number, modCount: number, options?: InvokeOptions) => __TAURI_INVOKE<PreflightReport>("preflight", { mcVersion, ramGb, modCount }, options),
@@ -27,9 +30,9 @@ export const commands = {
 	validateShareCode: (code: string, options?: InvokeOptions) => __TAURI_INVOKE<ShareCodeResult>("validate_share_code", { code }, options),
 	/** Live HUD bridge status shown in HUD Studio's footer. */
 	hudSyncStatus: (options?: InvokeOptions) => __TAURI_INVOKE<HudSyncStatus>("hud_sync_status", undefined, options),
-	/** Default HUD layout shared by the launcher and the in-game renderer. */
+	/** HUD layout shared by the launcher and the in-game renderer (persisted in SQLite). */
 	hudLayout: (options?: InvokeOptions) => __TAURI_INVOKE<HudWidgetDto[]>("hud_layout", undefined, options),
-	/** Accepts a layout from HUD Studio and reports the serialized wire size. */
+	/** Accepts a layout from HUD Studio, persists it, and reports the wire size. */
 	syncHudLayout: (widgets: HudWidgetDto[], options?: InvokeOptions) => __TAURI_INVOKE<HudSyncStatus>("sync_hud_layout", { widgets }, options),
 	/** Launches a profile for real: install, provision Java, spawn, stream logs. */
 	launchProfile: (profileId: string, options?: InvokeOptions) => __TAURI_INVOKE<ProfileSummary>("launch_profile", { profileId }, options),
@@ -220,6 +223,14 @@ export type ProfileSummary = {
 export type ShareCodeResult = {
 	valid: boolean,
 	normalized: string,
+};
+
+export type SnapshotSummary = {
+	id: number,
+	profileId: string,
+	reason: string,
+	createdAt: number,
+	sizeBytes: number,
 };
 
 /**  Stable, redacted error payload returned across the Tauri IPC boundary. */
