@@ -1164,6 +1164,7 @@ a {
 
 .pagination {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
   margin-top: var(--space-4);
@@ -1181,12 +1182,28 @@ a {
   color: var(--text-secondary);
   font-family: var(--font-family-mono);
   font-size: var(--type-caption-size);
+  transition:
+    border-color var(--duration-fast) var(--ease-vantage),
+    background var(--duration-fast) var(--ease-vantage),
+    color var(--duration-fast) var(--ease-vantage);
 }
 
-.page-chip[aria-current="page"] {
-  border-color: var(--accent-default);
-  background: var(--accent-soft);
+.page-chip:not(:disabled):hover {
+  border-color: var(--border-control);
+  background: var(--surface-raised);
   color: var(--text-primary);
+}
+
+.page-chip:disabled {
+  color: var(--text-disabled);
+  cursor: default;
+}
+
+.page-status {
+  padding: 0 var(--space-2);
+  color: var(--text-muted);
+  font-size: var(--type-caption-size);
+  white-space: nowrap;
 }
 
 /* Detail Inspector with Horizontal Underline Tabs */

@@ -99,6 +99,11 @@ export function VersionsScreen({
   }, [versions, query, era]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+
+  useEffect(() => {
+    setPage(1);
+  }, [provider, query, era]);
+
   const safePage = Math.min(page, totalPages);
   const paged = filtered.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
 
@@ -412,26 +417,41 @@ export function VersionsScreen({
           ) : null}
 
           <nav className="pagination" aria-label="Catalogue pages">
-            {Array.from({ length: totalPages }, (_, index) => index + 1).map((num) => (
-              <button
-                key={num}
-                type="button"
-                className="page-chip"
-                aria-current={safePage === num ? "page" : undefined}
-                onClick={() => setPage(num)}
-              >
-                {num}
-              </button>
-            ))}
-            {safePage < totalPages ? (
-              <button
-                type="button"
-                className="page-chip"
-                onClick={() => setPage(safePage + 1)}
-              >
-                Next →
-              </button>
-            ) : null}
+            <button
+              type="button"
+              className="page-chip"
+              disabled={safePage <= 1}
+              onClick={() => setPage(1)}
+            >
+              First
+            </button>
+            <button
+              type="button"
+              className="page-chip"
+              disabled={safePage <= 1}
+              onClick={() => setPage(safePage - 1)}
+            >
+              ← Prev
+            </button>
+            <span className="page-status mono" aria-live="polite">
+              Page {safePage} / {totalPages}
+            </span>
+            <button
+              type="button"
+              className="page-chip"
+              disabled={safePage >= totalPages}
+              onClick={() => setPage(safePage + 1)}
+            >
+              Next →
+            </button>
+            <button
+              type="button"
+              className="page-chip"
+              disabled={safePage >= totalPages}
+              onClick={() => setPage(totalPages)}
+            >
+              Last
+            </button>
           </nav>
         </div>
 
