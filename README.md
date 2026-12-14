@@ -1,94 +1,135 @@
 # Vantage Client
 
-A fast, open-source Minecraft launcher **and** in-game client/HUD for every version from
-1.7.10 to current releases. Built in Rust with a Tauri v2 + React desktop launcher and a
-native OpenGL HUD renderer that runs inside Minecraft.
+![CI](https://github.com/found-at-noon/vantage-client/actions/workflows/ci.yml/badge.svg)
+![License: MIT](https://img.shields.io/badge/license-MIT-2E56FF?style=flat-square)
+![Stage: Alpha](https://img.shields.io/badge/stage-alpha-FBBF24?style=flat-square)
+![Version](https://img.shields.io/badge/version-0.1.0-2E56FF?style=flat-square)
 
-[![License: MIT](https://img.shields.io/badge/license-MIT-4C8DFF.svg)](LICENSE)
+An open-source Minecraft launcher written in Rust, with a Tauri v2 + React desktop UI
+("Cinematic Surface"). **Alpha:** vanilla **1.8.9** installs and launches end to end today.
+Microsoft sign-in, mod loaders, snapshots, bundles and the in-game HUD are **not built yet**.
 
-> **Status:** Milestone 2 — workspace, token pipeline, typed IPC, and the full desktop
-> launcher UI (Home, Versions, HUD Studio, Console, Settings, Accounts).
+Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft.
 
 ---
 
-## Why it exists
+## What actually works today
 
-Most launchers stop at "download and launch". Vantage ships the things every client should
-have by default:
+<!-- FEATURE_STATUS:START -->
+| Status | Feature | What actually works today |
+| :--- | :--- | :--- |
+| ![shipped](https://img.shields.io/badge/shipped-2E56FF?style=flat-square) | **Cinematic Surface UI** | Frameless top-center navigation, era-keyed hero backdrop, token schema v2, 1200x740 and 1024x640 layouts. |
+| ![shipped](https://img.shields.io/badge/shipped-2E56FF?style=flat-square) | **Live console and safe log export** | Streams stdout/stderr, replays the current session, redacts paths, usernames and tokens by default. |
+| ![shipped](https://img.shields.io/badge/shipped-2E56FF?style=flat-square) | **Local profiles and accounts** | SQLite profiles and offline accounts in %APPDATA%\Vantage. No account required to launch. |
+| ![shipped](https://img.shields.io/badge/shipped-2E56FF?style=flat-square) | **Per-profile memory allocation** | RAM is persisted in SQLite and applied to the JVM -Xmx flag on launch. |
+| ![shipped](https://img.shields.io/badge/shipped-2E56FF?style=flat-square) | **Vanilla launch pipeline** | Piston Meta, SHA-1 assets, Temurin 8, JVM spawn and live logs. Verified on 1.8.9. |
+| ![partial](https://img.shields.io/badge/partial-FBBF24?style=flat-square) | **Crash Doctor** | Signatures and exit-code diagnosis are real. One-click fixes are UI-only and do not mutate the profile yet. |
+| ![partial](https://img.shields.io/badge/partial-FBBF24?style=flat-square) | **HUD Studio (desktop)** | 8px snap grid, 9-point anchors and layout sync exist in the launcher. The in-game overlay is not built. |
+| ![partial](https://img.shields.io/badge/partial-FBBF24?style=flat-square) | **Preflight Guard** | Era-aware Java mapping and runtime/heap checks are real. Loader and mod conflict validation is not implemented. |
+| ![planned](https://img.shields.io/badge/planned-555D70?style=flat-square) | **Contextual auto-profiles** | Rule UI is a preview; server and version triggers are not wired. |
+| ![planned](https://img.shields.io/badge/planned-555D70?style=flat-square) | **Fabric, Forge and NeoForge installs** | Loader profiles are rejected at launch; only vanilla and Vantage Core profiles launch. |
+| ![planned](https://img.shields.io/badge/planned-555D70?style=flat-square) | **In-game HUD (Right Shift)** | vantage-hud-core only carries generated token constants today. There is no renderer or JNI bridge. |
+| ![planned](https://img.shields.io/badge/planned-555D70?style=flat-square) | **Microsoft sign-in** | Device-code flow and keyring storage are not implemented. Offline accounts work today. |
+| ![planned](https://img.shields.io/badge/planned-555D70?style=flat-square) | **Time-Machine snapshots** | No snapshot store or rollback yet. The UI timeline is a preview. |
+| ![planned](https://img.shields.io/badge/planned-555D70?style=flat-square) | **Vantage Bundles (VNT-XXXX)** | Share-code validation exists; export and import do not. |
+<!-- FEATURE_STATUS:END -->
 
-| Feature | What it does |
-| :--- | :--- |
-| **Crash Doctor** | Turns JVM stack traces into a plain-English cause plus a one-click fix. |
-| **Preflight Guard** | Isolates Temurin 8/17/21 per era and validates loader, mods and JVM flags before launch. |
-| **Time-Machine snapshots** | Instant, content-addressed rollback before mod updates, loader changes or HUD edits. |
-| **Vantage Bundles** | Share a whole profile as a `VNT-XXXX` code or `.vantage` manifest — manifests only, never JARs. |
-| **Magnetic HUD Studio** | 8px snap grid, 9-point responsive anchors, live sync to the in-game `Right Shift` overlay. |
-| **Contextual auto-profiles** | HUD presets switch themselves from server address or game version. |
-| **Safe log export** | One-click redaction of usernames, home paths and tokens before sharing a log. |
+> The table above is generated from [`docs/feature-status.json`](docs/feature-status.json)
+> and verified against the code by `pnpm readme:check` in CI. It cannot claim a shipped
+> feature whose files or typed IPC bindings are missing.
 
-## Non-negotiables
+## Why Vantage
 
-- **Zero telemetry.** No analytics, no crash auto-upload, no background pings.
-- **Credentials stay in the OS keyring.** Never plaintext on disk, never in logs.
-- **MIT licensed.** Every line is open source and reproducible.
+The design goals are deliberately narrow:
+
+- **Open by default.** MIT licensed, no telemetry, no analytics, no background pings.
+- **Local first.** Profiles, accounts and settings live in SQLite under `%APPDATA%\\Vantage`.
+  No account is required to launch.
+- **Failures are explainable.** Crash Doctor turns JVM output into a plain-English cause.
+  (Detection is real; one-click fixes are not.)
+- **One visual system.** The launcher and the future in-game overlay share
+  [`shared/design-tokens/design-tokens.json`](shared/design-tokens/design-tokens.json).
 
 ## Quick start
 
-Prerequisites: Rust **1.85+**, Node **20+**, pnpm **10**, and WebView2 (preinstalled on
-Windows 11).
+Prerequisites: Rust **1.85+**, Node **20+**, pnpm **10**, WebView2 (preinstalled on Windows 11).
+Verified on Windows; Linux and macOS are untested.
 
 ```bash
 pnpm install
 cargo xtask tokens        # generate CSS + Rust tokens from design-tokens.json
-pnpm dev                  # Tauri dev window (spawns Vite on 127.0.0.1:1420)
+pnpm dev                  # Tauri window (Vite on 127.0.0.1:1420)
 ```
 
-Browser preview (no Rust window, fixtures only). It builds `dist` and serves it on
-`4173`, so it can run while the Tauri dev server owns Vite:
+Browser-only preview (fixtures, no Rust window), served from `dist` on port `4173`:
 
 ```bash
 pnpm preview:ui
 ```
 
+## Verified end to end
+
+The launch path was exercised against real Mojang metadata and assets:
+
+- `1.8.9` install: 766 files, 767 asset objects, every artifact SHA-1 verified.
+- Launch from the desktop UI: Temurin 8 spawned, `Minecraft 1.8.9` reached the title screen,
+  and live logs streamed into Console.
+
 ## Verification
 
 ```bash
-cargo xtask verify-codegen        # token freshness + acyclic DAG invariants
+cargo xtask verify-codegen        # token freshness + acyclic crate DAG
+cargo xtask check-deps
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 pnpm --filter @vantage/desktop typecheck
 pnpm --filter @vantage/desktop build
+pnpm readme:check                 # feature table matches the code
 ```
 
-## Repository map
+## Project layout
 
 | Path | Owns |
 | :--- | :--- |
-| `crates/vantage-core` | Shared domain types, eras, anchors, redaction. |
-| `crates/vantage-{auth,downloader,diagnostics,snapshots,ipc}` | Leaf services (L1). |
-| `crates/vantage-{versions,java,loaders,bundles}` | Domain engines (L2). |
-| `crates/vantage-hud-core` | Native in-game HUD renderer (`cdylib`), OpenGL 2.1 / 3.3+. |
-| `apps/desktop/src-tauri` | Thin Tauri v2 host + typed `tauri-specta` commands. |
-| `apps/desktop/src` | React 19 UI, Obsidian Optics design system. |
+| `crates/vantage-core` | Domain types, eras, anchors, redaction. |
+| `crates/vantage-store` | SQLite profiles, accounts and settings. |
+| `crates/vantage-downloader` | HTTP, SHA-1/SHA-256 verification, retries. |
+| `crates/vantage-versions` | Piston Meta, rules, classpath and argv. |
+| `crates/vantage-java` | Isolated Adoptium Temurin runtimes. |
+| `crates/vantage-launch` | Install, native extraction, launch plans. |
+| `crates/vantage-diagnostics` | Crash Doctor signatures and exit diagnosis. |
+| `crates/vantage-{auth,snapshots,bundles,ipc,loaders}` | Contracts for planned slices. |
+| `crates/vantage-hud-core` | Generated token constants (no renderer yet). |
+| `apps/desktop/src-tauri` | Thin Tauri v2 host and typed `tauri-specta` commands. |
+| `apps/desktop/src` | React 19 UI, Cinematic Surface design system. |
 | `shared/design-tokens` | Single source of truth for every visual token. |
 | `xtask` | Pure-Rust codegen and invariant checks. |
-| `docs` | Design system, architecture, ADRs. |
+| `docs` | Design system, architecture, direction and feature status. |
 
 ## Documentation
 
-- [`AGENTS.md`](AGENTS.md) — binding engineering, design and security rules.
-- [`docs/design-system.md`](docs/design-system.md) — Obsidian Optics.
+- [`AGENTS.md`](AGENTS.md) — engineering, design and security rules.
+- [`docs/design-system.md`](docs/design-system.md) — Cinematic Surface tokens and guardrails.
 - [`docs/architecture.md`](docs/architecture.md) — crate DAG, IPC surface, launch flow.
+- [`docs/design-direction.md`](docs/design-direction.md) — Gate 1 direction and trade-offs.
 - [`apps/desktop/README.md`](apps/desktop/README.md) — UI map and codegen workflow.
 
 ## Roadmap
 
 - **M1 — Workspace + token pipeline** ✅
-- **M2 — Desktop launcher UI + typed IPC** ✅
-- **M3 — Real vanilla launch** ✅ *(Piston Meta, SHA-1 downloads, Temurin provisioning, JVM spawn, live logs, Crash Doctor exit diagnosis)*
-  - Next: Microsoft device-code auth, mod loaders, Time-Machine snapshots, bundles.
-- **M4 — In-game HUD bridge (JNI), live HUD sync, auto-profiles**
+- **M2 — Desktop UI + typed IPC** ✅
+- **M3 — Real vanilla launch (1.8.9)** ✅
+- **M4 — Microsoft auth + Fabric/Forge/NeoForge installs** ⏳
+- **M5 — Time-Machine snapshots + Vantage Bundles** ⏳
+- **M6 — In-game HUD (JNI) + Right Shift overlay + auto-profiles** ⏳
+
+**Alpha → Beta** requires: Microsoft sign-in with keyring storage, at least Fabric and NeoForge
+launching, working snapshots and bundle import/export, real one-click Crash Doctor fixes, and
+an in-game HUD that matches HUD Studio. Until then: alpha.
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+MIT — see [`LICENSE`](LICENSE).
+
+Minecraft imagery, if added later, is **not** MIT licensed and must ship with its own notice and
+the Minecraft Usage Guidelines disclaimer. No Mojang assets are included in this repository.

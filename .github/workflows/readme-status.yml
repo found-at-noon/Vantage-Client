@@ -1,0 +1,38 @@
+name: README status
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - docs/feature-status.json
+      - scripts/readme-status.mjs
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  refresh:
+    name: Refresh feature table
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Regenerate feature table
+        run: node scripts/readme-status.mjs
+
+      - name: Commit if changed
+        run: |
+          if [ -z "$(git status --porcelain README.md)" ]; then
+            echo "README already current"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add README.md
+          git commit -m "docs: refresh feature status"
+          git push

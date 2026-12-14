@@ -1,0 +1,133 @@
+{
+  "project": "vantage-client",
+  "stage": "alpha",
+  "updated": "2026-12-14",
+  "features": [
+    {
+      "id": "launch-vanilla",
+      "name": "Vanilla launch pipeline",
+      "status": "shipped",
+      "note": "Piston Meta, SHA-1 assets, Temurin 8, JVM spawn and live logs. Verified on 1.8.9.",
+      "evidence": {
+        "paths": ["crates/vantage-launch", "crates/vantage-versions", "crates/vantage-java"],
+        "bindings": ["launchProfile", "gameLog"]
+      }
+    },
+    {
+      "id": "profiles",
+      "name": "Local profiles and accounts",
+      "status": "shipped",
+      "note": "SQLite profiles and offline accounts in %APPDATA%\\Vantage. No account required to launch.",
+      "evidence": {
+        "paths": ["crates/vantage-store"],
+        "bindings": ["listProfiles", "listAccounts"]
+      }
+    },
+    {
+      "id": "console",
+      "name": "Live console and safe log export",
+      "status": "shipped",
+      "note": "Streams stdout/stderr, replays the current session, redacts paths, usernames and tokens by default.",
+      "evidence": {
+        "paths": ["apps/desktop/src/screens/ConsoleScreen.tsx"],
+        "bindings": ["recentLogs", "redactLog", "gameLog"]
+      }
+    },
+    {
+      "id": "design",
+      "name": "Cinematic Surface UI",
+      "status": "shipped",
+      "note": "Frameless top-center navigation, era-keyed hero backdrop, token schema v2, 1200x740 and 1024x640 layouts.",
+      "evidence": {
+        "paths": [
+          "apps/desktop/src/components/TopHeader.tsx",
+          "apps/desktop/src/components/HeroBackdrop.tsx",
+          "shared/design-tokens/design-tokens.json"
+        ],
+        "bindings": []
+      }
+    },
+    {
+      "id": "memory",
+      "name": "Per-profile memory allocation",
+      "status": "shipped",
+      "note": "RAM is persisted in SQLite and applied to the JVM -Xmx flag on launch.",
+      "evidence": {
+        "paths": ["crates/vantage-store"],
+        "bindings": ["setProfileRam"]
+      }
+    },
+    {
+      "id": "preflight",
+      "name": "Preflight Guard",
+      "status": "partial",
+      "note": "Era-aware Java mapping and runtime/heap checks are real. Loader and mod conflict validation is not implemented.",
+      "evidence": {
+        "paths": ["crates/vantage-java", "crates/vantage-loaders"],
+        "bindings": ["preflight"]
+      }
+    },
+    {
+      "id": "crash-doctor",
+      "name": "Crash Doctor",
+      "status": "partial",
+      "note": "Signatures and exit-code diagnosis are real. One-click fixes are UI-only and do not mutate the profile yet.",
+      "evidence": {
+        "paths": ["crates/vantage-diagnostics"],
+        "bindings": ["crashSignatures", "analyzeLog", "gameDiagnosis"]
+      }
+    },
+    {
+      "id": "hud-studio",
+      "name": "HUD Studio (desktop)",
+      "status": "partial",
+      "note": "8px snap grid, 9-point anchors and layout sync exist in the launcher. The in-game overlay is not built.",
+      "evidence": {
+        "paths": ["apps/desktop/src/components/HudCanvas.tsx"],
+        "bindings": ["hudLayout", "syncHudLayout"]
+      }
+    },
+    {
+      "id": "msa",
+      "name": "Microsoft sign-in",
+      "status": "planned",
+      "note": "Device-code flow and keyring storage are not implemented. Offline accounts work today.",
+      "evidence": { "paths": [], "bindings": [] }
+    },
+    {
+      "id": "loaders",
+      "name": "Fabric, Forge and NeoForge installs",
+      "status": "planned",
+      "note": "Loader profiles are rejected at launch; only vanilla and Vantage Core profiles launch.",
+      "evidence": { "paths": [], "bindings": [] }
+    },
+    {
+      "id": "time-machine",
+      "name": "Time-Machine snapshots",
+      "status": "planned",
+      "note": "No snapshot store or rollback yet. The UI timeline is a preview.",
+      "evidence": { "paths": [], "bindings": [] }
+    },
+    {
+      "id": "bundles",
+      "name": "Vantage Bundles (VNT-XXXX)",
+      "status": "planned",
+      "note": "Share-code validation exists; export and import do not.",
+      "evidence": { "paths": [], "bindings": [] }
+    },
+    {
+      "id": "auto-profiles",
+      "name": "Contextual auto-profiles",
+      "status": "planned",
+      "note": "Rule UI is a preview; server and version triggers are not wired.",
+      "evidence": { "paths": [], "bindings": [] }
+    },
+    {
+      "id": "in-game-hud",
+      "name": "In-game HUD (Right Shift)",
+      "status": "planned",
+      "note": "vantage-hud-core only carries generated token constants today. There is no renderer or JNI bridge.",
+      "evidence": { "paths": [], "bindings": [] }
+    }
+  ]
+}

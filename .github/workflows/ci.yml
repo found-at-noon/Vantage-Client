@@ -55,3 +55,6 @@ jobs:
 
       - name: Build frontend
         run: pnpm --filter @vantage/desktop build
+
+      - name: Verify README feature status
+        run: node scripts/readme-status.mjs --check

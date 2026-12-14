@@ -11,6 +11,8 @@
     "bindings:gen": "cargo xtask bindings",
     "verify:codegen": "cargo xtask verify-codegen",
     "check:deps": "cargo xtask check-deps",
-    "typecheck": "pnpm --filter @vantage/desktop typecheck"
+    "typecheck": "pnpm --filter @vantage/desktop typecheck",
+    "readme:status": "node scripts/readme-status.mjs",
+    "readme:check": "node scripts/readme-status.mjs --check"
   }
 }
