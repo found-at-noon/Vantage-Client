@@ -73,7 +73,11 @@ const block = [
   END,
 ].join("\n");
 
-const readme = readFileSync(readmePath, "utf8");
+const readmeRaw = readFileSync(readmePath, "utf8");
+// Git on Windows may check the file out with CRLF; compare and write in the
+// file's existing line-ending style so CI does not report a false stale table.
+const eol = readmeRaw.includes("\r\n") ? "\r\n" : "\n";
+const readme = readmeRaw.replace(/\r\n/g, "\n");
 const startIndex = readme.indexOf(START);
 const endIndex = readme.indexOf(END);
 
@@ -88,13 +92,15 @@ if (startIndex >= 0 && endIndex > startIndex) {
   }
 }
 
+const output = eol === "\r\n" ? next.replace(/\n/g, "\r\n") : next;
+
 if (checkOnly) {
-  if (next !== readme) {
+  if (output !== readmeRaw) {
     console.error("README feature status is stale. Run: pnpm readme:status");
     process.exit(1);
   }
   console.log("readme-status: up to date");
 } else {
-  writeFileSync(readmePath, next, "utf8");
+  writeFileSync(readmePath, output, "utf8");
   console.log(`readme-status: wrote ${status.features.length} features (stage ${status.stage})`);
 }
