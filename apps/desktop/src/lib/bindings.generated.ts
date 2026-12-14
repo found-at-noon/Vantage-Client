@@ -27,6 +27,8 @@ export const commands = {
 	removePerformancePreset: (profileId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("remove_performance_preset", { profileId }, options),
 	createOrnitheProfile: (options?: InvokeOptions) => __TAURI_INVOKE<ProfileSummary_Serialize>("create_ornithe_profile", undefined, options),
 	installArgentumPreset: (profileId: string, options?: InvokeOptions) => __TAURI_INVOKE<PerformancePresetStatus>("install_argentum_preset", { profileId }, options),
+	exportBundle: (profileId: string, options?: InvokeOptions) => __TAURI_INVOKE<BundleExport>("export_bundle", { profileId }, options),
+	importBundle: (json: string, options?: InvokeOptions) => __TAURI_INVOKE<ProfileSummary_Serialize>("import_bundle", { json }, options),
 	/** Preflight Guard: validates JRE era, memory and mod load before launch. */
 	preflight: (mcVersion: string, ramGb: number, modCount: number, loader: LoaderKind, options?: InvokeOptions) => __TAURI_INVOKE<PreflightReport>("preflight", { mcVersion, ramGb, modCount, loader }, options),
 	/** The shipped Crash Doctor ruleset, rendered in Console. */
@@ -114,6 +116,11 @@ export type AppInfo = {
 	cacheDir: string,
 	snapshotRetention: number,
 	dataDir: string,
+};
+
+export type BundleExport = {
+	code: string,
+	json: string,
 };
 
 export type CheckState = "ok" | "warn" | "error";

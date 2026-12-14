@@ -64,6 +64,7 @@ impl SnapshotStore {
             std::fs::create_dir_all(parent)?;
         }
         let conn = Connection::open(path)?;
+        conn.busy_timeout(std::time::Duration::from_secs(5))?;
         conn.pragma_update(None, "journal_mode", "WAL")?;
         let store = Self {
             conn: Mutex::new(conn),
@@ -215,15 +216,20 @@ pub const fn reason_label(reason: &str) -> &str {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::atomic::{AtomicU64, Ordering};
+
     use super::*;
+
+    static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
 
     fn temp_store() -> SnapshotStore {
         let dir = std::env::temp_dir().join(format!(
-            "vantage-snapshots-test-{}-{}",
+            "vantage-snapshots-test-{}-{}-{}",
             std::process::id(),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
-                .map_or(0, |d| d.as_nanos())
+                .map_or(0, |d| d.as_nanos()),
+            NEXT_TEMP.fetch_add(1, Ordering::Relaxed)
         ));
         SnapshotStore::open(&dir.join("snapshots.db")).unwrap_or_else(|err| panic!("open: {err}"))
     }

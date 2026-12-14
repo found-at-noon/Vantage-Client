@@ -87,6 +87,11 @@ export interface PerformancePresetStatus {
   mods: PerformancePresetMod[];
 }
 
+export interface BundleExport {
+  code: string;
+  json: string;
+}
+
 export interface VersionRow {
   id: string;
   label: string;

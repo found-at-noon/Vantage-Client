@@ -168,9 +168,12 @@
     {
       "id": "bundles",
       "name": "Vantage Bundles (VNT-XXXX)",
-      "status": "planned",
-      "note": "Share-code validation exists; export and import do not.",
-      "evidence": { "paths": [], "bindings": [] }
+      "status": "partial",
+      "note": "Exports and imports .vantage JSON with profile, HUD layout and mod hashes, never JARs. The VNT-XXXX code identifies the file; there is no server-side code lookup. Imported mods re-download on first launch.",
+      "evidence": {
+        "paths": ["crates/vantage-bundles"],
+        "bindings": ["exportBundle", "importBundle"]
+      }
     },
     {
       "id": "auto-profiles",

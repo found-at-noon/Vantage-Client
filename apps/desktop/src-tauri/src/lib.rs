@@ -169,6 +169,13 @@ pub struct RendererStatus {
 
 #[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
+pub struct BundleExport {
+    pub code: String,
+    pub json: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
 pub struct PerformancePresetMod {
     pub slug: String,
     pub version: String,
@@ -964,6 +971,122 @@ async fn install_argentum_preset(profile_id: String) -> Result<PerformancePreset
 }
 
 #[tauri::command]
+fn export_bundle(profile_id: String) -> Result<BundleExport, UiError> {
+    let services = services()?;
+    let profile = services
+        .store
+        .profile(&profile_id)
+        .map_err(|err| HostError::Storage(err.to_string()))?;
+    let hud = services
+        .store
+        .hud_layout()
+        .ok()
+        .flatten()
+        .and_then(|encoded| serde_json::from_str(&encoded).ok());
+    let preset = vantage_mods::preset_status(&mods_dir_for(services, &profile))
+        .ok()
+        .flatten();
+    let bundle = vantage_bundles::Bundle {
+        schema: vantage_bundles::BUNDLE_SCHEMA,
+        name: profile.name,
+        mc_version: profile.mc_version,
+        loader: profile.loader,
+        renderer: profile.renderer,
+        ram_gb: profile.ram_gb,
+        hud_preset: profile.hud_preset,
+        hud,
+        preset: preset.as_ref().map(|status| status.preset.clone()),
+        mods: preset.map_or_else(Vec::new, |status| {
+            status
+                .mods
+                .into_iter()
+                .map(|item| vantage_bundles::BundleMod {
+                    slug: item.slug,
+                    version: item.version,
+                    filename: item.filename,
+                    sha1: item.sha1,
+                })
+                .collect()
+        }),
+    };
+    let (code, json) = vantage_bundles::export(&bundle).map_err(UiError::from)?;
+    Ok(BundleExport { code, json })
+}
+
+#[tauri::command]
+fn import_bundle(json: String) -> Result<ProfileSummary, UiError> {
+    let services = services()?;
+    let bundle = vantage_bundles::import(&json).map_err(UiError::from)?;
+
+    if let Ok(profiles) = services.store.list_profiles() {
+        for profile in profiles {
+            let _ = capture_profile_snapshot(services, &profile, "Before bundle import");
+        }
+    }
+
+    let code = vantage_bundles::code_for(&json).to_ascii_lowercase();
+    let base = format!("bundle-{code}");
+    let mut id = base.clone();
+    let mut suffix = 2;
+    while services.store.profile(&id).is_ok() {
+        id = format!("{base}-{suffix}");
+        suffix += 1;
+    }
+
+    let vantage_bundles::Bundle {
+        name,
+        mc_version,
+        loader,
+        renderer,
+        ram_gb,
+        hud_preset,
+        hud,
+        preset,
+        mods,
+        ..
+    } = bundle;
+    if !mods.is_empty() {
+        let owned: Vec<vantage_mods::PresetMod> = mods
+            .into_iter()
+            .map(|item| vantage_mods::PresetMod {
+                slug: item.slug,
+                version: item.version,
+                filename: item.filename,
+                sha1: item.sha1,
+            })
+            .collect();
+        vantage_mods::write_owned(
+            &services.paths.instances_dir().join(&id).join("mods"),
+            preset.as_deref(),
+            &owned,
+        )
+        .map_err(UiError::from)?;
+    }
+    if let Some(hud) = hud {
+        let encoded =
+            serde_json::to_string(&hud).map_err(|err| HostError::Storage(err.to_string()))?;
+        let _ = services.store.set_hud_layout(&encoded);
+    }
+
+    let profile = vantage_store::StoredProfile {
+        id,
+        name,
+        mc_version,
+        loader,
+        ram_gb,
+        hud_preset,
+        renderer,
+        last_played: "Never".to_owned(),
+        pinned: true,
+    };
+    services
+        .store
+        .insert_profile(&profile)
+        .map_err(|err| HostError::Storage(err.to_string()))?;
+    Ok(summary_from(&profile))
+}
+
+#[tauri::command]
 fn remove_performance_preset(profile_id: String) -> Result<(), UiError> {
     let services = services()?;
     let profile = services
@@ -1451,6 +1574,8 @@ pub fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             remove_performance_preset,
             create_ornithe_profile,
             install_argentum_preset,
+            export_bundle,
+            import_bundle,
             preflight,
             crash_signatures,
             analyze_log,

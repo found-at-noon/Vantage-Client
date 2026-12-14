@@ -1,6 +1,6 @@
 import * as Tabs from "@radix-ui/react-tabs";
 import { Download, History, Play, RotateCcw, Search, Share2 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
 import { CheckRow, Pill, Segmented, Toggle } from "../components/common";
 import { api } from "../lib/ipc";
 import { eraLabels, eraTone, hudLabels } from "../lib/labels";
@@ -23,6 +23,7 @@ interface Props {
   onLaunch: (mcVersion: string) => void;
   onInstall: (version: string) => void;
   onProfileRestored: () => void;
+  onProfileImported: (profile: ProfileSummary) => void;
   onNotify: (message: string) => void;
 }
 
@@ -62,8 +63,10 @@ export function VersionsScreen({
   onLaunch,
   onInstall,
   onProfileRestored,
+  onProfileImported,
   onNotify,
 }: Props) {
+  const importInput = useRef<HTMLInputElement>(null);
   const [provider, setProvider] = useState<Provider>("vantage");
   const [query, setQuery] = useState("");
   const [era, setEra] = useState<EraFilter>("all");
@@ -277,8 +280,57 @@ export function VersionsScreen({
     };
   }, [shareCode]);
 
+  const exportBundle = () => {
+    if (!selectedProfile) {
+      onNotify("No profile exists for this version yet");
+      return;
+    }
+    void api
+      .exportBundle(selectedProfile.id)
+      .then(({ code, json }) => {
+        setShareCode(code);
+        const blob = new Blob([json], { type: "application/json" });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = `${code}.vantage`;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        window.setTimeout(() => URL.revokeObjectURL(url), 0);
+        onNotify(`Exported ${code}`);
+      })
+      .catch((err: unknown) =>
+        onNotify(err instanceof Error ? err.message : "Bundle export failed"),
+      );
+  };
+
+  const importBundleFile = (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    void file
+      .text()
+      .then((json) => api.importBundle(json))
+      .then((profile) => {
+        onProfileRestored();
+        onProfileImported(profile);
+        onNotify(`Imported ${profile.name}`);
+      })
+      .catch((err: unknown) =>
+        onNotify(err instanceof Error ? err.message : "Bundle import failed"),
+      );
+  };
+
   return (
     <div className="page-wrap">
+      <input
+        ref={importInput}
+        type="file"
+        accept=".vantage,application/json"
+        className="hidden"
+        onChange={importBundleFile}
+      />
       <div className="page-header">
         <div>
           <h1 className="page-title">Versions &amp; Profiles</h1>
@@ -290,9 +342,9 @@ export function VersionsScreen({
           <button
             type="button"
             className="btn btn--sm"
-            onClick={() => onNotify("Import accepts a .vantage manifest or VNT-XXXX code")}
+            onClick={() => importInput.current?.click()}
           >
-            <Share2 size={14} /> Import VNT-XXXX
+            <Share2 size={14} /> Import bundle
           </button>
           <button
             type="button"
@@ -810,7 +862,28 @@ export function VersionsScreen({
                     </Pill>
                   </div>
                   <div className="row-sub mono">
-                    Canonical: {shareResult?.normalized ?? "VNT-—"}
+                    Code: {shareResult?.normalized ?? "VNT-—"}
+                  </div>
+                  <div className="chip-row">
+                    <button
+                      type="button"
+                      className="btn btn--primary btn--sm"
+                      disabled={!selectedProfile}
+                      onClick={exportBundle}
+                    >
+                      Export .vantage
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn--sm"
+                      onClick={() => importInput.current?.click()}
+                    >
+                      Import .vantage
+                    </button>
+                  </div>
+                  <div className="row-sub">
+                    The code identifies the bundle. Share the `.vantage` file itself — it contains
+                    profile settings, HUD layout and mod hashes, never JARs.
                   </div>
                 </Tabs.Content>
               </div>

@@ -267,6 +267,14 @@ export default function App() {
               void handleLaunch(profile);
             }}
             onProfileRestored={refreshProfiles}
+            onProfileImported={(profile) => {
+              setProfiles((current) => [
+                profile,
+                ...current.filter((item) => item.id !== profile.id),
+              ]);
+              setActiveId(profile.id);
+              setScreen("home");
+            }}
           />
         );
       case "hud":

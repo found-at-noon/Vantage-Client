@@ -551,27 +551,16 @@ where
                     total: 1,
                     label: phase_label.to_owned(),
                 });
-                let ensured = match preset.preset.as_str() {
-                    "performance" => Some(
-                        vantage_mods::ensure_performance(downloader, &mods_dir, version_id).await,
-                    ),
-                    "argentum" => {
-                        Some(vantage_mods::ensure_argentum(downloader, &mods_dir, version_id).await)
+                match vantage_mods::ensure_owned(downloader, &mods_dir, version_id, loader).await {
+                    Ok(manifest) => {
+                        detail = format!("OpenGL · {label} ({} mods)", manifest.mods.len());
                     }
-                    _ => None,
-                };
-                if let Some(ensured) = ensured {
-                    match ensured {
-                        Ok(manifest) => {
-                            detail = format!("OpenGL · {label} ({} mods)", manifest.mods.len());
-                        }
-                        Err(error) if preference == RendererPreference::Opengl => {
-                            return Err(error.into());
-                        }
-                        Err(error) => {
-                            let _ = vantage_mods::disable_preset(&mods_dir);
-                            detail = format!("OpenGL · {label} unavailable ({error})");
-                        }
+                    Err(error) if preference == RendererPreference::Opengl => {
+                        return Err(error.into());
+                    }
+                    Err(error) => {
+                        let _ = vantage_mods::disable_preset(&mods_dir);
+                        detail = format!("OpenGL · {label} unavailable ({error})");
                     }
                 }
             }

@@ -3,6 +3,7 @@ import * as fx from "./fixtures";
 import type {
   AccountSummary,
   AppInfo,
+  BundleExport,
   CrashSignature,
   DownloadProgress,
   GameDiagnosis,
@@ -170,6 +171,25 @@ export const api = {
         active: true,
         mods: [],
       }),
+    ),
+
+  exportBundle: (profileId: string) =>
+    live<BundleExport>(
+      () => commands.exportBundle(profileId),
+      () => ({
+        code: "VNT-84K2",
+        json: JSON.stringify({ schema: 1, name: "Preview bundle" }, null, 2),
+      }),
+    ),
+
+  importBundle: (json: string) =>
+    live<ProfileSummary>(
+      () => commands.importBundle(json),
+      () => {
+        const parsed = JSON.parse(json) as { name?: string };
+        const base = fx.profiles[0];
+        return { ...base, id: "bundle-preview", name: parsed.name ?? "Imported bundle" };
+      },
     ),
 
   rendererStatus: (

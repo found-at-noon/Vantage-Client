@@ -11,8 +11,9 @@ end to end today, and supported Fabric versions get **Vulkan via VulkanMod** by 
 Fabric profiles can also switch to a one-click **Sodium performance preset**, and
 1.8.9 has a separate **Ornithe + Argentum** FPS profile.
 The Versions catalogue now comes from Mojang's Piston Meta manifest. Microsoft sign-in,
-Forge/NeoForge, bundles and the in-game HUD are **not built yet**; Time-Machine snapshots
-currently cover profile and HUD settings only.
+Forge/NeoForge and the in-game HUD are **not built yet**; Time-Machine snapshots
+currently cover profile and HUD settings only. Bundles are file-based: the `VNT-XXXX`
+code identifies a `.vantage` manifest, which you share as a file.
 
 Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft.
 
@@ -37,11 +38,11 @@ Not an official Minecraft product. Not approved by or associated with Mojang or 
 | ![partial](https://img.shields.io/badge/partial-FBBF24?style=flat-square) | **HUD Studio (desktop)** | 8px snap grid, 9-point anchors and layout sync exist in the launcher. The in-game overlay is not built. |
 | ![partial](https://img.shields.io/badge/partial-FBBF24?style=flat-square) | **Preflight Guard** | Era-aware Java mapping and runtime/heap checks are real. Loader and mod conflict validation is not implemented. |
 | ![partial](https://img.shields.io/badge/partial-FBBF24?style=flat-square) | **Time-Machine snapshots** | SQLite snapshots of profile settings and HUD layout with rollback and 20-snapshot retention. Instance files and mods are not captured yet. |
+| ![partial](https://img.shields.io/badge/partial-FBBF24?style=flat-square) | **Vantage Bundles (VNT-XXXX)** | Exports and imports .vantage JSON with profile, HUD layout and mod hashes, never JARs. The VNT-XXXX code identifies the file; there is no server-side code lookup. Imported mods re-download on first launch. |
 | ![planned](https://img.shields.io/badge/planned-555D70?style=flat-square) | **Contextual auto-profiles** | Rule UI is a preview; server and version triggers are not wired. |
 | ![planned](https://img.shields.io/badge/planned-555D70?style=flat-square) | **Forge and NeoForge installs** | Installer processor pipeline and loader profiles are not implemented. |
 | ![planned](https://img.shields.io/badge/planned-555D70?style=flat-square) | **In-game HUD (Right Shift)** | vantage-hud-core only carries generated token constants today. There is no renderer or JNI bridge. |
 | ![planned](https://img.shields.io/badge/planned-555D70?style=flat-square) | **Microsoft sign-in** | Device-code flow and keyring storage are not implemented. Offline accounts work today. |
-| ![planned](https://img.shields.io/badge/planned-555D70?style=flat-square) | **Vantage Bundles (VNT-XXXX)** | Share-code validation exists; export and import do not. |
 <!-- FEATURE_STATUS:END -->
 
 > The table above is generated from [`docs/feature-status.json`](docs/feature-status.json)
@@ -137,7 +138,7 @@ pnpm readme:check                 # feature table matches the code
 - **M6 — Ornithe + Argentum profile (1.8.9)** ✅ *(Temurin 25, Pylon + OSL + Argentum)*
 - **M7 — Forge/NeoForge + Microsoft auth** ⏳ *(auth blocked on an Azure public client ID)*
 - **M8 — Time-Machine snapshots (profile + HUD)** ✅ *(partial: instance files/mods pending)*
-- **M9 — Vantage Bundles** ⏳
+- **M9 — Vantage Bundles** ✅ *(partial: `.vantage` file sharing; code is a content ID, not a server lookup)*
 - **M10 — In-game HUD (JNI) + Right Shift overlay + auto-profiles** ⏳
 
 **Alpha → Beta** requires: Microsoft sign-in with keyring storage, NeoForge (or Forge) launching,

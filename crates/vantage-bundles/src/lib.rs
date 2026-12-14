@@ -1,10 +1,28 @@
+#![allow(clippy::missing_errors_doc, clippy::must_use_candidate)]
+
+use serde::{Deserialize, Serialize};
+use sha1::{Digest as _, Sha1};
 use thiserror::Error;
-use vantage_core::UiError;
+use vantage_core::{LoaderKind, RendererPreference, UiError};
+
+/// Version of the `.vantage` manifest format.
+pub const BUNDLE_SCHEMA: u32 = 1;
+
+/// Hard cap on a bundle payload; HUD layouts are small and mods are metadata only.
+pub const MAX_BUNDLE_BYTES: usize = 512 * 1024;
 
 #[derive(Debug, Error)]
 pub enum Error {
     #[error("invalid Vantage share code: {0}")]
     InvalidShareCode(String),
+    #[error("bundle schema {0} is not supported")]
+    UnsupportedSchema(u32),
+    #[error("bundle is too large")]
+    TooLarge,
+    #[error("invalid bundle field: {0}")]
+    Invalid(String),
+    #[error("bundle JSON error: {0}")]
+    Json(#[from] serde_json::Error),
     #[error(transparent)]
     Loader(#[from] vantage_loaders::Error),
     #[error(transparent)]
@@ -18,7 +36,9 @@ impl From<Error> for UiError {
         Self {
             code: "BUNDLE_ERROR".to_owned(),
             message: vantage_core::redact(&err.to_string()),
-            remediation: Some("Verify the 6-character code or .vantage manifest file.".to_owned()),
+            remediation: Some(
+                "Export a fresh .vantage bundle from Vantage and try again.".to_owned(),
+            ),
         }
     }
 }
@@ -28,6 +48,36 @@ pub const SHARE_CODE_ALPHABET: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
 /// Prefix printed on every Vantage share code.
 pub const SHARE_CODE_PREFIX: &str = "VNT-";
+
+/// One managed mod reference. JARs are never embedded in a bundle.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BundleMod {
+    pub slug: String,
+    pub version: String,
+    pub filename: String,
+    pub sha1: String,
+}
+
+/// Portable Vantage profile bundle. Contains no copyrighted files.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Bundle {
+    pub schema: u32,
+    pub name: String,
+    pub mc_version: String,
+    pub loader: LoaderKind,
+    pub renderer: RendererPreference,
+    pub ram_gb: u32,
+    pub hud_preset: String,
+    #[serde(default)]
+    pub hud: Option<serde_json::Value>,
+    /// Preset name used by the managed-mod manifest (`performance`, `argentum`, ...).
+    #[serde(default)]
+    pub preset: Option<String>,
+    #[serde(default)]
+    pub mods: Vec<BundleMod>,
+}
 
 /// Normalises user input (`vnt 84k2`, `VNT84K2`) into canonical `VNT-84K2` form.
 #[must_use]
@@ -53,4 +103,170 @@ pub fn is_valid_share_code(input: &str) -> bool {
         .strip_prefix(SHARE_CODE_PREFIX)
         .unwrap_or_default();
     body.len() == 4 && body.bytes().all(|b| SHARE_CODE_ALPHABET.contains(&b))
+}
+
+/// Stable 4-character identifier derived from the bundle payload.
+#[must_use]
+pub fn code_for(payload: &str) -> String {
+    let mut hasher = Sha1::new();
+    hasher.update(payload.as_bytes());
+    let digest = hasher.finalize();
+    let body: String = digest
+        .iter()
+        .take(4)
+        .map(|byte| char::from(SHARE_CODE_ALPHABET[usize::from(byte & 0x1f)]))
+        .collect();
+    format!("{SHARE_CODE_PREFIX}{body}")
+}
+
+/// Serialises and validates a bundle, returning its share code and JSON.
+pub fn export(bundle: &Bundle) -> Result<(String, String), Error> {
+    validate(bundle)?;
+    let json = serde_json::to_string_pretty(bundle)?;
+    if json.len() > MAX_BUNDLE_BYTES {
+        return Err(Error::TooLarge);
+    }
+    let code = code_for(&json);
+    Ok((code, json))
+}
+
+/// Parses and validates a `.vantage` manifest.
+pub fn import(json: &str) -> Result<Bundle, Error> {
+    if json.len() > MAX_BUNDLE_BYTES {
+        return Err(Error::TooLarge);
+    }
+    let bundle: Bundle = serde_json::from_str(json)?;
+    validate(&bundle)?;
+    Ok(bundle)
+}
+
+/// Validates values that cross the bundle boundary.
+pub fn validate(bundle: &Bundle) -> Result<(), Error> {
+    if bundle.schema != BUNDLE_SCHEMA {
+        return Err(Error::UnsupportedSchema(bundle.schema));
+    }
+    if !valid_name(&bundle.name) {
+        return Err(Error::Invalid("name".to_owned()));
+    }
+    if !valid_token(&bundle.mc_version, 32) {
+        return Err(Error::Invalid("mcVersion".to_owned()));
+    }
+    if !(1..=64).contains(&bundle.ram_gb) {
+        return Err(Error::Invalid("ramGb".to_owned()));
+    }
+    if !valid_name(&bundle.hud_preset) {
+        return Err(Error::Invalid("hudPreset".to_owned()));
+    }
+    if let Some(preset) = &bundle.preset
+        && !valid_token(preset, 32)
+    {
+        return Err(Error::Invalid("preset".to_owned()));
+    }
+    if bundle.mods.len() > 256 {
+        return Err(Error::Invalid("mods".to_owned()));
+    }
+    let mut filenames = std::collections::BTreeSet::new();
+    for item in &bundle.mods {
+        if !valid_token(&item.slug, 64) {
+            return Err(Error::Invalid(format!("mods.{}.slug", item.slug)));
+        }
+        if !valid_name(&item.version) {
+            return Err(Error::Invalid(format!("mods.{}.version", item.slug)));
+        }
+        if !valid_jar_name(&item.filename) {
+            return Err(Error::Invalid(format!("mods.{}.filename", item.slug)));
+        }
+        if !is_sha1(&item.sha1) {
+            return Err(Error::Invalid(format!("mods.{}.sha1", item.slug)));
+        }
+        if !filenames.insert(item.filename.as_str()) {
+            return Err(Error::Invalid("duplicate mod filename".to_owned()));
+        }
+    }
+    Ok(())
+}
+
+fn valid_name(value: &str) -> bool {
+    let trimmed = value.trim();
+    !trimmed.is_empty() && trimmed.len() <= 80 && !trimmed.chars().any(char::is_control)
+}
+
+fn valid_token(value: &str, max: usize) -> bool {
+    !value.is_empty()
+        && value.len() <= max
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_'))
+}
+
+fn valid_jar_name(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 128
+        && value.to_ascii_lowercase().ends_with(".jar")
+        && !value.contains(['/', '\\', ':'])
+        && !value.starts_with('.')
+}
+
+fn is_sha1(value: &str) -> bool {
+    value.len() == 40 && value.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn bundle() -> Bundle {
+        Bundle {
+            schema: BUNDLE_SCHEMA,
+            name: "Hypixel 1.8.9 · Argentum".to_owned(),
+            mc_version: "1.8.9".to_owned(),
+            loader: LoaderKind::Ornithe,
+            renderer: RendererPreference::Opengl,
+            ram_gb: 3,
+            hud_preset: "Minimal PvP".to_owned(),
+            hud: Some(serde_json::json!([{ "id": "fps" }])),
+            preset: Some("argentum".to_owned()),
+            mods: vec![BundleMod {
+                slug: "argentum".to_owned(),
+                version: "1.2.0".to_owned(),
+                filename: "argentum-1.2.0.jar".to_owned(),
+                sha1: "8a2d0f315cac1daca0beaa7e5507f0f11c846ff0".to_owned(),
+            }],
+        }
+    }
+
+    #[test]
+    fn round_trips_and_derives_a_code() {
+        let original = bundle();
+        let (code, json) = export(&original).unwrap_or_else(|err| panic!("export: {err}"));
+        assert!(is_valid_share_code(&code));
+        assert_eq!(code, code_for(&json));
+        let decoded = import(&json).unwrap_or_else(|err| panic!("import: {err}"));
+        assert_eq!(decoded, original);
+    }
+
+    #[test]
+    fn rejects_path_traversal_and_bad_hashes() {
+        let mut bad = bundle();
+        bad.mods[0].filename = "../evil.jar".to_owned();
+        assert!(import(&serde_json::to_string(&bad).unwrap_or_default()).is_err());
+
+        let mut bad = bundle();
+        bad.mods[0].sha1 = "nope".to_owned();
+        assert!(import(&serde_json::to_string(&bad).unwrap_or_default()).is_err());
+    }
+
+    #[test]
+    fn rejects_unsupported_schema() {
+        let mut bad = bundle();
+        bad.schema = 99;
+        assert!(matches!(validate(&bad), Err(Error::UnsupportedSchema(99))));
+    }
+
+    #[test]
+    fn normalizes_existing_codes() {
+        assert_eq!(normalize_share_code("vnt 84k2"), "VNT-84K2");
+        assert!(is_valid_share_code("VNT-84K2"));
+        assert!(!is_valid_share_code("VNT-0O1I"));
+    }
 }

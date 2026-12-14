@@ -35,6 +35,15 @@ pub enum Error {
         mc_version: String,
         loader: LoaderKind,
     },
+    #[error("{project} {version} is not published for Minecraft {mc_version} on {loader:?}")]
+    VersionMissing {
+        project: String,
+        version: String,
+        mc_version: String,
+        loader: LoaderKind,
+    },
+    #[error("preset manifest has no mods")]
+    EmptyPreset,
     #[error("VulkanMod is not available for this version or loader")]
     Unsupported,
     #[error("the performance preset is not available for this version or loader")]
@@ -220,12 +229,12 @@ pub async fn latest_vulkan(
     Ok(build)
 }
 
-async fn latest_project(
+async fn project_entries(
     downloader: &vantage_downloader::Downloader,
     slug: &str,
     mc_version: &str,
     loader: LoaderKind,
-) -> Result<ModBuild, Error> {
+) -> Result<Vec<ModrinthVersion>, Error> {
     let loader_key = match loader {
         LoaderKind::Ornithe => "ornithe",
         LoaderKind::Quilt => "quilt",
@@ -234,34 +243,73 @@ async fn latest_project(
     let url = format!(
         "{MODRINTH}/project/{slug}/version?game_versions=%5B%22{mc_version}%22%5D&loaders=%5B%22{loader_key}%22%5D"
     );
-    let entries: Vec<ModrinthVersion> = downloader.json(&url).await?;
+    Ok(downloader.json(&url).await?)
+}
+
+fn entry_build(slug: &str, entry: ModrinthVersion, filename: Option<&str>) -> Option<ModBuild> {
+    let file = entry
+        .files
+        .iter()
+        .find(|file| file.primary)
+        .or_else(|| entry.files.first())?;
+    let sha1 = file.hashes.sha1.clone()?;
+    Some(ModBuild {
+        slug: slug.to_owned(),
+        name: format!("{slug} {}", entry.version_number),
+        version: entry.version_number,
+        filename: filename.map_or_else(|| file.filename.clone(), str::to_owned),
+        url: file.url.clone(),
+        sha1,
+    })
+}
+
+fn matches_version(entry: &ModrinthVersion, mc_version: &str, loader: LoaderKind) -> bool {
+    let loader_key = match loader {
+        LoaderKind::Ornithe => "ornithe",
+        LoaderKind::Quilt => "quilt",
+        _ => "fabric",
+    };
+    entry
+        .game_versions
+        .iter()
+        .any(|version| version == mc_version)
+        && entry.loaders.iter().any(|name| name == loader_key)
+}
+
+async fn latest_project(
+    downloader: &vantage_downloader::Downloader,
+    slug: &str,
+    mc_version: &str,
+    loader: LoaderKind,
+) -> Result<ModBuild, Error> {
+    let entries = project_entries(downloader, slug, mc_version, loader).await?;
     entries
         .into_iter()
-        .find(|entry| {
-            entry
-                .game_versions
-                .iter()
-                .any(|version| version == mc_version)
-                && entry.loaders.iter().any(|name| name == loader_key)
-        })
-        .and_then(|entry| {
-            let file = entry
-                .files
-                .iter()
-                .find(|file| file.primary)
-                .or_else(|| entry.files.first())?;
-            let sha1 = file.hashes.sha1.clone()?;
-            Some(ModBuild {
-                slug: slug.to_owned(),
-                name: format!("{slug} {}", entry.version_number),
-                version: entry.version_number,
-                filename: file.filename.clone(),
-                url: file.url.clone(),
-                sha1,
-            })
-        })
+        .find(|entry| matches_version(entry, mc_version, loader))
+        .and_then(|entry| entry_build(slug, entry, None))
         .ok_or_else(|| Error::NoBuild {
             project: slug.to_owned(),
+            mc_version: mc_version.to_owned(),
+            loader,
+        })
+}
+
+async fn exact_project(
+    downloader: &vantage_downloader::Downloader,
+    slug: &str,
+    version: &str,
+    mc_version: &str,
+    loader: LoaderKind,
+    filename: &str,
+) -> Result<ModBuild, Error> {
+    let entries = project_entries(downloader, slug, mc_version, loader).await?;
+    entries
+        .into_iter()
+        .find(|entry| entry.version_number == version && matches_version(entry, mc_version, loader))
+        .and_then(|entry| entry_build(slug, entry, Some(filename)))
+        .ok_or_else(|| Error::VersionMissing {
+            project: slug.to_owned(),
+            version: version.to_owned(),
             mc_version: mc_version.to_owned(),
             loader,
         })
@@ -369,6 +417,57 @@ async fn ensure_preset(
     }
     for item in &manifest.mods {
         remove_if_exists(&disabled_dir(mods_dir).join(&item.filename))?;
+    }
+    write_manifest(mods_dir, &manifest)?;
+    Ok(manifest)
+}
+
+/// Writes an ownership manifest for an imported bundle without downloading jars.
+pub fn write_owned(mods_dir: &Path, preset: Option<&str>, mods: &[PresetMod]) -> Result<(), Error> {
+    std::fs::create_dir_all(mods_dir).map_err(|source| Error::Io {
+        path: mods_dir.display().to_string(),
+        source,
+    })?;
+    write_manifest(
+        mods_dir,
+        &PresetManifest {
+            schema: 1,
+            preset: preset.unwrap_or("custom").to_owned(),
+            mods: mods.to_vec(),
+        },
+    )
+}
+
+/// Re-downloads the exact mod versions recorded in the manifest.
+pub async fn ensure_owned(
+    downloader: &vantage_downloader::Downloader,
+    mods_dir: &Path,
+    mc_version: &str,
+    loader: LoaderKind,
+) -> Result<PresetManifest, Error> {
+    let Some(manifest) = read_manifest(mods_dir)? else {
+        return Err(Error::EmptyPreset);
+    };
+    if manifest.mods.is_empty() {
+        return Err(Error::EmptyPreset);
+    }
+    std::fs::create_dir_all(mods_dir).map_err(|source| Error::Io {
+        path: mods_dir.display().to_string(),
+        source,
+    })?;
+    for item in &manifest.mods {
+        let mut build = exact_project(
+            downloader,
+            &item.slug,
+            &item.version,
+            mc_version,
+            loader,
+            &item.filename,
+        )
+        .await?;
+        // Trust the bundle's recorded hash, not a mutable Modrinth response.
+        build.sha1.clone_from(&item.sha1);
+        install(downloader, mods_dir, &build).await?;
     }
     write_manifest(mods_dir, &manifest)?;
     Ok(manifest)

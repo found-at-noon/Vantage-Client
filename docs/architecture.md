@@ -30,7 +30,7 @@
 1. **Preflight Guard:** `vantage-loaders` validates selected MC version era → required JRE (`vantage-java`) + loader/mod semver conflicts before launch; surfaces green `Ready` or amber inline fix.
 2. **Crash Doctor:** `vantage-desktop` pipes JVM stdout/stderr + exit code into `vantage-diagnostics` in real time, emitting structured root cause + 1-click fix actions.
 3. **Time-Machine Snapshots:** `vantage-snapshots` records profile + HUD state before version installs and on manual capture; mod updates and bundle imports will hook in when those land.
-4. **Vantage Bundles:** `vantage-bundles` exports/imports Modrinth/CurseForge IDs + SHA hashes + HUD layout without copyrighted JARs.
+4. **Vantage Bundles:** `vantage-bundles` exports/imports profile settings, HUD layout and managed mod coordinates + SHA-1 hashes as `.vantage` JSON, without copyrighted JARs.
 5. **Live HUD Sync & Auto-Profiles:** Desktop HUD Studio and `vantage-hud-core` exchange versioned `HudLayout` updates over authenticated `vantage-ipc`; `vantage-hud-core` auto-switches presets on server address or MC version match.
 
 ## 4. Desktop Frontend (Cinematic Surface v2)
@@ -106,3 +106,12 @@ Events: `download://progress`, `game://log`, `game://state`, `game://diagnosis`.
 - Restore rewrites the profile row and HUD layout, then the UI refreshes.
 - Retention is 20 snapshots per profile; prune runs after each capture.
 - Not captured yet: instance files, mods, worlds. The UI labels this explicitly.
+
+## 8. Vantage Bundles
+
+- `vantage-bundles` defines the versioned `.vantage` JSON schema and validates every imported field.
+- A bundle contains the profile name, Minecraft version, loader, renderer, RAM, HUD preset/layout, and managed mod slugs/versions/filenames/SHA-1s. It never contains JAR bytes.
+- `VNT-XXXX` is a stable code derived from the manifest content, not a server-side lookup key. Share the `.vantage` file itself.
+- Import snapshots every existing profile first, creates a new pinned profile, applies the HUD layout, and writes `mods/.vantage-preset.json` so the mod set is owned by Vantage.
+- On first launch, `vantage-mods::ensure_owned` re-resolves each exact version from Modrinth, downloads it, and verifies the bundle's recorded SHA-1.
+- Imports are bounded to 512 KiB and reject unsafe filenames, duplicate files, bad hashes and unsupported schemas.
