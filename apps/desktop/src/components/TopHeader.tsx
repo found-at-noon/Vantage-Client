@@ -45,7 +45,7 @@ export function TopHeader({
   return (
     <header
       className={overlay ? "top-header top-header--overlay" : "top-header"}
-      data-tauri-drag-region
+      data-tauri-drag-region="deep"
     >
       <button
         type="button"
