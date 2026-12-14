@@ -382,8 +382,32 @@ fn version_row(id: &str, released: &str, installed: bool, pinned: bool) -> Versi
     }
 }
 
+/// Versions the launcher audience actually asks for, most-requested first.
+const POPULAR_VERSIONS: &[&str] = &[
+    "1.21.4", "1.8.9", "1.20.1", "1.20.4", "1.12.2", "1.16.5", "1.18.2", "1.19.2", "1.21.1",
+    "1.7.10", "1.19.4", "1.20.6", "1.20", "1.21", "1.17.1", "1.15.2", "1.14.4", "1.13.2", "1.11.2",
+    "1.10.2", "1.9.4", "1.6.4",
+];
+
+fn popular_rank(version: &str) -> Option<u32> {
+    POPULAR_VERSIONS
+        .iter()
+        .position(|candidate| *candidate == version)
+        .and_then(|index| u32::try_from(index).ok())
+}
+
+fn sort_version_rows(rows: &mut [VersionRow]) {
+    rows.sort_by_key(|row| {
+        (
+            !row.installed,
+            popular_rank(&row.id).unwrap_or(u32::MAX),
+            row.era == McEra::Snapshot,
+        )
+    });
+}
+
 fn seed_versions() -> Vec<VersionRow> {
-    vec![
+    let mut rows = vec![
         version_row("1.21.4", "Dec 2024", true, true),
         version_row("1.21.1", "Aug 2024", false, false),
         version_row("1.20.6", "Apr 2024", false, false),
@@ -394,7 +418,9 @@ fn seed_versions() -> Vec<VersionRow> {
         version_row("1.12.2", "Sep 2017", true, true),
         version_row("1.8.9", "Dec 2015", true, true),
         version_row("1.7.10", "Jun 2014", false, false),
-    ]
+    ];
+    sort_version_rows(&mut rows);
+    rows
 }
 
 fn seed_widgets() -> Vec<HudWidgetDto> {
@@ -609,8 +635,9 @@ async fn list_versions() -> Vec<VersionRow> {
             row
         })
         .collect();
-    // Keep full releases ahead of snapshots; the UI keeps installed rows on top.
-    rows.sort_by_key(|row| row.era == McEra::Snapshot);
+    // Installed first, then curated popular versions, then full releases before
+    // snapshots. The manifest order is preserved inside each group.
+    sort_version_rows(&mut rows);
     rows
 }
 

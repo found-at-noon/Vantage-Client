@@ -283,7 +283,7 @@ export function VersionsScreen({
         <div>
           <h1 className="page-title">Versions &amp; Profiles</h1>
           <p className="page-sub">
-            Mojang's full release and snapshot catalogue · isolated Temurin runtimes · Time-Machine protected
+            Mojang's full release and snapshot catalogue · popular versions first · isolated Temurin runtimes
           </p>
         </div>
         <div className="chip-row">
