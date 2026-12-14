@@ -128,7 +128,7 @@ Every color, surface, scrim, border, typography step, spacing unit, layout dimen
   },
   "layout_px": {
     "window-default-width": 1200.0,
-    "window-default-height": 740.0,
+    "window-default-height": 827.0,
     "window-min-width": 1024.0,
     "window-min-height": 640.0,
     "header-height": 56.0,
@@ -182,7 +182,7 @@ Each rule is concrete, mechanically checkable, and backed by an engineering or u
    - *Rationale:* Prevents horizontal digit jitter during live downloads and gameplay profiling.
 7. **WebView2 60fps Motion Budget:** Animate `transform` and `opacity` only; zero animated `backdrop-filter`; static blur is restricted to small-radius overlays (`≤ 14px`) and the frameless header; route transitions `≤ 180ms`; honor `prefers-reduced-motion` and the in-app Reduce Animations toggle.
    - *Rationale:* Effects that are free in native Skia (OneLauncher) stall integrated GPUs when animated in Chromium/WebView2.
-8. **Dual-Viewport No-Overflow Guarantee:** Every screen must render at both `1200×740` and `1024×640` with zero horizontal scroll (`scrollWidth <= clientWidth`) and zero clipped primary actions.
+8. **Dual-Viewport No-Overflow Guarantee:** Every screen must render at both `1200×827` and `1024×640` with zero horizontal scroll (`scrollWidth <= clientWidth`) and zero clipped primary actions.
    - *Rationale:* `1024×640` is the declared Tauri `minWidth × minHeight`; layouts that only work at `1440px` break on laptops.
 
 ---

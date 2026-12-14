@@ -1,4 +1,4 @@
-/* @generated sha256:cdb20d108535f9b4bbfbe73e2600ff905d516c1b9833d22b04fbfcc860c52376 */
+/* @generated sha256:0fc9ec15e7f936e36a5910873975071ee70ca88b4c729824c95d7e9183ff1b4f */
 /* Source: shared/design-tokens/design-tokens.json (Vantage Client — Cinematic Surface schema v2 / v2.0.0) — DO NOT EDIT MANUALLY */
 
 @theme {
@@ -172,9 +172,11 @@
   --layout-ingame-modal-width: 880px;
   --layout-inspector-width: 360px;
   --layout-inspector-width-compact: 316px;
+  --layout-scrollbar-inset: 3px;
+  --layout-scrollbar-width: 10px;
   --layout-settings-form-max-width: 720px;
   --layout-settings-nav-width: 208px;
-  --layout-window-default-height: 740px;
+  --layout-window-default-height: 827px;
   --layout-window-default-width: 1200px;
   --layout-window-min-height: 640px;
   --layout-window-min-width: 1024px;

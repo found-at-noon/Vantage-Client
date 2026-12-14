@@ -158,9 +158,11 @@
   },
   "layout_px": {
     "window-default-width": 1200.0,
-    "window-default-height": 740.0,
+    "window-default-height": 827.0,
     "window-min-width": 1024.0,
     "window-min-height": 640.0,
+    "scrollbar-width": 10.0,
+    "scrollbar-inset": 3.0,
     "header-height": 56.0,
     "hero-height": 336.0,
     "hero-height-compact": 272.0,

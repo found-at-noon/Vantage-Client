@@ -2,6 +2,7 @@
   "name": "@vantage/desktop",
   "private": true,
   "version": "0.1.0",
+  "description": "Free, open-source Minecraft launcher with Fabric support, Crash Doctor and zero tracking.",
   "type": "module",
   "scripts": {
     "vite:dev": "vite",

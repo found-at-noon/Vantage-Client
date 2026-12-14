@@ -35,7 +35,7 @@ Read `docs/design-system.md` and `docs/architecture.md` before making structural
 - **Contrast & Focus Floor:** Body text `≥ 4.5:1`, large text and interactive control borders (`--border-control`) `≥ 3.0:1`, visible `2px` `--border-focus` keyboard ring on every focusable control.
 - **Mono Tabular Telemetry:** All dynamic numbers (FPS, 1% lows, ping, MB/s, %, RAM, versions, share codes, timestamps) use `--font-family-mono` + `tabular-nums`.
 - **WebView2 60fps Motion Budget:** Animate `transform`/`opacity` only; zero animated `backdrop-filter`; nav transitions `≤ 180ms`; honor `prefers-reduced-motion` and the in-app Reduce Animations toggle.
-- **Dual-Viewport No-Overflow:** Every screen must render cleanly at `1200×740` and `1024×640` with zero horizontal scroll and zero clipped primary CTAs.
+- **Dual-Viewport No-Overflow:** Every screen must render cleanly at `1200×827` and `1024×640` with zero horizontal scroll and zero clipped primary CTAs.
 - **Desktop ↔ In-Game Parity:** Desktop HUD Studio and the in-game `Right Shift` overlay share `design-tokens.json`, `8px` snap grid, 9-point anchors, and live sync over `vantage-ipc`.
 
 ## 4. Security, Privacy & Open-Source Invariants

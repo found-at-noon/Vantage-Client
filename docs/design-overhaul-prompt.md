@@ -96,7 +96,7 @@ Effects that are free in Skia are not free here. Budget explicitly:
 
 - no animated `backdrop-filter` over large areas (static, small-radius blur only)
 - no per-frame CSS filters on the hero; animate `transform`/`opacity` only
-- target 60fps at 1200×740 on integrated graphics; if a card hover costs >4ms,
+- target 60fps at 1200×827 on integrated graphics; if a card hover costs >4ms,
   simplify it
 - respect `prefers-reduced-motion` and a "reduce animations" setting
 
@@ -175,7 +175,7 @@ Write `docs/design-direction.md` containing:
 3. The new guardrail rules replacing AGENTS §3 (each checkable).
 4. Type ramp (5–7 steps, with the pairings actually used).
 5. Palette proof: contrast ratios for body/label/disabled text on each surface.
-6. **Two** specimen screens at 1200×740 and 1024×640 — Home and Versions —
+6. **Two** specimen screens at 1200×827 and 1024×640 — Home and Versions —
    rendered as static HTML using the *real* generated tokens, screenshotted.
 7. An explicit "borrowed / rejected" table: what you took from OneClient, what
    you refused and why (licence, CSP, performance, taste).
@@ -214,7 +214,7 @@ Plus, for every screen you touch:
 - [ ] renders in preview mode (`pnpm preview:ui`) with fixtures, no Tauri
 - [ ] no raw `#hex` / `rgba(` / `px` radius / `px` font-size in `.tsx`
       (`grep -rE "#[0-9a-fA-F]{3,8}|rgba?\(" apps/desktop/src --include=*.tsx` → empty)
-- [ ] at 1200×740 **and** 1024×640: nothing clipped, no horizontal scroll
+- [ ] at 1200×827 **and** 1024×640: nothing clipped, no horizontal scroll
 - [ ] every dynamic number uses mono + `tabular-nums`
 - [ ] visible keyboard focus on every interactive element
 - [ ] contrast ≥ 4.5:1 for body text, ≥ 3:1 for large text and control borders
@@ -250,7 +250,7 @@ Per gate, report in this shape:
 GATE n — <name>
 Changed:   files / tokens / commands
 Deleted:   components and tokens removed (and what replaced them)
-Evidence:  screenshots at 1200×740 and 1024×640
+Evidence:  screenshots at 1200×827 and 1024×640
 Checks:    the §7 commands, with pass/fail
 Risks:     what might look wrong on a 1080p laptop or a 4K display
 Ask:       the one decision you want a human to make

@@ -1,4 +1,4 @@
-// @generated sha256:cdb20d108535f9b4bbfbe73e2600ff905d516c1b9833d22b04fbfcc860c52376
+// @generated sha256:0fc9ec15e7f936e36a5910873975071ee70ca88b4c729824c95d7e9183ff1b4f
 // Source: shared/design-tokens/design-tokens.json (Vantage Client — Cinematic Surface schema v2 / v2.0.0) — DO NOT EDIT MANUALLY
 
 #![allow(dead_code, clippy::all, clippy::pedantic)]
@@ -153,9 +153,11 @@ pub mod layout {
     pub const INGAME_MODAL_WIDTH: f32 = 880.00_f32;
     pub const INSPECTOR_WIDTH: f32 = 360.00_f32;
     pub const INSPECTOR_WIDTH_COMPACT: f32 = 316.00_f32;
+    pub const SCROLLBAR_INSET: f32 = 3.00_f32;
+    pub const SCROLLBAR_WIDTH: f32 = 10.00_f32;
     pub const SETTINGS_FORM_MAX_WIDTH: f32 = 720.00_f32;
     pub const SETTINGS_NAV_WIDTH: f32 = 208.00_f32;
-    pub const WINDOW_DEFAULT_HEIGHT: f32 = 740.00_f32;
+    pub const WINDOW_DEFAULT_HEIGHT: f32 = 827.00_f32;
     pub const WINDOW_DEFAULT_WIDTH: f32 = 1200.00_f32;
     pub const WINDOW_MIN_HEIGHT: f32 = 640.00_f32;
     pub const WINDOW_MIN_WIDTH: f32 = 1024.00_f32;
