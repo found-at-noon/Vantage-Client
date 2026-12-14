@@ -51,8 +51,6 @@ fn app_handle() -> Result<tauri::AppHandle, UiError> {
 pub enum HostError {
     #[error("unknown profile: {0}")]
     UnknownProfile(String),
-    #[error("invalid share code: {0}")]
-    InvalidShareCode(String),
     #[error("hud ipc unavailable: {0}")]
     Ipc(String),
     #[error("core services are still starting")]
@@ -61,6 +59,8 @@ pub enum HostError {
     AlreadyRunning,
     #[error("loader {0} is not installed yet — use a vanilla profile for now")]
     LoaderNotInstalled(String),
+    #[error("invalid input: {0}")]
+    InvalidInput(String),
     #[error("storage error: {0}")]
     Storage(String),
     #[error("could not start Java: {0}")]
@@ -72,19 +72,16 @@ impl From<HostError> for UiError {
         Self {
             code: match err {
                 HostError::UnknownProfile(_) => "PROFILE_NOT_FOUND".to_owned(),
-                HostError::InvalidShareCode(_) => "BUNDLE_INVALID_CODE".to_owned(),
                 HostError::Ipc(_) => "HUD_IPC_ERROR".to_owned(),
                 HostError::NotReady => "SERVICES_NOT_READY".to_owned(),
                 HostError::AlreadyRunning => "ALREADY_RUNNING".to_owned(),
                 HostError::LoaderNotInstalled(_) => "LOADER_NOT_INSTALLED".to_owned(),
+                HostError::InvalidInput(_) => "INVALID_INPUT".to_owned(),
                 HostError::Storage(_) => "STORAGE_ERROR".to_owned(),
                 HostError::Spawn(_) => "LAUNCH_SPAWN_FAILED".to_owned(),
             },
             message: vantage_core::redact(&err.to_string()),
             remediation: match err {
-                HostError::InvalidShareCode(_) => {
-                    Some("Codes look like VNT-84K2 — four characters after the prefix.".to_owned())
-                }
                 HostError::UnknownProfile(_) => {
                     Some("Re-import the profile or create a new one.".to_owned())
                 }
@@ -93,9 +90,11 @@ impl From<HostError> for UiError {
                 }
                 HostError::NotReady => Some("Wait a moment and try again.".to_owned()),
                 HostError::AlreadyRunning => Some("Close the running session first.".to_owned()),
-                HostError::LoaderNotInstalled(_) => {
-                    Some("Use a Vanilla, Vantage Core or Fabric profile in Versions.".to_owned())
-                }
+                HostError::LoaderNotInstalled(_) => Some(
+                    "Use a Vanilla, Vantage Core, Fabric or Ornithe profile in Versions."
+                        .to_owned(),
+                ),
+                HostError::InvalidInput(_) => Some("Check the value and try again.".to_owned()),
                 HostError::Storage(_) => {
                     Some("Check that the Vantage data folder is writable.".to_owned())
                 }
@@ -172,6 +171,14 @@ pub struct RendererStatus {
 pub struct BundleExport {
     pub code: String,
     pub json: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct InstanceMod {
+    pub filename: String,
+    pub enabled: bool,
+    pub managed: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
@@ -253,13 +260,6 @@ pub struct CrashSignatureDto {
     pub fix_label: String,
     pub fix_detail: String,
     pub needles: Vec<String>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
-#[serde(rename_all = "camelCase")]
-pub struct ShareCodeResult {
-    pub valid: bool,
-    pub normalized: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
@@ -523,12 +523,19 @@ fn summary_from(profile: &vantage_store::StoredProfile) -> ProfileSummary {
             .instances_dir()
             .join(&profile.id)
             .join("mods");
-        vantage_mods::preset_status(&mods)
-            .ok()
-            .flatten()
-            .map_or(0, |preset| {
-                u32::try_from(preset.mods.len()).unwrap_or(u32::MAX)
-            })
+        let count = std::fs::read_dir(mods).map_or(0, |entries| {
+            entries
+                .filter_map(Result::ok)
+                .filter(|entry| {
+                    entry
+                        .file_name()
+                        .to_string_lossy()
+                        .to_ascii_lowercase()
+                        .ends_with(".jar")
+                })
+                .count()
+        });
+        u32::try_from(count).unwrap_or(u32::MAX)
     });
     ProfileSummary {
         id: profile.id.clone(),
@@ -1087,6 +1094,159 @@ fn import_bundle(json: String) -> Result<ProfileSummary, UiError> {
 }
 
 #[tauri::command]
+fn create_profile(
+    mc_version: String,
+    loader: LoaderKind,
+    name: String,
+) -> Result<ProfileSummary, UiError> {
+    let services = services()?;
+    let name = name.trim().to_owned();
+    if name.is_empty() || name.len() > 80 {
+        return Err(HostError::InvalidInput("profile name".to_owned()).into());
+    }
+    if !matches!(
+        loader,
+        LoaderKind::Vanilla | LoaderKind::VantageCore | LoaderKind::Fabric | LoaderKind::Ornithe
+    ) {
+        return Err(HostError::InvalidInput(format!("loader {loader:?}")).into());
+    }
+    if mc_version.is_empty()
+        || mc_version.len() > 32
+        || !mc_version
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_'))
+    {
+        return Err(HostError::InvalidInput("Minecraft version".to_owned()).into());
+    }
+
+    let key = match loader {
+        LoaderKind::Fabric => "fabric",
+        LoaderKind::Ornithe => "ornithe",
+        LoaderKind::VantageCore => "vantage-core",
+        _ => "vanilla",
+    };
+    let base = format!("{key}-{}", mc_version.replace(['.', '-', '_'], ""));
+    let mut id = base.clone();
+    let mut suffix = 2;
+    while services.store.profile(&id).is_ok() {
+        id = format!("{base}-{suffix}");
+        suffix += 1;
+    }
+    let era = ease_era(&mc_version);
+    let profile = vantage_store::StoredProfile {
+        id,
+        name,
+        mc_version,
+        loader,
+        ram_gb: if era == McEra::LegacyPvp { 2 } else { 4 },
+        hud_preset: if era == McEra::LegacyPvp {
+            "Minimal PvP".to_owned()
+        } else {
+            "Clean".to_owned()
+        },
+        renderer: RendererPreference::Auto,
+        last_played: "Never".to_owned(),
+        pinned: true,
+    };
+    services
+        .store
+        .insert_profile(&profile)
+        .map_err(|err| HostError::Storage(err.to_string()))?;
+    Ok(summary_from(&profile))
+}
+
+#[tauri::command]
+fn list_mods(profile_id: String) -> Result<Vec<InstanceMod>, UiError> {
+    let services = services()?;
+    let profile = services
+        .store
+        .profile(&profile_id)
+        .map_err(|err| HostError::Storage(err.to_string()))?;
+    let instance = services.paths.instances_dir().join(&profile.id);
+    let managed: std::collections::BTreeSet<String> =
+        vantage_mods::preset_status(&instance.join("mods"))
+            .ok()
+            .flatten()
+            .map_or_else(std::collections::BTreeSet::new, |preset| {
+                preset.mods.into_iter().map(|item| item.filename).collect()
+            });
+    let mut mods = read_mod_dir(&instance.join("mods"), true, &managed);
+    mods.extend(read_mod_dir(
+        &instance.join("mods-disabled"),
+        false,
+        &managed,
+    ));
+    mods.sort_by(|left, right| {
+        right
+            .enabled
+            .cmp(&left.enabled)
+            .then_with(|| left.filename.cmp(&right.filename))
+    });
+    Ok(mods)
+}
+
+fn read_mod_dir(
+    path: &std::path::Path,
+    enabled: bool,
+    managed: &std::collections::BTreeSet<String>,
+) -> Vec<InstanceMod> {
+    std::fs::read_dir(path).map_or_else(
+        |_| Vec::new(),
+        |entries| {
+            entries
+                .filter_map(Result::ok)
+                .filter_map(|entry| {
+                    let filename = entry.file_name().to_string_lossy().to_string();
+                    if !filename.to_ascii_lowercase().ends_with(".jar") {
+                        return None;
+                    }
+                    Some(InstanceMod {
+                        managed: managed.contains(&filename),
+                        filename,
+                        enabled,
+                    })
+                })
+                .collect()
+        },
+    )
+}
+
+#[tauri::command]
+fn open_snapshots_folder() -> Result<(), UiError> {
+    let services = services()?;
+    open_folder(services.paths.root()).map_err(|source| HostError::Spawn(source.to_string()).into())
+}
+
+fn open_folder(path: &std::path::Path) -> std::io::Result<()> {
+    #[cfg(windows)]
+    let mut command = {
+        let mut command = Command::new("explorer.exe");
+        command.arg(path);
+        command
+    };
+    #[cfg(target_os = "macos")]
+    let mut command = {
+        let mut command = Command::new("open");
+        command.arg(path);
+        command
+    };
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let mut command = {
+        let mut command = Command::new("xdg-open");
+        command.arg(path);
+        command
+    };
+    command.spawn().map(|_| ())
+}
+
+#[tauri::command]
+fn verify_java(major: u8) -> bool {
+    SERVICES.get().is_some_and(|services| {
+        vantage_java::is_installed(&services.paths.java_dir(), u32::from(major))
+    })
+}
+
+#[tauri::command]
 fn remove_performance_preset(profile_id: String) -> Result<(), UiError> {
     let services = services()?;
     let profile = services
@@ -1249,14 +1409,6 @@ fn analyze_log(text: String) -> Option<CrashSignatureDto> {
 #[tauri::command]
 fn redact_log(text: String) -> String {
     vantage_core::redact(&text)
-}
-
-#[tauri::command]
-fn validate_share_code(code: String) -> ShareCodeResult {
-    ShareCodeResult {
-        valid: vantage_bundles::is_valid_share_code(&code),
-        normalized: vantage_bundles::normalize_share_code(&code),
-    }
 }
 
 /// Live HUD bridge status shown in HUD Studio's footer.
@@ -1576,11 +1728,14 @@ pub fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             install_argentum_preset,
             export_bundle,
             import_bundle,
+            create_profile,
+            list_mods,
+            open_snapshots_folder,
+            verify_java,
             preflight,
             crash_signatures,
             analyze_log,
             redact_log,
-            validate_share_code,
             hud_sync_status,
             hud_layout,
             sync_hud_layout,

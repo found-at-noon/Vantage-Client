@@ -11,13 +11,13 @@ import type {
   GameStateEvent,
   HudSyncStatus,
   HudWidget,
+  InstanceMod,
   LoaderKind,
   PerformancePresetStatus,
   PreflightReport,
   ProfileSummary,
   RendererPreference,
   RendererStatus,
-  ShareCodeResult,
   SnapshotSummary,
   VersionRow,
 } from "./types";
@@ -89,12 +89,6 @@ export const api = {
     live<string>(
       () => commands.redactLog(text),
       () => text.replace(/[A-Z]:\\Users\\[^\\]+/g, "C:\\Users\\<REDACTED>"),
-    ),
-
-  validateShareCode: (code: string) =>
-    live<ShareCodeResult>(
-      () => commands.validateShareCode(code),
-      () => ({ valid: fx.isValidShareCode(code), normalized: fx.normalizeShareCode(code) }),
     ),
 
   hudSyncStatus: () => live<HudSyncStatus>(() => commands.hudSyncStatus(), () => fx.hudSync),
@@ -191,6 +185,33 @@ export const api = {
         return { ...base, id: "bundle-preview", name: parsed.name ?? "Imported bundle" };
       },
     ),
+
+  createProfile: (mcVersion: string, loader: LoaderKind, name: string) =>
+    live<ProfileSummary>(
+      () => commands.createProfile(mcVersion, loader, name),
+      () => ({
+        ...fx.profiles[0],
+        id: `preview-${mcVersion}`,
+        name,
+        mcVersion,
+        loader,
+      }),
+    ),
+
+  listMods: (profileId: string) =>
+    live<InstanceMod[]>(
+      () => commands.listMods(profileId),
+      () => [
+        { filename: "sodium-fabric-0.6.13+mc1.21.4.jar", enabled: true, managed: true },
+        { filename: "lithium-fabric-0.15.3+mc1.21.4.jar", enabled: true, managed: true },
+        { filename: "old-mod.jar", enabled: false, managed: false },
+      ],
+    ),
+
+  openSnapshotsFolder: () => live<null>(() => commands.openSnapshotsFolder(), () => null),
+
+  verifyJava: (major: number) =>
+    live<boolean>(() => commands.verifyJava(major), () => major !== 25),
 
   rendererStatus: (
     mcVersion: string,

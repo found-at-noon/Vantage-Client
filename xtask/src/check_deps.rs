@@ -69,15 +69,7 @@ fn allowed_workspace_deps() -> BTreeMap<&'static str, &'static [&'static str]> {
             ][..],
         ),
         ("vantage-mods", &["vantage-core", "vantage-downloader"][..]),
-        (
-            "vantage-bundles",
-            &[
-                "vantage-core",
-                "vantage-downloader",
-                "vantage-loaders",
-                "vantage-snapshots",
-            ][..],
-        ),
+        ("vantage-bundles", &["vantage-core"][..]),
         ("vantage-hud-core", &["vantage-core", "vantage-ipc"][..]),
         (
             "vantage-launch",

@@ -273,22 +273,6 @@ export function preflight(
   };
 }
 
-export function normalizeShareCode(input: string): string {
-  const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-  const upper = input.trim().toUpperCase();
-  const withoutPrefix = upper.startsWith("VNT") ? upper.slice(3) : upper;
-  const body = withoutPrefix
-    .split("")
-    .filter((c) => alphabet.includes(c))
-    .join("");
-  return `VNT-${body.slice(0, 4)}`;
-}
-
-export function isValidShareCode(input: string): boolean {
-  const canonical = normalizeShareCode(input);
-  return /^VNT-[A-HJ-NP-Z2-9]{4}$/.test(canonical);
-}
-
 export const logLines: LogLine[] = [
   { time: "00:00:01", level: "vantage", message: "Vantage Client 0.1.0 · OpenGL 3.3 core · HUD bridge ready" },
   { time: "00:00:01", level: "info", message: "[Preflight] Temurin 21 (21.0.5+11) isolated JRE verified" },

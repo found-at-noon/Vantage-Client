@@ -20,7 +20,7 @@
   - `vantage-java` (`core`, `downloader`) — Isolated Adoptium Temurin JREs (Java 8/17/21+), system discovery, GC presets.
   - `vantage-loaders` (`core`, `downloader`, `versions`, `java`) — Loader installers + **Preflight Compatibility Guard**.
   - `vantage-mods` (`core`, `downloader`) - Modrinth metadata, verified mod jars, instance `mods` management, `VulkanMod` resolution and named performance presets.
-  - `vantage-bundles` (`core`, `downloader`, `loaders`, `snapshots`) - `.vantage` JSON manifests + 6-char share codes (zero JARs), automatic pre-import snapshot.
+  - `vantage-bundles` (`core`) - `.vantage` JSON schema, validation and content-derived bundle IDs (zero JARs).
 - **Layer 3 (Entrypoints):**
   - `vantage-launch` (`core`, `downloader`, `versions`, `java`, `loaders`, `mods`) - Resolves a version, downloads it, extracts natives, provisions Temurin, applies the renderer, builds the JVM argv and prepares a launch.
   - `vantage-hud-core` (`core`, `ipc`) — Lean native HUD renderer (`tokio`/`reqwest`/`rusqlite`/`tauri` strictly banned).
@@ -51,13 +51,18 @@
 | :--- | :--- |
 | `app_info` | Build, platform, keyring service, data dir (redacted), IPC protocol. |
 | `list_accounts` | Saved Microsoft accounts (tokens remain in the keyring). |
-| `list_profiles` / `list_versions` | Seed profiles and the 1.7.10 → 1.21.4 version matrix. |
+| `list_profiles` / `list_versions` | SQLite profiles and the Piston Meta release/snapshot catalogue. |
+| `create_profile` / `list_mods` | Create a launchable profile and inspect its active/disabled mod jars. |
+| `set_profile_renderer` / `renderer_status` | Persist and inspect Auto/Vulkan/OpenGL selection. |
+| `install_performance_preset` / `install_argentum_preset` / `remove_performance_preset` | Managed Sodium or Argentum mod sets. |
+| `performance_preset_status` | Current managed preset and exact mod versions. |
+| `export_bundle` / `import_bundle` | `.vantage` profile/HUD/mod metadata exchange (zero JARs). |
+| `open_snapshots_folder` / `verify_java` | Real filesystem and runtime checks used by Settings. |
 | `preflight` | Runtime, memory, mod and loader checks with a `canLaunch` verdict. |
 | `install_version` | Downloads a version, libraries, native classifiers and every asset object (SHA-1 verified). |
 | `set_profile_ram` | Persists the memory allocation for a profile. |
 | `crash_signatures` / `analyze_log` | Crash Doctor ruleset and signature matching. |
 | `redact_log` | One-click scrubbing before a log leaves the host. |
-| `validate_share_code` | Canonical `VNT-XXXX` verification. |
 | `hud_layout` / `sync_hud_layout` / `hud_sync_status` | HUD Studio ↔ in-game bridge contract. |
 | `create_snapshot` / `list_snapshots` / `restore_snapshot` | Time-Machine capture and rollback (profile + HUD). |
 | `launch_profile` | Installs if needed, provisions Java, spawns the JVM and streams logs. |

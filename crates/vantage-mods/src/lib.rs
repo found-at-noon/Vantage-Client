@@ -46,7 +46,7 @@ pub enum Error {
     EmptyPreset,
     #[error("VulkanMod is not available for this version or loader")]
     Unsupported,
-    #[error("the performance preset is not available for this version or loader")]
+    #[error("the requested preset is not available for this version or loader")]
     PresetUnsupported,
     #[error("Vulkan is not available on this system (no Vulkan loader found)")]
     NoRuntime,
@@ -468,6 +468,7 @@ pub async fn ensure_owned(
         // Trust the bundle's recorded hash, not a mutable Modrinth response.
         build.sha1.clone_from(&item.sha1);
         install(downloader, mods_dir, &build).await?;
+        remove_if_exists(&disabled_dir(mods_dir).join(&item.filename))?;
     }
     write_manifest(mods_dir, &manifest)?;
     Ok(manifest)

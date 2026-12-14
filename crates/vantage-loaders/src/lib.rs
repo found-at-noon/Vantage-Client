@@ -48,6 +48,12 @@ struct FabricLoaderInfo {
     stable: bool,
 }
 
+#[derive(Debug, Deserialize)]
+struct OrnitheGenerations {
+    #[serde(rename = "stableIntermediaryGeneration")]
+    stable: u32,
+}
+
 /// Computes the required Java major version for a given Minecraft version string.
 #[must_use]
 pub fn preflight_java_major(mc_version: &str) -> u8 {
@@ -107,7 +113,8 @@ pub async fn latest_ornithe_loader(
     downloader: &vantage_downloader::Downloader,
     game_version: &str,
 ) -> Result<String, Error> {
-    let url = format!("{ORNITHE_META_V3}/versions/fabric-loader/{game_version}");
+    let generation = ornithe_generation(downloader).await?;
+    let url = format!("{ORNITHE_META_V3}/versions/gen{generation}/fabric-loader/{game_version}");
     let entries: Vec<FabricLoaderEntry> = downloader.json(&url).await?;
     entries
         .iter()
@@ -115,6 +122,12 @@ pub async fn latest_ornithe_loader(
         .or_else(|| entries.first())
         .map(|entry| entry.loader.version.clone())
         .ok_or_else(|| Error::NoOrnitheLoader(game_version.to_owned()))
+}
+
+async fn ornithe_generation(downloader: &vantage_downloader::Downloader) -> Result<u32, Error> {
+    let url = format!("{ORNITHE_META_V3}/versions/intermediary_generations");
+    let generations: OrnitheGenerations = downloader.json(&url).await?;
+    Ok(generations.stable)
 }
 
 /// Fetches an Ornithe Gen 2 Fabric profile and flattens it onto the vanilla parent.
@@ -128,13 +141,16 @@ pub async fn ornithe_version(
         Some(version) => version.to_owned(),
         None => latest_ornithe_loader(downloader, game_version).await?,
     };
-    let url =
-        format!("{ORNITHE_META_V3}/versions/fabric-loader/{game_version}/{loader}/profile/json");
+    let generation = ornithe_generation(downloader).await?;
+    let url = format!(
+        "{ORNITHE_META_V3}/versions/gen{generation}/fabric-loader/{game_version}/{loader}/profile/json"
+    );
     let mut profile: VersionJson = downloader.json(&url).await?;
 
     // Gen 2 also upgrades the legacy logging/Math libraries. Without these,
     // Mixin plugins compiled against modern Log4j fail on 1.8.9's 2.0-beta9.
-    let upgrades_url = format!("{ORNITHE_META_V3}/versions/gen2/libraries/{game_version}");
+    let upgrades_url =
+        format!("{ORNITHE_META_V3}/versions/gen{generation}/libraries/{game_version}");
     let upgrades: Vec<Library> = downloader.json(&upgrades_url).await?;
     profile.libraries.extend(upgrades);
 

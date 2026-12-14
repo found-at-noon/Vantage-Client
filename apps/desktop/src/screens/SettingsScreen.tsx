@@ -72,8 +72,6 @@ export function SettingsScreen({
   const [channel, setChannel] = useState<"stable" | "nightly">("stable");
   const [hudFont, setHudFont] = useState<"geist" | "minecraft" | "mono">("geist");
   const [hudRadius, setHudRadius] = useState(6);
-  const [retention, setRetention] = useState(20);
-
   useEffect(() => {
     if (profile) setRam(profile.ramGb);
   }, [profile]);
@@ -215,7 +213,18 @@ export function SettingsScreen({
                       <button
                         type="button"
                         className="btn btn--sm"
-                        onClick={() => onNotify(`Java ${runtime.major} verified (SHA-256 match)`)}
+                        onClick={() => {
+                          void api
+                            .verifyJava(runtime.major)
+                            .then((installed) =>
+                              onNotify(
+                                installed
+                                  ? `Java ${runtime.major} is installed and ready`
+                                  : `Java ${runtime.major} is not installed yet`,
+                              ),
+                            )
+                            .catch(() => onNotify(`Could not check Java ${runtime.major}`));
+                        }}
                       >
                         Re-verify
                       </button>
@@ -286,29 +295,24 @@ export function SettingsScreen({
                 <Pill tone="guide">Content-addressed</Pill>
               </div>
               <div className="card-body flex flex-col gap-4">
-                <SliderRow
-                  label="Snapshots retained per profile"
-                  value={retention}
-                  min={5}
-                  max={50}
-                  step={5}
-                  display={`${retention}`}
-                  onChange={setRetention}
-                />
-                <div>
-                  <div className="flex items-center justify-between row-sub mb-2">
-                    <span>Local storage used</span>
-                    <span className="mono">142 MB / 2.0 GB</span>
-                  </div>
-                  <div className="meter">
-                    <span className="w-1/12" />
-                  </div>
+                <div className="row-sub">
+                  Vantage keeps the newest 20 snapshots per profile in
+                  <span className="mono"> %APPDATA%\Vantage\snapshots.db</span>.
                 </div>
                 <div className="chip-row">
                   <button
                     type="button"
                     className="btn btn--sm"
-                    onClick={() => onNotify("Opened local snapshots folder")}
+                    onClick={() => {
+                      void api
+                        .openSnapshotsFolder()
+                        .then(() => onNotify("Opened the Vantage data folder"))
+                        .catch((err: unknown) =>
+                          onNotify(
+                            err instanceof Error ? err.message : "Could not open the folder",
+                          ),
+                        );
+                    }}
                   >
                     <FolderOpen size={13} /> Open folder
                   </button>

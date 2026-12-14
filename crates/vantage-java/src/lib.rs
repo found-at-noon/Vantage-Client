@@ -80,6 +80,12 @@ struct Package {
     name: String,
 }
 
+/// True when the isolated runtime for `major` is already provisioned.
+#[must_use]
+pub fn is_installed(root: &Path, major: u32) -> bool {
+    find_java(&root.join(format!("temurin-{major}"))).is_some()
+}
+
 /// Ensures `java/<major>` exists and returns the path to its launcher binary.
 pub async fn ensure(
     downloader: &vantage_downloader::Downloader,

@@ -92,6 +92,12 @@ export interface BundleExport {
   json: string;
 }
 
+export interface InstanceMod {
+  filename: string;
+  enabled: boolean;
+  managed: boolean;
+}
+
 export interface VersionRow {
   id: string;
   label: string;
@@ -151,11 +157,6 @@ export interface HudSyncStatus {
   authenticated: boolean;
   acceptedWidgets: number;
   lastMessageBytes: number;
-}
-
-export interface ShareCodeResult {
-  valid: boolean;
-  normalized: string;
 }
 
 export interface DownloadProgress {

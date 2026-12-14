@@ -29,6 +29,10 @@ export const commands = {
 	installArgentumPreset: (profileId: string, options?: InvokeOptions) => __TAURI_INVOKE<PerformancePresetStatus>("install_argentum_preset", { profileId }, options),
 	exportBundle: (profileId: string, options?: InvokeOptions) => __TAURI_INVOKE<BundleExport>("export_bundle", { profileId }, options),
 	importBundle: (json: string, options?: InvokeOptions) => __TAURI_INVOKE<ProfileSummary_Serialize>("import_bundle", { json }, options),
+	createProfile: (mcVersion: string, loader: LoaderKind, name: string, options?: InvokeOptions) => __TAURI_INVOKE<ProfileSummary_Serialize>("create_profile", { mcVersion, loader, name }, options),
+	listMods: (profileId: string, options?: InvokeOptions) => __TAURI_INVOKE<InstanceMod[]>("list_mods", { profileId }, options),
+	openSnapshotsFolder: (options?: InvokeOptions) => __TAURI_INVOKE<null>("open_snapshots_folder", undefined, options),
+	verifyJava: (major: number, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("verify_java", { major }, options),
 	/** Preflight Guard: validates JRE era, memory and mod load before launch. */
 	preflight: (mcVersion: string, ramGb: number, modCount: number, loader: LoaderKind, options?: InvokeOptions) => __TAURI_INVOKE<PreflightReport>("preflight", { mcVersion, ramGb, modCount, loader }, options),
 	/** The shipped Crash Doctor ruleset, rendered in Console. */
@@ -37,7 +41,6 @@ export const commands = {
 	analyzeLog: (text: string, options?: InvokeOptions) => __TAURI_INVOKE<CrashSignatureDto | null>("analyze_log", { text }, options),
 	/** One-click safe log export: strips usernames and home paths. */
 	redactLog: (text: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("redact_log", { text }, options),
-	validateShareCode: (code: string, options?: InvokeOptions) => __TAURI_INVOKE<ShareCodeResult>("validate_share_code", { code }, options),
 	/** Live HUD bridge status shown in HUD Studio's footer. */
 	hudSyncStatus: (options?: InvokeOptions) => __TAURI_INVOKE<HudSyncStatus>("hud_sync_status", undefined, options),
 	/** HUD layout shared by the launcher and the in-game renderer (persisted in SQLite). */
@@ -189,6 +192,12 @@ export type HudWidgetDto = {
 	opacity: number | null,
 };
 
+export type InstanceMod = {
+	filename: string,
+	enabled: boolean,
+	managed: boolean,
+};
+
 /**  Supported mod loader ecosystems. */
 export type LoaderKind = "vantage_core" | "fabric" | "ornithe" | "neo_forge" | "forge" | "quilt" | "vanilla";
 
@@ -280,11 +289,6 @@ export type RendererStatus = {
 	vulkanSupported: boolean,
 	vulkanRuntime: boolean,
 	note: string,
-};
-
-export type ShareCodeResult = {
-	valid: boolean,
-	normalized: string,
 };
 
 export type SnapshotSummary = {

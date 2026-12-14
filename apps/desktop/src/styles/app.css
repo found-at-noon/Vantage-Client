@@ -1097,58 +1097,6 @@ a {
   flex-wrap: wrap;
 }
 
-.provider-seg {
-  display: inline-flex;
-  align-items: center;
-  padding: 3px;
-  border-radius: var(--radius-control);
-  background: var(--surface-card);
-  border: 1px solid var(--border-hairline);
-  gap: 2px;
-}
-
-.provider-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  height: 30px;
-  padding: 0 var(--space-3);
-  border-radius: var(--radius-badge);
-  font-size: var(--type-caption-size);
-  font-weight: 500;
-  color: var(--text-secondary);
-  transition:
-    background var(--duration-fast) var(--ease-vantage),
-    color var(--duration-fast) var(--ease-vantage);
-}
-
-.provider-btn:hover {
-  color: var(--text-primary);
-}
-
-.provider-btn[aria-pressed="true"] {
-  background: var(--surface-raised);
-  color: var(--text-primary);
-}
-
-.provider-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: var(--radius-pill);
-}
-
-.provider-dot--vantage {
-  background: var(--accent-default);
-}
-
-.provider-dot--modrinth {
-  background: var(--provider-modrinth);
-}
-
-.provider-dot--curseforge {
-  background: var(--provider-curseforge);
-}
-
 .versions-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr) var(--layout-inspector-width);

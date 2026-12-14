@@ -10,6 +10,8 @@ import {
 import { HeroBackdrop } from "../components/HeroBackdrop";
 import { LaunchButton } from "../components/LaunchButton";
 import { Pill, StatTile } from "../components/common";
+import { downloadBundle } from "../lib/bundles";
+import { api } from "../lib/ipc";
 import { eraLabels, eraTone, loaderLabels } from "../lib/labels";
 import type { Screen } from "../lib/screens";
 import type { GameDiagnosis, PreflightReport, ProfileSummary } from "../lib/types";
@@ -124,10 +126,20 @@ export function HomeScreen({
             </button>
             <button
               type="button"
-              className="btn btn--ghost btn--sm mono"
-              onClick={() => onNotify("Vantage Bundle ready: VNT-84K2 (manifests only, zero JARs)")}
+              className="btn btn--ghost btn--sm"
+              onClick={() => {
+                void api
+                  .exportBundle(activeProfile.id)
+                  .then(({ code, json }) => {
+                    downloadBundle(code, json);
+                    onNotify(`Exported ${code}`);
+                  })
+                  .catch((err: unknown) =>
+                    onNotify(err instanceof Error ? err.message : "Bundle export failed"),
+                  );
+              }}
             >
-              <Share2 size={14} /> Share VNT-84K2
+              <Share2 size={14} /> Share bundle
             </button>
             <button
               type="button"
@@ -258,13 +270,18 @@ export function HomeScreen({
         {/* Quick-Join & Crash Doctor Health Strip */}
         <section className="home-footer-strip" aria-label="Quick join and diagnostics">
           <div className="server-inline">
-            <span className="eyebrow">Quick Join</span>
+            <span className="eyebrow">Servers · copy address</span>
             {servers.map((server) => (
               <button
                 key={server.host}
                 type="button"
                 className="server-btn"
-                onClick={() => onNotify(`Joining ${server.host} with ${activeProfile.name}`)}
+                onClick={() => {
+                  void navigator.clipboard
+                    .writeText(server.host)
+                    .then(() => onNotify(`Copied ${server.host}`))
+                    .catch(() => onNotify("Could not copy the server address"));
+                }}
               >
                 <span className="ping-dot" aria-hidden="true" />
                 <strong>{server.name}</strong>

@@ -60,12 +60,11 @@ export default function App() {
   };
 
   useEffect(() => {
-    void Promise.all([api.profiles(), api.accounts(), api.appInfo(), api.versions()]).then(
-      ([nextProfiles, nextAccounts, nextInfo, nextVersions]) => {
+    void Promise.all([api.profiles(), api.accounts(), api.appInfo()]).then(
+      ([nextProfiles, nextAccounts, nextInfo]) => {
         setProfiles(nextProfiles);
         setAccounts(nextAccounts);
         setInfo(nextInfo);
-        setVersions(nextVersions);
         setActiveId(
           (current) =>
             current ??
@@ -75,6 +74,8 @@ export default function App() {
         );
       },
     );
+    // The Piston Meta catalogue can take a few seconds; never block the shell.
+    void api.versions().then(setVersions).catch(() => setVersions([]));
   }, []);
 
   const activeProfile = profiles.find((profile) => profile.id === activeId) ?? profiles[0] ?? null;

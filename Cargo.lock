@@ -4013,9 +4013,6 @@ dependencies = [
  "sha1",
  "thiserror 2.0.21",
  "vantage-core",
- "vantage-downloader",
- "vantage-loaders",
- "vantage-snapshots",
 ]
 
 [[package]]

@@ -13,8 +13,6 @@ pub const MAX_BUNDLE_BYTES: usize = 512 * 1024;
 
 #[derive(Debug, Error)]
 pub enum Error {
-    #[error("invalid Vantage share code: {0}")]
-    InvalidShareCode(String),
     #[error("bundle schema {0} is not supported")]
     UnsupportedSchema(u32),
     #[error("bundle is too large")]
@@ -23,12 +21,6 @@ pub enum Error {
     Invalid(String),
     #[error("bundle JSON error: {0}")]
     Json(#[from] serde_json::Error),
-    #[error(transparent)]
-    Loader(#[from] vantage_loaders::Error),
-    #[error(transparent)]
-    Snapshot(#[from] vantage_snapshots::Error),
-    #[error(transparent)]
-    Download(#[from] vantage_downloader::Error),
 }
 
 impl From<Error> for UiError {
@@ -86,7 +78,7 @@ pub fn normalize_share_code(input: &str) -> String {
     let without_prefix = upper.strip_prefix("VNT").unwrap_or(&upper);
     let body: String = without_prefix
         .chars()
-        .filter(|c| SHARE_CODE_ALPHABET.contains(&(*c as u8)))
+        .filter(|c| c.is_ascii() && SHARE_CODE_ALPHABET.contains(&(*c as u8)))
         .collect();
     if body.len() >= 4 {
         format!("{SHARE_CODE_PREFIX}{}", &body[..4])

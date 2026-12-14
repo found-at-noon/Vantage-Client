@@ -1,10 +1,16 @@
 import * as Tabs from "@radix-ui/react-tabs";
 import { Download, History, Play, RotateCcw, Search, Share2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
-import { CheckRow, Pill, Segmented, Toggle } from "../components/common";
+import { CheckRow, Pill, Segmented } from "../components/common";
+import { BundleSharePanel } from "../components/versions/BundleSharePanel";
+import { CataloguePagination } from "../components/versions/CataloguePagination";
+import { ModsPanel } from "../components/versions/ModsPanel";
+import { VersionCard } from "../components/versions/VersionCard";
+import { downloadBundle } from "../lib/bundles";
 import { api } from "../lib/ipc";
-import { eraLabels, eraTone, hudLabels } from "../lib/labels";
+import { eraLabels, eraTone, hudLabels, loaderLabels } from "../lib/labels";
 import type {
+  InstanceMod,
   LoaderKind,
   McEra,
   PerformancePresetStatus,
@@ -12,7 +18,6 @@ import type {
   ProfileSummary,
   RendererPreference,
   RendererStatus,
-  ShareCodeResult,
   SnapshotSummary,
   VersionRow,
 } from "../lib/types";
@@ -27,7 +32,6 @@ interface Props {
   onNotify: (message: string) => void;
 }
 
-type Provider = "vantage" | "modrinth" | "curseforge";
 type EraFilter = "all" | McEra;
 
 const eras: Array<{ value: EraFilter; label: string }> = [
@@ -38,24 +42,17 @@ const eras: Array<{ value: EraFilter; label: string }> = [
   { value: "snapshot", label: "Snapshots" },
 ];
 
-const loaderChoices: Array<{ value: LoaderKind; label: string }> = [
-  { value: "vantage_core", label: "Vantage Core" },
-  { value: "fabric", label: "Fabric" },
-  { value: "ornithe", label: "Ornithe" },
-  { value: "forge", label: "Forge" },
-  { value: "neo_forge", label: "NeoForge" },
-  { value: "quilt", label: "Quilt" },
-];
-
-const sampleMods = [
-  { name: "Sodium", version: "0.6.13", enabled: true, category: "Performance" },
-  { name: "Iris Shaders", version: "1.9.2", enabled: true, category: "Visuals" },
-  { name: "Mod Menu", version: "11.0.3", enabled: true, category: "Utility" },
-  { name: "Lithium", version: "0.14.1", enabled: true, category: "Performance" },
-  { name: "Zoomify", version: "2.14.0", enabled: false, category: "Utility" },
-];
-
 const PAGE_SIZE = 6;
+
+function defaultLoader(version: VersionRow): LoaderKind {
+  if (version.era === "legacy_pvp" && version.loaders.includes("vantage_core")) {
+    return "vantage_core";
+  }
+  if (version.loaders.includes("fabric")) return "fabric";
+  if (version.loaders.includes("ornithe")) return "ornithe";
+  if (version.loaders.includes("vantage_core")) return "vantage_core";
+  return "vanilla";
+}
 
 export function VersionsScreen({
   versions,
@@ -67,18 +64,19 @@ export function VersionsScreen({
   onNotify,
 }: Props) {
   const importInput = useRef<HTMLInputElement>(null);
-  const [provider, setProvider] = useState<Provider>("vantage");
   const [query, setQuery] = useState("");
   const [era, setEra] = useState<EraFilter>("all");
   const [page, setPage] = useState(1);
   const [selectedId, setSelectedId] = useState<string>(
     versions.find((item) => item.id === "1.8.9")?.id ?? versions[0]?.id ?? "1.8.9",
   );
-  const [loader, setLoader] = useState<LoaderKind>("vantage_core");
   const [report, setReport] = useState<PreflightReport | null>(null);
-  const [shareCode, setShareCode] = useState("VNT-84K2");
-  const [shareResult, setShareResult] = useState<ShareCodeResult | null>(null);
-  const [mods, setMods] = useState(sampleMods);
+  const [shareCode, setShareCode] = useState("");
+  const [modFiles, setModFiles] = useState<InstanceMod[]>([]);
+  const [modsLoading, setModsLoading] = useState(false);
+  const [newProfileOpen, setNewProfileOpen] = useState(false);
+  const [newProfileName, setNewProfileName] = useState("");
+  const [newProfileLoader, setNewProfileLoader] = useState<LoaderKind>("vanilla");
   const [snapshots, setSnapshots] = useState<SnapshotSummary[]>([]);
   const [snapshotsLoading, setSnapshotsLoading] = useState(false);
   const [rendererStatus, setRendererStatus] = useState<RendererStatus | null>(null);
@@ -105,7 +103,11 @@ export function VersionsScreen({
 
   useEffect(() => {
     setPage(1);
-  }, [provider, query, era]);
+  }, [query, era]);
+
+  useEffect(() => {
+    setNewProfileOpen(false);
+  }, [selectedId]);
 
   const safePage = Math.min(page, totalPages);
   const paged = filtered.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
@@ -215,6 +217,7 @@ export function VersionsScreen({
       .then((profile) => api.installArgentumPreset(profile.id))
       .then((status) => {
         setArgentumStatus(status);
+        refreshMods();
         onProfileRestored();
         onNotify("Argentum installed · launch Hypixel 1.8.9 · Argentum from Home");
       })
@@ -231,6 +234,7 @@ export function VersionsScreen({
       .removePerformancePreset(ornitheProfile.id)
       .then(() => {
         setArgentumStatus(null);
+        refreshMods();
         onProfileRestored();
         onNotify("Argentum removed");
       })
@@ -257,6 +261,7 @@ export function VersionsScreen({
     void action
       .then((result) => {
         setPresetStatus(next === "performance" ? (result as PerformancePresetStatus) : null);
+        refreshMods();
         onProfileRestored();
         onNotify(
           next === "performance"
@@ -271,14 +276,63 @@ export function VersionsScreen({
   };
 
   useEffect(() => {
+    if (!selectedProfileId) {
+      setModFiles([]);
+      return;
+    }
     let alive = true;
-    void api.validateShareCode(shareCode).then((next) => {
-      if (alive) setShareResult(next);
-    });
+    setModsLoading(true);
+    void api
+      .listMods(selectedProfileId)
+      .then((next) => {
+        if (alive) setModFiles(next);
+      })
+      .finally(() => {
+        if (alive) setModsLoading(false);
+      });
     return () => {
       alive = false;
     };
-  }, [shareCode]);
+  }, [selectedProfileId]);
+
+  const refreshMods = () => {
+    if (!selectedProfileId) {
+      setModFiles([]);
+      return;
+    }
+    void api.listMods(selectedProfileId).then(setModFiles);
+  };
+
+  const copyBundleCode = () => {
+    if (!shareCode) return;
+    void navigator.clipboard
+      .writeText(shareCode)
+      .then(() => onNotify("Bundle code copied"))
+      .catch(() => onNotify("Could not copy the bundle code"));
+  };
+
+  const createProfile = () => {
+    if (!selected) return;
+    void api
+      .createProfile(selected.id, newProfileLoader, newProfileName)
+      .then((profile) => {
+        setNewProfileOpen(false);
+        onProfileRestored();
+        onProfileImported(profile);
+        onNotify(`Created ${profile.name}`);
+      })
+      .catch((err: unknown) =>
+        onNotify(err instanceof Error ? err.message : "Profile creation failed"),
+      );
+  };
+
+  const openNewProfile = () => {
+    if (!selected) return;
+    const loader = defaultLoader(selected);
+    setNewProfileLoader(loader);
+    setNewProfileName(`${selected.id} ${loaderLabels[loader]}`);
+    setNewProfileOpen(true);
+  };
 
   const exportBundle = () => {
     if (!selectedProfile) {
@@ -289,15 +343,7 @@ export function VersionsScreen({
       .exportBundle(selectedProfile.id)
       .then(({ code, json }) => {
         setShareCode(code);
-        const blob = new Blob([json], { type: "application/json" });
-        const url = URL.createObjectURL(blob);
-        const link = document.createElement("a");
-        link.href = url;
-        link.download = `${code}.vantage`;
-        document.body.appendChild(link);
-        link.click();
-        link.remove();
-        window.setTimeout(() => URL.revokeObjectURL(url), 0);
+        downloadBundle(code, json);
         onNotify(`Exported ${code}`);
       })
       .catch((err: unknown) =>
@@ -349,51 +395,69 @@ export function VersionsScreen({
           <button
             type="button"
             className="btn btn--primary btn--sm"
-            onClick={() => onNotify(`Created profile on ${selected?.id ?? "1.8.9"}`)}
+            onClick={openNewProfile}
           >
             + New Profile
           </button>
         </div>
       </div>
 
-      {/* Provider segmented bar + Era chips + Search */}
-      <div className="filter-bar">
-        <div className="provider-seg" role="group" aria-label="Content provider">
-          <button
-            type="button"
-            className="provider-btn"
-            aria-pressed={provider === "vantage"}
-            onClick={() => setProvider("vantage")}
-          >
-            <span className="provider-dot provider-dot--vantage" aria-hidden="true" />
-            Vantage
-          </button>
-          <button
-            type="button"
-            className="provider-btn"
-            aria-pressed={provider === "modrinth"}
-            onClick={() => {
-              setProvider("modrinth");
-              onNotify("Modrinth metadata resolver active");
-            }}
-          >
-            <span className="provider-dot provider-dot--modrinth" aria-hidden="true" />
-            Modrinth
-          </button>
-          <button
-            type="button"
-            className="provider-btn"
-            aria-pressed={provider === "curseforge"}
-            onClick={() => {
-              setProvider("curseforge");
-              onNotify("CurseForge manifest resolver active");
-            }}
-          >
-            <span className="provider-dot provider-dot--curseforge" aria-hidden="true" />
-            CurseForge
-          </button>
+      {newProfileOpen && selected ? (
+        <div className="flat-card card-body mb-4 flex flex-col gap-3">
+          <div>
+            <div className="eyebrow">New profile</div>
+            <div className="row-sub">
+              Creates a local profile for {selected.id}. Only loaders Vantage can launch are
+              available.
+            </div>
+          </div>
+          <input
+            className="input"
+            value={newProfileName}
+            maxLength={80}
+            onChange={(event) => setNewProfileName(event.target.value)}
+            aria-label="New profile name"
+            placeholder="Profile name"
+          />
+          <div className="chip-row" role="group" aria-label="Profile loader">
+            {selected.loaders
+              .filter((kind) =>
+                ["vantage_core", "fabric", "ornithe", "vanilla"].includes(kind),
+              )
+              .map((kind) => (
+                <button
+                  key={kind}
+                  type="button"
+                  className="chip"
+                  aria-pressed={newProfileLoader === kind}
+                  onClick={() => setNewProfileLoader(kind)}
+                >
+                  {loaderLabels[kind]}
+                </button>
+              ))}
+          </div>
+          <div className="chip-row">
+            <button
+              type="button"
+              className="btn btn--primary btn--sm"
+              disabled={!newProfileName.trim()}
+              onClick={createProfile}
+            >
+              Create profile
+            </button>
+            <button
+              type="button"
+              className="btn btn--sm"
+              onClick={() => setNewProfileOpen(false)}
+            >
+              Cancel
+            </button>
+          </div>
         </div>
+      ) : null}
 
+      {/* Era chips + Search */}
+      <div className="filter-bar">
         <div className="chip-row" role="group" aria-label="Minecraft era filter">
           {eras.map((option) => (
             <button
@@ -429,37 +493,14 @@ export function VersionsScreen({
         {/* Left: 3-column 16:9 Art-Wash Release Catalogue */}
         <div>
           <div className="catalogue-grid">
-            {paged.map((version) => {
-              const isSelected = version.id === selected?.id;
-              return (
-                <button
-                  key={version.id}
-                  type="button"
-                  className="art-card"
-                  data-selected={isSelected}
-                  onClick={() => setSelectedId(version.id)}
-                >
-                  <div className={`art-card-wash art-card-wash--${version.era}`} />
-                  <div className="art-card-scrim" />
-                  <div className="art-card-top">
-                    <Pill tone={eraTone(version.era)}>{eraLabels[version.era]}</Pill>
-                    {version.installed ? (
-                      <Pill tone="ready" dot>
-                        Installed
-                      </Pill>
-                    ) : (
-                      <Pill>Available</Pill>
-                    )}
-                  </div>
-                  <div className="art-card-bottom">
-                    <h3 className="art-card-title mono">{version.id}</h3>
-                    <div className="art-card-sub mono">
-                      {version.runtime} · {hudLabels[version.hud]}
-                    </div>
-                  </div>
-                </button>
-              );
-            })}
+            {paged.map((version) => (
+              <VersionCard
+                key={version.id}
+                version={version}
+                selected={version.id === selected?.id}
+                onSelect={() => setSelectedId(version.id)}
+              />
+            ))}
           </div>
 
           {filtered.length === 0 ? (
@@ -468,43 +509,11 @@ export function VersionsScreen({
             </div>
           ) : null}
 
-          <nav className="pagination" aria-label="Catalogue pages">
-            <button
-              type="button"
-              className="page-chip"
-              disabled={safePage <= 1}
-              onClick={() => setPage(1)}
-            >
-              First
-            </button>
-            <button
-              type="button"
-              className="page-chip"
-              disabled={safePage <= 1}
-              onClick={() => setPage(safePage - 1)}
-            >
-              ← Prev
-            </button>
-            <span className="page-status mono" aria-live="polite">
-              Page {safePage} / {totalPages}
-            </span>
-            <button
-              type="button"
-              className="page-chip"
-              disabled={safePage >= totalPages}
-              onClick={() => setPage(safePage + 1)}
-            >
-              Next →
-            </button>
-            <button
-              type="button"
-              className="page-chip"
-              disabled={safePage >= totalPages}
-              onClick={() => setPage(totalPages)}
-            >
-              Last
-            </button>
-          </nav>
+          <CataloguePagination
+            page={safePage}
+            totalPages={totalPages}
+            onPage={setPage}
+          />
         </div>
 
         {/* Right: Sticky 360px Detail Inspector */}
@@ -567,26 +576,21 @@ export function VersionsScreen({
                   </div>
 
                   <div>
-                    <div className="eyebrow mb-2">Mod Loader</div>
-                    <div className="chip-row">
-                      {loaderChoices.map((choice) => {
-                        const supported = selected.loaders.includes(choice.value);
-                        return (
-                          <button
-                            key={choice.value}
-                            type="button"
-                            className="chip"
-                            aria-pressed={loader === choice.value}
-                            disabled={!supported}
-                            onClick={() => {
-                              setLoader(choice.value);
-                              onNotify(`${choice.label} selected for ${selected.id}`);
-                            }}
-                          >
-                            {choice.label}
-                          </button>
-                        );
-                      })}
+                    <div className="eyebrow mb-2">Launchable loaders</div>
+                    <div className="chip-row" role="list" aria-label="Launchable loaders">
+                      {selected.loaders
+                        .filter((kind) =>
+                          ["vantage_core", "fabric", "ornithe", "vanilla"].includes(kind),
+                        )
+                        .map((kind) => (
+                          <span key={kind} className="chip" role="listitem">
+                            {loaderLabels[kind]}
+                          </span>
+                        ))}
+                    </div>
+                    <div className="row-sub mt-1">
+                      Create a profile to choose a loader; Forge, NeoForge and Quilt remain
+                      planned.
                     </div>
                   </div>
 
@@ -744,32 +748,7 @@ export function VersionsScreen({
                 </Tabs.Content>
 
                 <Tabs.Content value="mods" className="flex flex-col gap-2">
-                  <div className="flex items-center justify-between">
-                    <span className="eyebrow">Installed Mods</span>
-                    <Pill mono>{mods.filter((mod) => mod.enabled).length} active</Pill>
-                  </div>
-                  {mods.map((mod) => (
-                    <div key={mod.name} className="module-row">
-                      <div className="min-w-0">
-                        <div className="row-title">{mod.name}</div>
-                        <div className="row-sub mono">
-                          {mod.version} · {mod.category}
-                        </div>
-                      </div>
-                      <Toggle
-                        label={`Toggle ${mod.name}`}
-                        checked={mod.enabled}
-                        onCheckedChange={(next) =>
-                          setMods((current) =>
-                            current.map((item) =>
-                              item.name === mod.name ? { ...item, enabled: next } : item,
-                            ),
-                          )
-                        }
-                      />
-                    </div>
-                  ))}
-                  <div className="row-sub">Every mod toggle writes a Time-Machine snapshot first.</div>
+                  <ModsPanel mods={modFiles} loading={modsLoading} />
                 </Tabs.Content>
 
                 <Tabs.Content value="snapshots" className="flex flex-col gap-3">
@@ -845,46 +824,13 @@ export function VersionsScreen({
                 </Tabs.Content>
 
                 <Tabs.Content value="share" className="flex flex-col gap-3">
-                  <div className="eyebrow">Vantage Bundle (Zero JARs)</div>
-                  <p className="row-sub">
-                    Exports version, loader, Modrinth/CurseForge hashes, and HUD layout. Never bundles copyrighted JARs.
-                  </p>
-                  <div className="flex items-center gap-2">
-                    <input
-                      className="input flex-1 mono uppercase"
-                      value={shareCode}
-                      onChange={(event) => setShareCode(event.target.value)}
-                      aria-label="Vantage bundle share code"
-                      spellCheck={false}
-                    />
-                    <Pill tone={shareResult?.valid ? "ready" : "warn"} dot>
-                      {shareResult?.valid ? "Valid" : "Check"}
-                    </Pill>
-                  </div>
-                  <div className="row-sub mono">
-                    Code: {shareResult?.normalized ?? "VNT-—"}
-                  </div>
-                  <div className="chip-row">
-                    <button
-                      type="button"
-                      className="btn btn--primary btn--sm"
-                      disabled={!selectedProfile}
-                      onClick={exportBundle}
-                    >
-                      Export .vantage
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn--sm"
-                      onClick={() => importInput.current?.click()}
-                    >
-                      Import .vantage
-                    </button>
-                  </div>
-                  <div className="row-sub">
-                    The code identifies the bundle. Share the `.vantage` file itself — it contains
-                    profile settings, HUD layout and mod hashes, never JARs.
-                  </div>
+                  <BundleSharePanel
+                    shareCode={shareCode}
+                    canExport={Boolean(selectedProfile)}
+                    onExport={exportBundle}
+                    onCopy={copyBundleCode}
+                    onImport={() => importInput.current?.click()}
+                  />
                 </Tabs.Content>
               </div>
             </Tabs.Root>
