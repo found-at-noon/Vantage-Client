@@ -66,14 +66,15 @@ Events: `download://progress`, `game://log`, `game://state`, `game://diagnosis`.
 
 ## 5. Real Launch Pipeline (Milestone 3)
 
-1. **Profiles** come from SQLite (`vantage-store`); the UI no longer uses seeded profile objects.
-2. **Resolve** `version_manifest_v2.json` → version JSON (Piston Meta).
-3. **Download** client jar, library artifacts, native classifiers and the asset index, verifying SHA-1 and reusing verified files.
-4. **Loader merge (Fabric/Ornithe):** fetch the loader profile (Fabric Meta or Ornithe Meta v3), flatten it onto the vanilla parent (child `mainClass` wins, arguments append, libraries dedupe by `group:artifact`), and resolve Maven libraries with `.sha1` sidecars when the profile omits a hash. Ornithe Gen 2 additionally appends the `/v3/versions/gen2/libraries/<mc>` logging/Math upgrades and uses Fabric Loader with Calamus mappings.
-5. **Provision** Temurin per era via Adoptium (SHA-256 verified zip, extracted under `java/temurin-<major>`). Ornithe profiles use Temurin 25 so Argentum's `JAVA_25` Mixin config can load.
-6. **Apply the renderer** (see section 6), then prepare the instance dir, extract natives and build argv (legacy `minecraftArguments` or modern `arguments`). JVM profiles that supply only partial `arguments.jvm` still get `-cp` and `-Djava.library.path` injected.
-7. **Spawn** with `CREATE_NO_WINDOW`, pipe stdout/stderr into `game://log`, then emit `game://state` and `game://diagnosis` (Crash Doctor signature on non-zero exit).
-8. **Contributor smoke tool:** `cargo run -p vantage-launch --bin vantage-install -- 1.8.9 --run` installs and launches vanilla 1.8.9 headlessly. Add `--fabric`, `--vulkan` or `--opengl` for the modern path.
+1. **Catalogue:** `list_versions` fetches `version_manifest_v2.json`, maps releases and snapshots to rows, marks installed version jars, and falls back to the local seed list if the manifest is slow or offline.
+2. **Profiles** come from SQLite (`vantage-store`); the UI no longer uses seeded profile objects.
+3. **Resolve** `version_manifest_v2.json` → version JSON (Piston Meta).
+4. **Download** client jar, library artifacts, native classifiers and the asset index, verifying SHA-1 and reusing verified files.
+5. **Loader merge (Fabric/Ornithe):** fetch the loader profile (Fabric Meta or Ornithe Meta v3), flatten it onto the vanilla parent (child `mainClass` wins, arguments append, libraries dedupe by `group:artifact`), and resolve Maven libraries with `.sha1` sidecars when the profile omits a hash. Ornithe Gen 2 additionally appends the `/v3/versions/gen2/libraries/<mc>` logging/Math upgrades and uses Fabric Loader with Calamus mappings.
+6. **Provision** Temurin per era via Adoptium (SHA-256 verified zip, extracted under `java/temurin-<major>`). Ornithe profiles use Temurin 25 so Argentum's `JAVA_25` Mixin config can load.
+7. **Apply the renderer** (see section 6), then prepare the instance dir, extract natives and build argv (legacy `minecraftArguments` or modern `arguments`). JVM profiles that supply only partial `arguments.jvm` still get `-cp` and `-Djava.library.path` injected.
+8. **Spawn** with `CREATE_NO_WINDOW`, pipe stdout/stderr into `game://log`, then emit `game://state` and `game://diagnosis` (Crash Doctor signature on non-zero exit).
+9. **Contributor smoke tool:** `cargo run -p vantage-launch --bin vantage-install -- 1.8.9 --run` installs and launches vanilla 1.8.9 headlessly. Add `--fabric`, `--vulkan` or `--opengl` for the modern path.
 
 ## 6. Renderer Selection (OpenGL / Vulkan)
 

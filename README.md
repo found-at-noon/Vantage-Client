@@ -10,8 +10,9 @@ An open-source Minecraft launcher written in Rust, with a Tauri v2 + React deskt
 end to end today, and supported Fabric versions get **Vulkan via VulkanMod** by default.
 Fabric profiles can also switch to a one-click **Sodium performance preset**, and
 1.8.9 has a separate **Ornithe + Argentum** FPS profile.
-Microsoft sign-in, Forge/NeoForge, bundles and the in-game HUD are **not built yet**;
-Time-Machine snapshots currently cover profile and HUD settings only.
+The Versions catalogue now comes from Mojang's Piston Meta manifest. Microsoft sign-in,
+Forge/NeoForge, bundles and the in-game HUD are **not built yet**; Time-Machine snapshots
+currently cover profile and HUD settings only.
 
 Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft.
 
@@ -29,6 +30,7 @@ Not an official Minecraft product. Not approved by or associated with Mojang or 
 | ![shipped](https://img.shields.io/badge/shipped-2E56FF?style=flat-square) | **Ornithe + Argentum (1.8.9)** | Separate Ornithe Gen 2 1.8.9 profile with OSL, Argentum and Pylon (LWJGL 3), running on Temurin 25. Jars are SHA-1 verified; Argentum is All Rights Reserved and downloaded on demand. Verified on 1.8.9. |
 | ![shipped](https://img.shields.io/badge/shipped-2E56FF?style=flat-square) | **Per-profile memory allocation** | RAM is persisted in SQLite and applied to the JVM -Xmx flag on launch. |
 | ![shipped](https://img.shields.io/badge/shipped-2E56FF?style=flat-square) | **Performance preset (Sodium)** | Fabric 1.16.5+ preset with Sodium, Lithium, FerriteCore, Krypton and Fabric API. Jars are SHA-1 verified and tracked in mods/.vantage-preset.json; Vulkan and the preset disable each other. Verified on 1.21.4. |
+| ![shipped](https://img.shields.io/badge/shipped-2E56FF?style=flat-square) | **Piston Meta version catalogue** | Release and snapshot list from Mojang's manifest with installed detection, pin state and an offline fallback. |
 | ![shipped](https://img.shields.io/badge/shipped-2E56FF?style=flat-square) | **Vanilla launch pipeline** | Piston Meta, SHA-1 assets, Temurin 8, JVM spawn and live logs. Verified on 1.8.9. |
 | ![shipped](https://img.shields.io/badge/shipped-2E56FF?style=flat-square) | **Vulkan renderer (VulkanMod)** | Auto installs and SHA-1 verifies VulkanMod for Fabric/Quilt 1.18.2+ when a Vulkan loader exists; 1.8.9 and 1.12.2 stay OpenGL. Verified on 1.21.4. |
 | ![partial](https://img.shields.io/badge/partial-FBBF24?style=flat-square) | **Crash Doctor** | Signatures and exit-code diagnosis are real. One-click fixes are UI-only and do not mutate the profile yet. |

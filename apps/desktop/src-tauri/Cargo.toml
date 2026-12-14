@@ -23,6 +23,7 @@ specta.workspace = true
 specta-typescript.workspace = true
 tauri-specta.workspace = true
 tauri.workspace = true
+tokio.workspace = true
 
 vantage-auth.workspace = true
 vantage-bundles.workspace = true

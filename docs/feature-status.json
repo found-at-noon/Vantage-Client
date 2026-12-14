@@ -14,6 +14,16 @@
       }
     },
     {
+      "id": "version-catalogue",
+      "name": "Piston Meta version catalogue",
+      "status": "shipped",
+      "note": "Release and snapshot list from Mojang's manifest with installed detection, pin state and an offline fallback.",
+      "evidence": {
+        "paths": ["crates/vantage-versions"],
+        "bindings": ["listVersions"]
+      }
+    },
+    {
       "id": "profiles",
       "name": "Local profiles and accounts",
       "status": "shipped",

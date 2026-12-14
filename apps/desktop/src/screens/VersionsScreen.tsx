@@ -278,7 +278,7 @@ export function VersionsScreen({
         <div>
           <h1 className="page-title">Versions &amp; Profiles</h1>
           <p className="page-sub">
-            Every Minecraft release from 1.7.10 to 1.21.4 · isolated Temurin runtimes · Time-Machine protected
+            Mojang's full release and snapshot catalogue · isolated Temurin runtimes · Time-Machine protected
           </p>
         </div>
         <div className="chip-row">

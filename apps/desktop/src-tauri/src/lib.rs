@@ -578,8 +578,40 @@ fn list_profiles() -> Vec<ProfileSummary> {
 }
 
 #[tauri::command]
-fn list_versions() -> Vec<VersionRow> {
-    seed_versions()
+async fn list_versions() -> Vec<VersionRow> {
+    let Ok(services) = services() else {
+        return seed_versions();
+    };
+    let Ok(Ok(manifest)) = tokio::time::timeout(
+        std::time::Duration::from_secs(8),
+        vantage_versions::fetch_manifest(&services.downloader),
+    )
+    .await
+    else {
+        return seed_versions();
+    };
+    let profiles = services.store.list_profiles().unwrap_or_default();
+    let mut rows: Vec<VersionRow> = manifest
+        .versions
+        .iter()
+        .filter(|version| version.kind == "release" || version.kind == "snapshot")
+        .map(|version| {
+            let installed = services.paths.version_jar(&version.id).exists();
+            let pinned = profiles
+                .iter()
+                .any(|profile| profile.pinned && profile.mc_version == version.id);
+            let released = version.released.get(..10).unwrap_or(&version.released);
+            let mut row = version_row(&version.id, released, installed, pinned);
+            if version.kind == "snapshot" {
+                row.era = McEra::Snapshot;
+                row.label = format!("{} · Snapshot", version.id);
+            }
+            row
+        })
+        .collect();
+    // Keep full releases ahead of snapshots; the UI keeps installed rows on top.
+    rows.sort_by_key(|row| row.era == McEra::Snapshot);
+    rows
 }
 
 /// Downloads a Minecraft version, its libraries and all asset objects.

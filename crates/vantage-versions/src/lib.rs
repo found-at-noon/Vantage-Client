@@ -35,21 +35,26 @@ impl From<Error> for UiError {
 /// Maps a Minecraft release version string into its runtime era.
 #[must_use]
 pub fn classify_era(version: &str) -> McEra {
-    if version.starts_with("1.7")
-        || version.starts_with("1.8")
-        || version.starts_with("1.9")
-        || version.starts_with("1.10")
-        || version.starts_with("1.11")
-        || version.starts_with("1.12")
-    {
-        McEra::LegacyPvp
-    } else if version.starts_with("1.20") || version.starts_with("1.21") {
+    let Some((major, minor)) = release_major_minor(version) else {
+        return McEra::Snapshot;
+    };
+    if major > 1 || (major == 1 && minor >= 20) {
         McEra::Modern
-    } else if version.starts_with("1.") {
+    } else if major == 1 && (7..=12).contains(&minor) {
+        McEra::LegacyPvp
+    } else if major == 1 {
         McEra::Classic
     } else {
         McEra::Snapshot
     }
+}
+
+fn release_major_minor(version: &str) -> Option<(u32, u32)> {
+    let core = version.split(['-', '+']).next()?.trim();
+    let mut parts = core.split('.');
+    let major = parts.next()?.parse().ok()?;
+    let minor = parts.next()?.parse().ok()?;
+    Some((major, minor))
 }
 
 // ---------------------------------------------------------------------------
@@ -623,6 +628,8 @@ mod tests {
         assert_eq!(classify_era("1.12.2"), McEra::LegacyPvp);
         assert_eq!(classify_era("1.19.4"), McEra::Classic);
         assert_eq!(classify_era("1.21.4"), McEra::Modern);
+        assert_eq!(classify_era("26.4"), McEra::Modern);
+        assert_eq!(classify_era("24w14a"), McEra::Snapshot);
     }
 
     #[test]
