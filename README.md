@@ -8,6 +8,7 @@
 An open-source Minecraft launcher written in Rust, with a Tauri v2 + React desktop UI
 ("Cinematic Surface"). **Alpha:** vanilla **1.8.9** and Fabric **1.21.4** install and launch
 end to end today, and supported Fabric versions get **Vulkan via VulkanMod** by default.
+Fabric profiles can also switch to a one-click **Sodium performance preset**.
 Microsoft sign-in, Forge/NeoForge, bundles and the in-game HUD are **not built yet**;
 Time-Machine snapshots currently cover profile and HUD settings only.
 
@@ -25,6 +26,7 @@ Not an official Minecraft product. Not approved by or associated with Mojang or 
 | ![shipped](https://img.shields.io/badge/shipped-2E56FF?style=flat-square) | **Live console and safe log export** | Streams stdout/stderr, replays the current session, redacts paths, usernames and tokens by default. |
 | ![shipped](https://img.shields.io/badge/shipped-2E56FF?style=flat-square) | **Local profiles and accounts** | SQLite profiles and offline accounts in %APPDATA%\Vantage. No account required to launch. |
 | ![shipped](https://img.shields.io/badge/shipped-2E56FF?style=flat-square) | **Per-profile memory allocation** | RAM is persisted in SQLite and applied to the JVM -Xmx flag on launch. |
+| ![shipped](https://img.shields.io/badge/shipped-2E56FF?style=flat-square) | **Performance preset (Sodium)** | Fabric 1.16.5+ preset with Sodium, Lithium, FerriteCore, Krypton and Fabric API. Jars are SHA-1 verified and tracked in mods/.vantage-preset.json; Vulkan and the preset disable each other. Verified on 1.21.4. |
 | ![shipped](https://img.shields.io/badge/shipped-2E56FF?style=flat-square) | **Vanilla launch pipeline** | Piston Meta, SHA-1 assets, Temurin 8, JVM spawn and live logs. Verified on 1.8.9. |
 | ![shipped](https://img.shields.io/badge/shipped-2E56FF?style=flat-square) | **Vulkan renderer (VulkanMod)** | Auto installs and SHA-1 verifies VulkanMod for Fabric/Quilt 1.18.2+ when a Vulkan loader exists; 1.8.9 and 1.12.2 stay OpenGL. Verified on 1.21.4. |
 | ![partial](https://img.shields.io/badge/partial-FBBF24?style=flat-square) | **Crash Doctor** | Signatures and exit-code diagnosis are real. One-click fixes are UI-only and do not mutate the profile yet. |
@@ -127,10 +129,11 @@ pnpm readme:check                 # feature table matches the code
 - **M2 — Desktop UI + typed IPC** ✅
 - **M3 — Real vanilla launch (1.8.9)** ✅
 - **M4 — Fabric loader support + Vulkan renderer** ✅ *(VulkanMod auto-selected on supported Fabric versions)*
-- **M5 — Forge/NeoForge + Microsoft auth** ⏳ *(auth blocked on an Azure public client ID)*
-- **M6 — Time-Machine snapshots (profile + HUD)** ✅ *(partial: instance files/mods pending)*
-- **M7 — Vantage Bundles** ⏳
-- **M8 — In-game HUD (JNI) + Right Shift overlay + auto-profiles** ⏳
+- **M5 — Sodium performance preset** ✅ *(Fabric 1.16.5+; OpenGL only)*
+- **M6 — Forge/NeoForge + Microsoft auth** ⏳ *(auth blocked on an Azure public client ID)*
+- **M7 — Time-Machine snapshots (profile + HUD)** ✅ *(partial: instance files/mods pending)*
+- **M8 — Vantage Bundles** ⏳
+- **M9 — In-game HUD (JNI) + Right Shift overlay + auto-profiles** ⏳
 
 **Alpha → Beta** requires: Microsoft sign-in with keyring storage, NeoForge (or Forge) launching,
 working snapshots and bundle import/export, real one-click Crash Doctor fixes, and an in-game HUD

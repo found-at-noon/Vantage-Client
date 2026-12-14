@@ -9,7 +9,7 @@
 
 use std::path::{Path, PathBuf};
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use vantage_core::{LoaderKind, RendererPreference, UiError};
 
@@ -17,22 +17,33 @@ const MODRINTH: &str = "https://api.modrinth.com/v2";
 const VULKANMOD_SLUG: &str = "vulkanmod";
 const VULKANMOD_PREFIX: &str = "VulkanMod";
 const VULKANMOD_MIN: (u32, u32, u32) = (1, 18, 2);
+const PERFORMANCE_MIN: (u32, u32, u32) = (1, 16, 5);
+const PRESET_MANIFEST: &str = ".vantage-preset.json";
+
+/// Modrinth projects installed by the Fabric performance preset.
+pub const PERFORMANCE_SLUGS: &[&str] =
+    &["fabric-api", "sodium", "lithium", "ferrite-core", "krypton"];
 
 #[derive(Debug, Error)]
 pub enum Error {
-    #[error("VulkanMod has no build for Minecraft {mc_version} on {loader:?}")]
+    #[error("{project} has no build for Minecraft {mc_version} on {loader:?}")]
     NoBuild {
+        project: String,
         mc_version: String,
         loader: LoaderKind,
     },
     #[error("VulkanMod is not available for this version or loader")]
     Unsupported,
+    #[error("the performance preset is not available for this version or loader")]
+    PresetUnsupported,
     #[error("Vulkan is not available on this system (no Vulkan loader found)")]
     NoRuntime,
     #[error("refusing unsafe mod filename: {0}")]
     UnsafeFilename(String),
     #[error("mod download error: {0}")]
     Download(#[from] vantage_downloader::Error),
+    #[error("preset manifest error: {0}")]
+    Manifest(#[from] serde_json::Error),
     #[error("I/O error at {path}: {source}")]
     Io {
         path: String,
@@ -55,11 +66,36 @@ impl From<Error> for UiError {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ModBuild {
+    pub slug: String,
     pub name: String,
     pub version: String,
     pub filename: String,
     pub url: String,
     pub sha1: String,
+}
+
+/// One jar owned by a named preset.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PresetMod {
+    pub slug: String,
+    pub version: String,
+    pub filename: String,
+    pub sha1: String,
+}
+
+/// Persisted ownership record for a preset, stored inside the `mods` folder.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PresetManifest {
+    pub schema: u32,
+    pub preset: String,
+    pub mods: Vec<PresetMod>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PresetStatus {
+    pub preset: String,
+    pub active: bool,
+    pub mods: Vec<PresetMod>,
 }
 
 #[derive(Deserialize)]
@@ -96,6 +132,13 @@ struct ModrinthHashes {
 pub fn vulkan_supported(mc_version: &str, loader: LoaderKind) -> bool {
     matches!(loader, LoaderKind::Fabric | LoaderKind::Quilt)
         && release_tuple(mc_version).is_some_and(|version| version >= VULKANMOD_MIN)
+}
+
+/// True when the Sodium/Lithium performance preset is available.
+#[must_use]
+pub fn performance_supported(mc_version: &str, loader: LoaderKind) -> bool {
+    loader == LoaderKind::Fabric
+        && release_tuple(mc_version).is_some_and(|version| version >= PERFORMANCE_MIN)
 }
 
 /// True when the operating system exposes a Vulkan loader.
@@ -163,12 +206,23 @@ pub async fn latest_vulkan(
     if !vulkan_supported(mc_version, loader) {
         return Err(Error::Unsupported);
     }
+    let mut build = latest_project(downloader, VULKANMOD_SLUG, mc_version, loader).await?;
+    build.name = format!("VulkanMod {}", build.version);
+    Ok(build)
+}
+
+async fn latest_project(
+    downloader: &vantage_downloader::Downloader,
+    slug: &str,
+    mc_version: &str,
+    loader: LoaderKind,
+) -> Result<ModBuild, Error> {
     let loader_key = match loader {
         LoaderKind::Quilt => "quilt",
         _ => "fabric",
     };
     let url = format!(
-        "{MODRINTH}/project/{VULKANMOD_SLUG}/version?game_versions=%5B%22{mc_version}%22%5D&loaders=%5B%22{loader_key}%22%5D"
+        "{MODRINTH}/project/{slug}/version?game_versions=%5B%22{mc_version}%22%5D&loaders=%5B%22{loader_key}%22%5D"
     );
     let entries: Vec<ModrinthVersion> = downloader.json(&url).await?;
     entries
@@ -188,7 +242,8 @@ pub async fn latest_vulkan(
                 .or_else(|| entry.files.first())?;
             let sha1 = file.hashes.sha1.clone()?;
             Some(ModBuild {
-                name: format!("VulkanMod {}", entry.version_number),
+                slug: slug.to_owned(),
+                name: format!("{slug} {}", entry.version_number),
                 version: entry.version_number,
                 filename: file.filename.clone(),
                 url: file.url.clone(),
@@ -196,6 +251,7 @@ pub async fn latest_vulkan(
             })
         })
         .ok_or_else(|| Error::NoBuild {
+            project: slug.to_owned(),
             mc_version: mc_version.to_owned(),
             loader,
         })
@@ -221,6 +277,157 @@ pub async fn install(
     remove_other_vulkan_jars(mods_dir, &build.filename)?;
     remove_disabled_vulkan_jars(mods_dir)?;
     Ok(dest)
+}
+
+/// Downloads the performance preset, verifies every jar, and records ownership.
+pub async fn ensure_performance(
+    downloader: &vantage_downloader::Downloader,
+    mods_dir: &Path,
+    mc_version: &str,
+) -> Result<PresetManifest, Error> {
+    if !performance_supported(mc_version, LoaderKind::Fabric) {
+        return Err(Error::PresetUnsupported);
+    }
+    std::fs::create_dir_all(mods_dir).map_err(|source| Error::Io {
+        path: mods_dir.display().to_string(),
+        source,
+    })?;
+
+    let mut preset_mods = Vec::with_capacity(PERFORMANCE_SLUGS.len());
+    for slug in PERFORMANCE_SLUGS {
+        let build = latest_project(downloader, slug, mc_version, LoaderKind::Fabric).await?;
+        install(downloader, mods_dir, &build).await?;
+        preset_mods.push(PresetMod {
+            slug: build.slug,
+            version: build.version,
+            filename: build.filename,
+            sha1: build.sha1,
+        });
+    }
+
+    let manifest = PresetManifest {
+        schema: 1,
+        preset: "performance".to_owned(),
+        mods: preset_mods,
+    };
+    if let Some(previous) = read_manifest(mods_dir)? {
+        for old in previous.mods {
+            if !manifest.mods.iter().any(|new| new.filename == old.filename) {
+                remove_if_exists(&mods_dir.join(&old.filename))?;
+                remove_if_exists(&disabled_dir(mods_dir).join(&old.filename))?;
+            }
+        }
+    }
+    for item in &manifest.mods {
+        remove_if_exists(&disabled_dir(mods_dir).join(&item.filename))?;
+    }
+    write_manifest(mods_dir, &manifest)?;
+    Ok(manifest)
+}
+
+/// Reports the managed preset without touching the network.
+pub fn preset_status(mods_dir: &Path) -> Result<Option<PresetStatus>, Error> {
+    let Some(manifest) = read_manifest(mods_dir)? else {
+        return Ok(None);
+    };
+    let active = !manifest.mods.is_empty()
+        && manifest
+            .mods
+            .iter()
+            .all(|item| mods_dir.join(&item.filename).exists());
+    Ok(Some(PresetStatus {
+        preset: manifest.preset,
+        active,
+        mods: manifest.mods,
+    }))
+}
+
+/// Moves a managed preset out of `mods` without forgetting it.
+pub fn disable_preset(mods_dir: &Path) -> Result<usize, Error> {
+    let Some(manifest) = read_manifest(mods_dir)? else {
+        return Ok(0);
+    };
+    let disabled = disabled_dir(mods_dir);
+    std::fs::create_dir_all(&disabled).map_err(|source| Error::Io {
+        path: disabled.display().to_string(),
+        source,
+    })?;
+    for item in &manifest.mods {
+        move_to_disabled(mods_dir, &item.filename)?;
+    }
+    Ok(manifest.mods.len())
+}
+
+/// Deletes every jar owned by the preset and its ownership record.
+pub fn remove_preset(mods_dir: &Path) -> Result<usize, Error> {
+    let Some(manifest) = read_manifest(mods_dir)? else {
+        return Ok(0);
+    };
+    for item in &manifest.mods {
+        remove_if_exists(&mods_dir.join(&item.filename))?;
+        remove_if_exists(&disabled_dir(mods_dir).join(&item.filename))?;
+    }
+    remove_if_exists(&manifest_path(mods_dir))?;
+    Ok(manifest.mods.len())
+}
+
+fn manifest_path(mods_dir: &Path) -> PathBuf {
+    mods_dir.join(PRESET_MANIFEST)
+}
+
+fn read_manifest(mods_dir: &Path) -> Result<Option<PresetManifest>, Error> {
+    match std::fs::read(manifest_path(mods_dir)) {
+        Ok(bytes) => Ok(Some(serde_json::from_slice(&bytes)?)),
+        Err(source) if source.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(source) => Err(Error::Io {
+            path: manifest_path(mods_dir).display().to_string(),
+            source,
+        }),
+    }
+}
+
+fn write_manifest(mods_dir: &Path, manifest: &PresetManifest) -> Result<(), Error> {
+    let bytes = serde_json::to_vec_pretty(manifest)?;
+    std::fs::write(manifest_path(mods_dir), bytes).map_err(|source| Error::Io {
+        path: manifest_path(mods_dir).display().to_string(),
+        source,
+    })
+}
+
+fn disabled_dir(mods_dir: &Path) -> PathBuf {
+    mods_dir.parent().map_or_else(
+        || mods_dir.join("disabled"),
+        |parent| parent.join("mods-disabled"),
+    )
+}
+
+fn move_to_disabled(mods_dir: &Path, filename: &str) -> Result<(), Error> {
+    let source = mods_dir.join(filename);
+    if !source.exists() {
+        return Ok(());
+    }
+    let disabled = disabled_dir(mods_dir);
+    std::fs::create_dir_all(&disabled).map_err(|source| Error::Io {
+        path: disabled.display().to_string(),
+        source,
+    })?;
+    let dest = disabled.join(filename);
+    remove_if_exists(&dest)?;
+    std::fs::rename(&source, &dest).map_err(|source| Error::Io {
+        path: dest.display().to_string(),
+        source,
+    })
+}
+
+fn remove_if_exists(path: &Path) -> Result<(), Error> {
+    match std::fs::remove_file(path) {
+        Ok(()) => Ok(()),
+        Err(source) if source.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(source) => Err(Error::Io {
+            path: path.display().to_string(),
+            source,
+        }),
+    }
 }
 
 fn remove_disabled_vulkan_jars(mods_dir: &Path) -> Result<(), Error> {
@@ -381,6 +588,71 @@ mod tests {
         assert!(!is_safe_jar_name("../evil.jar"));
         assert!(!is_safe_jar_name("C:\\evil.jar"));
         assert!(!is_safe_jar_name("notajar.txt"));
+    }
+
+    #[test]
+    fn performance_preset_support_follows_fabric_and_version() {
+        assert!(performance_supported("1.21.4", LoaderKind::Fabric));
+        assert!(performance_supported("1.16.5", LoaderKind::Fabric));
+        assert!(!performance_supported("1.16.4", LoaderKind::Fabric));
+        assert!(!performance_supported("1.21.4", LoaderKind::Quilt));
+        assert!(!performance_supported("1.8.9", LoaderKind::VantageCore));
+    }
+
+    #[test]
+    fn preset_manifest_tracks_and_removes_owned_jars() {
+        let root = std::env::temp_dir().join(format!(
+            "vantage-preset-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_nanos())
+        ));
+        let mods = root.join("mods");
+        std::fs::create_dir_all(&mods).unwrap_or_else(|err| panic!("mkdir: {err}"));
+        std::fs::write(mods.join("sodium.jar"), b"jar")
+            .unwrap_or_else(|err| panic!("write: {err}"));
+        std::fs::write(mods.join("lithium.jar"), b"jar")
+            .unwrap_or_else(|err| panic!("write: {err}"));
+        let manifest = PresetManifest {
+            schema: 1,
+            preset: "performance".to_owned(),
+            mods: vec![
+                PresetMod {
+                    slug: "sodium".to_owned(),
+                    version: "1".to_owned(),
+                    filename: "sodium.jar".to_owned(),
+                    sha1: "a".to_owned(),
+                },
+                PresetMod {
+                    slug: "lithium".to_owned(),
+                    version: "1".to_owned(),
+                    filename: "lithium.jar".to_owned(),
+                    sha1: "b".to_owned(),
+                },
+            ],
+        };
+        write_manifest(&mods, &manifest).unwrap_or_else(|err| panic!("manifest: {err}"));
+        let status = preset_status(&mods)
+            .unwrap_or_else(|err| panic!("status: {err}"))
+            .unwrap_or_else(|| panic!("missing status"));
+        assert!(status.active);
+        assert_eq!(status.mods.len(), 2);
+
+        disable_preset(&mods).unwrap_or_else(|err| panic!("disable: {err}"));
+        let status = preset_status(&mods)
+            .unwrap_or_else(|err| panic!("status: {err}"))
+            .unwrap_or_else(|| panic!("missing status"));
+        assert!(!status.active);
+        assert!(disabled_dir(&mods).join("sodium.jar").exists());
+
+        remove_preset(&mods).unwrap_or_else(|err| panic!("remove: {err}"));
+        assert!(
+            preset_status(&mods)
+                .unwrap_or_else(|err| panic!("status: {err}"))
+                .is_none()
+        );
+        assert!(!disabled_dir(&mods).join("sodium.jar").exists());
     }
 
     #[test]

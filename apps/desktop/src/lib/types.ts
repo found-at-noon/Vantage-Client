@@ -73,6 +73,19 @@ export interface RendererStatus {
   note: string;
 }
 
+export interface PerformancePresetMod {
+  slug: string;
+  version: string;
+  filename: string;
+  sha1: string;
+}
+
+export interface PerformancePresetStatus {
+  preset: string;
+  active: boolean;
+  mods: PerformancePresetMod[];
+}
+
 export interface VersionRow {
   id: string;
   label: string;

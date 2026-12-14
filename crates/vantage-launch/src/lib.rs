@@ -517,13 +517,42 @@ where
         || (preference == RendererPreference::Auto && !(supported && runtime))
     {
         let _ = vantage_mods::disable(&mods_dir)?;
-        let detail = if !supported {
+        let mut detail = if !supported {
             "OpenGL · VulkanMod does not support this version".to_owned()
         } else if !runtime {
             "OpenGL · no Vulkan loader on this system".to_owned()
         } else {
             "OpenGL".to_owned()
         };
+
+        if let Some(preset) = vantage_mods::preset_status(&mods_dir)?
+            && preset.preset == "performance"
+        {
+            if preset.active {
+                detail = format!("OpenGL · performance preset ({} mods)", preset.mods.len());
+            } else {
+                on_progress(Progress {
+                    phase: "renderer",
+                    done: 0,
+                    total: 1,
+                    label: "Performance mods".to_owned(),
+                });
+                match vantage_mods::ensure_performance(downloader, &mods_dir, version_id).await {
+                    Ok(manifest) => {
+                        detail =
+                            format!("OpenGL · performance preset ({} mods)", manifest.mods.len());
+                    }
+                    Err(error) if preference == RendererPreference::Opengl => {
+                        return Err(error.into());
+                    }
+                    Err(error) => {
+                        let _ = vantage_mods::disable_preset(&mods_dir);
+                        detail = format!("OpenGL · performance preset unavailable ({error})");
+                    }
+                }
+            }
+        }
+
         return Ok(RendererChoice {
             renderer: RendererPreference::Opengl,
             detail,
@@ -543,6 +572,7 @@ where
         total: 1,
         label: "VulkanMod".to_owned(),
     });
+    let _ = vantage_mods::disable_preset(&mods_dir)?;
 
     match vantage_mods::latest_vulkan(downloader, version_id, loader).await {
         Ok(build) => {

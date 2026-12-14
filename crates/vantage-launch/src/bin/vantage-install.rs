@@ -9,6 +9,7 @@ use vantage_launch::Paths;
 ///   cargo run -p vantage-launch --bin vantage-install -- 1.8.9
 ///   cargo run -p vantage-launch --bin vantage-install -- 1.8.9 --prepare
 ///   cargo run -p vantage-launch --bin vantage-install -- 1.8.9 --run
+///   cargo run -p vantage-launch --bin vantage-install -- 1.21.4 --fabric --performance --run
 #[tokio::main]
 async fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().collect();
@@ -20,7 +21,8 @@ async fn main() -> Result<()> {
     } else {
         LoaderKind::Vanilla
     };
-    let renderer = if args.iter().any(|arg| arg == "--opengl") {
+    let performance = args.iter().any(|arg| arg == "--performance");
+    let renderer = if performance || args.iter().any(|arg| arg == "--opengl") {
         RendererPreference::Opengl
     } else if args.iter().any(|arg| arg == "--vulkan") {
         RendererPreference::Vulkan
@@ -52,6 +54,21 @@ async fn main() -> Result<()> {
 
     if !prepare {
         return Ok(());
+    }
+
+    if performance {
+        let mods = paths.instances_dir().join("smoke").join("mods");
+        let manifest = vantage_mods::ensure_performance(&downloader, &mods, &version).await?;
+        println!(
+            "performance preset: {} mods ({})",
+            manifest.mods.len(),
+            manifest
+                .mods
+                .iter()
+                .map(|item| item.slug.as_str())
+                .collect::<Vec<_>>()
+                .join(", ")
+        );
     }
 
     let account = vantage_launch::Account {

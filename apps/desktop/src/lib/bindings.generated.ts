@@ -20,8 +20,11 @@ export const commands = {
 	restoreSnapshot: (snapshotId: number, options?: InvokeOptions) => __TAURI_INVOKE<ProfileSummary_Serialize>("restore_snapshot", { snapshotId }, options),
 	setProfileRam: (profileId: string, ramGb: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_profile_ram", { profileId, ramGb }, options),
 	setProfileRenderer: (profileId: string, renderer: RendererPreference, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_profile_renderer", { profileId, renderer }, options),
-	/** Reports whether VulkanMod can run for this version and what `Auto` resolves to. */
+	/** Reports whether `VulkanMod` can run for this version and what `Auto` resolves to. */
 	rendererStatus: (mcVersion: string, loader: LoaderKind, preference: RendererPreference, options?: InvokeOptions) => __TAURI_INVOKE<RendererStatus>("renderer_status", { mcVersion, loader, preference }, options),
+	performancePresetStatus: (profileId: string, options?: InvokeOptions) => __TAURI_INVOKE<PerformancePresetStatus | null>("performance_preset_status", { profileId }, options),
+	installPerformancePreset: (profileId: string, options?: InvokeOptions) => __TAURI_INVOKE<PerformancePresetStatus>("install_performance_preset", { profileId }, options),
+	removePerformancePreset: (profileId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("remove_performance_preset", { profileId }, options),
 	/** Preflight Guard: validates JRE era, memory and mod load before launch. */
 	preflight: (mcVersion: string, ramGb: number, modCount: number, options?: InvokeOptions) => __TAURI_INVOKE<PreflightReport>("preflight", { mcVersion, ramGb, modCount }, options),
 	/** The shipped Crash Doctor ruleset, rendered in Console. */
@@ -191,6 +194,19 @@ export type McEra =
 /**  Development snapshots */
 "snapshot";
 
+export type PerformancePresetMod = {
+	slug: string,
+	version: string,
+	filename: string,
+	sha1: string,
+};
+
+export type PerformancePresetStatus = {
+	preset: string,
+	active: boolean,
+	mods: PerformancePresetMod[],
+};
+
 export type PreflightCheck = {
 	id: string,
 	label: string,
@@ -243,7 +259,7 @@ export type ProfileSummary_Serialize = {
 };
 
 /**
- *  Renderer preference stored per profile. `Auto` prefers VulkanMod when the
+ *  Renderer preference stored per profile. `Auto` prefers `VulkanMod` when the
  *  game version and loader support it, otherwise OpenGL.
  */
 export type RendererPreference = "auto" | "vulkan" | "opengl";

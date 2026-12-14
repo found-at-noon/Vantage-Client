@@ -11,6 +11,7 @@ import type {
   HudSyncStatus,
   HudWidget,
   LoaderKind,
+  PerformancePresetStatus,
   PreflightReport,
   ProfileSummary,
   RendererPreference,
@@ -131,6 +132,28 @@ export const api = {
         if (profile) profile.renderer = renderer;
         return null;
       },
+    ),
+
+  performancePresetStatus: (profileId: string) =>
+    live<PerformancePresetStatus | null>(
+      () => commands.performancePresetStatus(profileId),
+      () => null,
+    ),
+
+  installPerformancePreset: (profileId: string) =>
+    live<PerformancePresetStatus>(
+      () => commands.installPerformancePreset(profileId),
+      () => ({
+        preset: "performance",
+        active: true,
+        mods: [],
+      }),
+    ),
+
+  removePerformancePreset: (profileId: string) =>
+    live<null>(
+      () => commands.removePerformancePreset(profileId),
+      () => null,
     ),
 
   rendererStatus: (

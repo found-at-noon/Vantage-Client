@@ -19,7 +19,7 @@
   - `vantage-versions` (`core`, `downloader`) — Piston Meta v2, era classification, asset index & rules.
   - `vantage-java` (`core`, `downloader`) — Isolated Adoptium Temurin JREs (Java 8/17/21+), system discovery, GC presets.
   - `vantage-loaders` (`core`, `downloader`, `versions`, `java`) — Loader installers + **Preflight Compatibility Guard**.
-  - `vantage-mods` (`core`, `downloader`) - Modrinth metadata, verified mod jars, instance `mods` management and `VulkanMod` resolution.
+  - `vantage-mods` (`core`, `downloader`) - Modrinth metadata, verified mod jars, instance `mods` management, `VulkanMod` resolution and named performance presets.
   - `vantage-bundles` (`core`, `downloader`, `loaders`, `snapshots`) - `.vantage` JSON manifests + 6-char share codes (zero JARs), automatic pre-import snapshot.
 - **Layer 3 (Entrypoints):**
   - `vantage-launch` (`core`, `downloader`, `versions`, `java`, `loaders`, `mods`) - Resolves a version, downloads it, extracts natives, provisions Temurin, applies the renderer, builds the JVM argv and prepares a launch.
@@ -85,6 +85,15 @@ Events: `download://progress`, `game://log`, `game://state`, `game://diagnosis`.
 - An explicit Vulkan choice on an unsupported version or machine fails with a clear error; an `Auto` fallback logs the reason and continues on OpenGL.
 - VulkanMod 0.5.x overflows LWJGL's 64 KiB scratch stack on newer drivers, so Vulkan launches add `-Dorg.lwjgl.system.stackSize=256`.
 - Nothing is bundled: jars are fetched only on an explicit launch, and the UI states the third-party nature of VulkanMod.
+
+### Performance preset
+
+- The Fabric preset installs Fabric API, Sodium, Lithium, FerriteCore and Krypton from Modrinth for the exact game version, SHA-1 verified.
+- Ownership is recorded in `mods/.vantage-preset.json`; Vantage only removes jars it owns.
+- Installing the preset forces OpenGL and moves `VulkanMod` out of `mods`; selecting Vulkan moves the managed preset jars to `mods-disabled`. The two renderers never run together.
+- Removing the preset deletes its jars and returns the profile to `Auto`.
+- A Time-Machine snapshot is captured before installing or removing the preset.
+- Mods are not yet part of the snapshot payload; the UI keeps that limitation explicit.
 
 ## 7. Time-Machine Snapshots
 

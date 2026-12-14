@@ -7,6 +7,7 @@ import { eraLabels, eraTone, hudLabels } from "../lib/labels";
 import type {
   LoaderKind,
   McEra,
+  PerformancePresetStatus,
   PreflightReport,
   ProfileSummary,
   RendererPreference,
@@ -77,6 +78,8 @@ export function VersionsScreen({
   const [snapshots, setSnapshots] = useState<SnapshotSummary[]>([]);
   const [snapshotsLoading, setSnapshotsLoading] = useState(false);
   const [rendererStatus, setRendererStatus] = useState<RendererStatus | null>(null);
+  const [presetStatus, setPresetStatus] = useState<PerformancePresetStatus | null>(null);
+  const [presetBusy, setPresetBusy] = useState(false);
 
   const filtered = useMemo(() => {
     const needle = query.trim().toLowerCase();
@@ -156,6 +159,50 @@ export function VersionsScreen({
       alive = false;
     };
   }, [selected, selectedLoader, selectedRenderer]);
+
+  useEffect(() => {
+    if (!selectedProfileId) {
+      setPresetStatus(null);
+      return;
+    }
+    let alive = true;
+    void api.performancePresetStatus(selectedProfileId).then((next) => {
+      if (alive) setPresetStatus(next);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [selectedProfileId]);
+
+  const applyPreset = (next: "none" | "performance") => {
+    if (!selectedProfile) {
+      onNotify("No profile exists for this version yet");
+      return;
+    }
+    if (presetBusy) return;
+    const current = presetStatus?.preset === "performance" && presetStatus.active ? "performance" : "none";
+    if (next === current) return;
+
+    setPresetBusy(true);
+    const action =
+      next === "performance"
+        ? api.installPerformancePreset(selectedProfile.id)
+        : api.removePerformancePreset(selectedProfile.id);
+    void action
+      .then((result) => {
+        setPresetStatus(next === "performance" ? (result as PerformancePresetStatus) : null);
+        onProfileRestored();
+        onNotify(
+          next === "performance"
+            ? "Performance preset installed · Sodium + Lithium + FerriteCore + Krypton"
+            : "Performance preset removed",
+        );
+      })
+      .catch((err: unknown) =>
+        onNotify(err instanceof Error ? err.message : "Performance preset change failed"),
+      )
+      .finally(() => setPresetBusy(false));
+  };
 
   useEffect(() => {
     let alive = true;
@@ -460,6 +507,34 @@ export function VersionsScreen({
                       {selectedProfile
                         ? (rendererStatus?.note ?? "Checking Vulkan support…")
                         : "Create a profile to choose a renderer."}
+                    </div>
+                  </div>
+
+                  <div>
+                    <div className="flex items-center justify-between mb-1">
+                      <span className="eyebrow">Performance preset</span>
+                      {presetStatus ? (
+                        <Pill tone={presetStatus.active ? "ready" : "guide"} dot mono>
+                          {presetStatus.active ? "Active" : "Inactive"}
+                        </Pill>
+                      ) : (
+                        <Pill>Optional</Pill>
+                      )}
+                    </div>
+                    <Segmented<"none" | "performance">
+                      options={[
+                        { value: "none", label: "None" },
+                        { value: "performance", label: "Sodium" },
+                      ]}
+                      value={presetStatus ? "performance" : "none"}
+                      onChange={applyPreset}
+                    />
+                    <div className="row-sub mt-1">
+                      Sodium + Lithium + FerriteCore + Krypton for Fabric. Uses OpenGL, so it replaces
+                      VulkanMod while active.
+                      {presetStatus && !presetStatus.active
+                        ? " Currently inactive because Vulkan is selected."
+                        : ""}
                     </div>
                   </div>
 

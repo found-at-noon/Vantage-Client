@@ -115,6 +115,20 @@
       }
     },
     {
+      "id": "performance-preset",
+      "name": "Performance preset (Sodium)",
+      "status": "shipped",
+      "note": "Fabric 1.16.5+ preset with Sodium, Lithium, FerriteCore, Krypton and Fabric API. Jars are SHA-1 verified and tracked in mods/.vantage-preset.json; Vulkan and the preset disable each other. Verified on 1.21.4.",
+      "evidence": {
+        "paths": ["crates/vantage-mods"],
+        "bindings": [
+          "installPerformancePreset",
+          "removePerformancePreset",
+          "performancePresetStatus"
+        ]
+      }
+    },
+    {
       "id": "forge-neoforge",
       "name": "Forge and NeoForge installs",
       "status": "planned",

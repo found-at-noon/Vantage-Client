@@ -167,6 +167,23 @@ pub struct RendererStatus {
     pub note: String,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct PerformancePresetMod {
+    pub slug: String,
+    pub version: String,
+    pub filename: String,
+    pub sha1: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct PerformancePresetStatus {
+    pub preset: String,
+    pub active: bool,
+    pub mods: Vec<PerformancePresetMod>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "snake_case")]
 pub enum HudSupport {
@@ -732,6 +749,96 @@ fn renderer_status(
     }
 }
 
+fn mods_dir_for(services: &Services, profile: &vantage_store::StoredProfile) -> std::path::PathBuf {
+    services
+        .paths
+        .instances_dir()
+        .join(&profile.id)
+        .join("mods")
+}
+
+fn preset_status_dto(status: vantage_mods::PresetStatus) -> PerformancePresetStatus {
+    PerformancePresetStatus {
+        preset: status.preset,
+        active: status.active,
+        mods: status
+            .mods
+            .into_iter()
+            .map(|item| PerformancePresetMod {
+                slug: item.slug,
+                version: item.version,
+                filename: item.filename,
+                sha1: item.sha1,
+            })
+            .collect(),
+    }
+}
+
+#[tauri::command]
+fn performance_preset_status(
+    profile_id: String,
+) -> Result<Option<PerformancePresetStatus>, UiError> {
+    let services = services()?;
+    let profile = services
+        .store
+        .profile(&profile_id)
+        .map_err(|err| HostError::Storage(err.to_string()))?;
+    vantage_mods::preset_status(&mods_dir_for(services, &profile))
+        .map(|status| status.map(preset_status_dto))
+        .map_err(UiError::from)
+}
+
+#[tauri::command]
+async fn install_performance_preset(
+    profile_id: String,
+) -> Result<PerformancePresetStatus, UiError> {
+    let services = services()?;
+    let profile = services
+        .store
+        .profile(&profile_id)
+        .map_err(|err| HostError::Storage(err.to_string()))?;
+    let _ = capture_profile_snapshot(services, &profile, "Before performance preset");
+    let mods = mods_dir_for(services, &profile);
+    let manifest =
+        vantage_mods::ensure_performance(&services.downloader, &mods, &profile.mc_version)
+            .await
+            .map_err(UiError::from)?;
+    services
+        .store
+        .set_renderer(&profile.id, RendererPreference::Opengl)
+        .map_err(|err| HostError::Storage(err.to_string()))?;
+    Ok(PerformancePresetStatus {
+        preset: manifest.preset,
+        active: true,
+        mods: manifest
+            .mods
+            .into_iter()
+            .map(|item| PerformancePresetMod {
+                slug: item.slug,
+                version: item.version,
+                filename: item.filename,
+                sha1: item.sha1,
+            })
+            .collect(),
+    })
+}
+
+#[tauri::command]
+fn remove_performance_preset(profile_id: String) -> Result<(), UiError> {
+    let services = services()?;
+    let profile = services
+        .store
+        .profile(&profile_id)
+        .map_err(|err| HostError::Storage(err.to_string()))?;
+    let _ = capture_profile_snapshot(services, &profile, "Before performance preset removal");
+    vantage_mods::remove_preset(&mods_dir_for(services, &profile)).map_err(UiError::from)?;
+    services
+        .store
+        .set_renderer(&profile.id, RendererPreference::Auto)
+        .map_err(|err| HostError::Storage(err.to_string()))?;
+    Ok(())
+}
+
 /// Preflight Guard: validates JRE era, memory and mod load before launch.
 #[tauri::command]
 fn preflight(mc_version: String, ram_gb: u32, mod_count: u32) -> PreflightReport {
@@ -1194,6 +1301,9 @@ pub fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             set_profile_ram,
             set_profile_renderer,
             renderer_status,
+            performance_preset_status,
+            install_performance_preset,
+            remove_performance_preset,
             preflight,
             crash_signatures,
             analyze_log,
