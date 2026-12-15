@@ -44,6 +44,11 @@ export const commands = {
 	exportBundle: (profileId: string, options?: InvokeOptions) => __TAURI_INVOKE<BundleExport>("export_bundle", { profileId }, options),
 	importBundle: (json: string, options?: InvokeOptions) => __TAURI_INVOKE<ProfileSummary_Serialize>("import_bundle", { json }, options),
 	createProfile: (mcVersion: string, loader: LoaderKind, name: string, options?: InvokeOptions) => __TAURI_INVOKE<ProfileSummary_Serialize>("create_profile", { mcVersion, loader, name }, options),
+	/**
+	 * Deletes a profile after removing its instance files, snapshots and session
+	 * stats. Blocked while a Minecraft session is running and for the last profile.
+	 */
+	deleteProfile: (profileId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("delete_profile", { profileId }, options),
 	listMods: (profileId: string, options?: InvokeOptions) => __TAURI_INVOKE<InstanceMod[]>("list_mods", { profileId }, options),
 	openSnapshotsFolder: (options?: InvokeOptions) => __TAURI_INVOKE<null>("open_snapshots_folder", undefined, options),
 	verifyJava: (major: number, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("verify_java", { major }, options),

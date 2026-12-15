@@ -27,10 +27,15 @@
       "id": "profiles",
       "name": "Local profiles and accounts",
       "status": "shipped",
-      "note": "SQLite profiles and offline accounts in %APPDATA%\\Vantage. No account required to launch.",
+      "note": "SQLite profiles and offline accounts in %APPDATA%\\Vantage. No account required to launch. Versions & Profiles lists every saved profile with active selection, per-version profile chips, and confirmed deletion that removes the profile, its instance files, snapshots and session stats (blocked while a session runs and for the last remaining profile).",
       "evidence": {
-        "paths": ["crates/vantage-store"],
-        "bindings": ["listProfiles", "listAccounts"]
+        "paths": [
+          "crates/vantage-store",
+          "crates/vantage-snapshots",
+          "apps/desktop/src/components/versions/ProfilesPanel.tsx",
+          "apps/desktop/src/screens/VersionsScreen.tsx"
+        ],
+        "bindings": ["listProfiles", "createProfile", "deleteProfile", "listAccounts"]
       }
     },
     {

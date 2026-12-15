@@ -292,6 +292,16 @@ export const api = {
       }),
     ),
 
+  deleteProfile: (profileId: string) =>
+    live<null>(
+      () => commands.deleteProfile(profileId),
+      () => {
+        const index = fx.profiles.findIndex((profile) => profile.id === profileId);
+        if (index >= 0) fx.profiles.splice(index, 1);
+        return null;
+      },
+    ),
+
   listMods: (profileId: string) =>
     live<InstanceMod[]>(
       () => commands.listMods(profileId),

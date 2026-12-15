@@ -15,6 +15,8 @@ pub enum Error {
     Sqlite(#[from] rusqlite::Error),
     #[error("profile not found: {0}")]
     ProfileNotFound(String),
+    #[error("at least one profile must remain")]
+    LastProfile,
     #[error("storage lock poisoned")]
     LockPoisoned,
 }
@@ -260,6 +262,32 @@ impl Store {
                 i64::from(profile.pinned)
             ],
         )?;
+        Ok(())
+    }
+
+    /// Removes a profile and its measured session history, keeping at least one
+    /// profile available for the launcher.
+    pub fn delete_profile(&self, id: &str) -> Result<(), Error> {
+        let mut conn = self.conn()?;
+        let tx = conn.transaction()?;
+        let exists: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM profiles WHERE id = ?1)",
+            params![id],
+            |row| row.get(0),
+        )?;
+        if !exists {
+            return Err(Error::ProfileNotFound(id.to_owned()));
+        }
+        let count: i64 = tx.query_row("SELECT COUNT(*) FROM profiles", [], |row| row.get(0))?;
+        if count <= 1 {
+            return Err(Error::LastProfile);
+        }
+        tx.execute(
+            "DELETE FROM session_stats WHERE profile_id = ?1",
+            params![id],
+        )?;
+        tx.execute("DELETE FROM profiles WHERE id = ?1", params![id])?;
+        tx.commit()?;
         Ok(())
     }
 
@@ -523,6 +551,56 @@ mod tests {
             .unwrap_or_else(|err| panic!("profile: {err}"));
         assert_eq!(profile.ram_gb, 3);
         assert_eq!(reopened.list_profiles().unwrap_or_default().len(), 3);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn delete_profile_removes_stats_and_keeps_last_profile() {
+        let dir = std::env::temp_dir().join(format!("vantage-delete-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let store = Store::open(&dir.join("v.db")).unwrap_or_else(|err| panic!("open: {err}"));
+        let stats = SessionStats {
+            profile_id: "hypixel-189".to_owned(),
+            finished_at: 1_700_000_000,
+            seconds: 60.0,
+            frames: 1200,
+            avg_fps: 120.0,
+            p1_low_fps: 80.0,
+            peak_fps: 200.0,
+            exit_code: 0,
+        };
+        store
+            .insert_session_stats(&stats)
+            .unwrap_or_else(|err| panic!("insert stats: {err}"));
+        store
+            .delete_profile("hypixel-189")
+            .unwrap_or_else(|err| panic!("delete profile: {err}"));
+        assert!(matches!(
+            store.profile("hypixel-189"),
+            Err(Error::ProfileNotFound(_))
+        ));
+        assert_eq!(
+            store
+                .latest_session_stats("hypixel-189")
+                .unwrap_or_else(|err| panic!("stats: {err}")),
+            None
+        );
+
+        let remaining = store
+            .list_profiles()
+            .unwrap_or_else(|err| panic!("list: {err}"));
+        assert_eq!(remaining.len(), 2);
+        store
+            .delete_profile(&remaining[0].id)
+            .unwrap_or_else(|err| panic!("delete second: {err}"));
+        let last = store
+            .list_profiles()
+            .unwrap_or_else(|err| panic!("list last: {err}"));
+        assert_eq!(last.len(), 1);
+        assert!(matches!(
+            store.delete_profile(&last[0].id),
+            Err(Error::LastProfile)
+        ));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

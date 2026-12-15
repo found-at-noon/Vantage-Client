@@ -5,6 +5,7 @@ import { CheckRow, Pill, Segmented } from "../components/common";
 import { BundleSharePanel } from "../components/versions/BundleSharePanel";
 import { CataloguePagination } from "../components/versions/CataloguePagination";
 import { ModsPanel } from "../components/versions/ModsPanel";
+import { ProfilesPanel } from "../components/versions/ProfilesPanel";
 import { VersionCard } from "../components/versions/VersionCard";
 import { downloadBundle } from "../lib/bundles";
 import { api } from "../lib/ipc";
@@ -25,8 +26,11 @@ import type {
 interface Props {
   versions: VersionRow[];
   profiles: ProfileSummary[];
-  onLaunch: (mcVersion: string) => void;
+  activeProfileId: string | null;
+  onLaunch: (profileId: string) => void;
   onInstall: (version: string) => void;
+  onSelectProfile: (profileId: string) => void;
+  onProfileDeleted: (profileId: string) => void;
   onProfileRestored: () => void;
   onProfileImported: (profile: ProfileSummary) => void;
   onNotify: (message: string) => void;
@@ -67,8 +71,11 @@ function defaultLoader(version: VersionRow): LoaderKind {
 export function VersionsScreen({
   versions,
   profiles,
+  activeProfileId,
   onLaunch,
   onInstall,
+  onSelectProfile,
+  onProfileDeleted,
   onProfileRestored,
   onProfileImported,
   onNotify,
@@ -87,6 +94,7 @@ export function VersionsScreen({
   const [newProfileOpen, setNewProfileOpen] = useState(false);
   const [newProfileName, setNewProfileName] = useState("");
   const [newProfileLoader, setNewProfileLoader] = useState<LoaderKind>("vanilla");
+  const [inspectedProfileId, setInspectedProfileId] = useState<string | null>(null);
   const [snapshots, setSnapshots] = useState<SnapshotSummary[]>([]);
   const [snapshotsLoading, setSnapshotsLoading] = useState(false);
   const [rendererStatus, setRendererStatus] = useState<RendererStatus | null>(null);
@@ -123,10 +131,18 @@ export function VersionsScreen({
   const paged = filtered.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
 
   const selected = versions.find((version) => version.id === selectedId) ?? versions[0];
-  const modCount = profiles.find((profile) => profile.mcVersion === selected?.id)?.modCount ?? 0;
+  const versionProfiles = useMemo(
+    () =>
+      selected ? profiles.filter((profile) => profile.mcVersion === selected.id) : [],
+    [profiles, selected],
+  );
   const selectedProfile =
-    profiles.find((profile) => profile.mcVersion === selected?.id) ?? null;
+    versionProfiles.find((profile) => profile.id === inspectedProfileId) ??
+    versionProfiles.find((profile) => profile.id === activeProfileId) ??
+    versionProfiles[0] ??
+    null;
   const selectedProfileId = selectedProfile?.id ?? null;
+  const modCount = selectedProfile?.modCount ?? 0;
   const selectedRenderer = selectedProfile?.renderer ?? "auto";
   const selectedLoader = selectedProfile?.loader ?? "vanilla";
   const selectedRuntime =
@@ -355,6 +371,11 @@ export function VersionsScreen({
     setNewProfileOpen(true);
   };
 
+  const selectVersion = (versionId: string) => {
+    setSelectedId(versionId);
+    setInspectedProfileId(null);
+  };
+
   const exportBundle = () => {
     if (!selectedProfile) {
       onNotify("No profile exists for this version yet");
@@ -473,6 +494,21 @@ export function VersionsScreen({
         </div>
       ) : null}
 
+      <ProfilesPanel
+        profiles={profiles}
+        activeProfileId={activeProfileId}
+        onSelect={(profileId) => {
+          const profile = profiles.find((item) => item.id === profileId);
+          onSelectProfile(profileId);
+          if (profile && versions.some((version) => version.id === profile.mcVersion)) {
+            setSelectedId(profile.mcVersion);
+            setInspectedProfileId(profile.id);
+          }
+        }}
+        onDeleted={onProfileDeleted}
+        onNotify={onNotify}
+      />
+
       {/* Era chips + Search */}
       <div className="filter-bar">
         <div className="chip-row" role="group" aria-label="Minecraft era filter">
@@ -515,7 +551,7 @@ export function VersionsScreen({
                 key={version.id}
                 version={version}
                 selected={version.id === selected?.id}
-                onSelect={() => setSelectedId(version.id)}
+                onSelect={() => selectVersion(version.id)}
               />
             ))}
           </div>
@@ -551,6 +587,34 @@ export function VersionsScreen({
               <div className="row-sub mt-1">
                 Released {selected.released} · {hudLabels[selected.hud]}
               </div>
+              {versionProfiles.length > 1 ? (
+                <div className="mt-3">
+                  <div className="eyebrow mb-1">Profiles for this version</div>
+                  <div className="chip-row" role="group" aria-label="Profiles for this version">
+                    {versionProfiles.map((profile) => (
+                      <button
+                        key={profile.id}
+                        type="button"
+                        className="chip"
+                        aria-pressed={profile.id === selectedProfileId}
+                        onClick={() => {
+                          setInspectedProfileId(profile.id);
+                          onSelectProfile(profile.id);
+                        }}
+                      >
+                        {profile.name}
+                        {profile.id === activeProfileId ? " · active" : ""}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ) : (
+                <div className="row-sub mt-1">
+                  {selectedProfile
+                    ? `Profile: ${selectedProfile.name}${selectedProfile.id === activeProfileId ? " · active" : ""}`
+                    : "No profile yet — create one to configure or launch."}
+                </div>
+              )}
             </div>
 
             <Tabs.Root defaultValue="overview" className="flex flex-col min-h-0">
@@ -898,11 +962,19 @@ export function VersionsScreen({
               <button
                 type="button"
                 className="btn btn--primary w-full"
-                onClick={() => onLaunch(selected.id)}
+                disabled={!selectedProfile}
+                onClick={() => {
+                  if (selectedProfile) onLaunch(selectedProfile.id);
+                }}
               >
                 <Play size={14} fill="currentColor" strokeWidth={0} />
                 Launch {selected.id} · {selectedRuntime}
               </button>
+              {!selectedProfile ? (
+                <div className="row-sub text-center">
+                  Create a profile for this version first.
+                </div>
+              ) : null}
               <button
                 type="button"
                 className="btn btn--sm w-full"

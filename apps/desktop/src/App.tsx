@@ -250,6 +250,22 @@ export default function App() {
     (preflight ? !preflight.canLaunch : false) ||
     Boolean(diagnosis && diagnosis.exitCode !== 0);
 
+  const selectProfile = (id: string) => {
+    setActiveId(id);
+    const profile = profiles.find((item) => item.id === id);
+    if (profile) notify(`Active profile: ${profile.name}`);
+  };
+
+  const handleProfileDeleted = (profileId: string) => {
+    const remaining = profiles.filter((profile) => profile.id !== profileId);
+    setProfiles(remaining);
+    setActiveId((current) => {
+      if (current !== profileId) return current;
+      return remaining.find((profile) => profile.pinned)?.id ?? remaining[0]?.id ?? null;
+    });
+    setDiagnosis((current) => (current?.profileId === profileId ? null : current));
+  };
+
   const renderScreen = () => {
     if (!activeProfile) return null;
 
@@ -268,11 +284,7 @@ export default function App() {
             launchPhase={task?.phase ?? null}
             onLaunch={() => void handleLaunch(activeProfile)}
             onNavigate={setScreen}
-            onSelectProfile={(id) => {
-              setActiveId(id);
-              const profile = profiles.find((item) => item.id === id);
-              if (profile) notify(`Active profile → ${profile.name}`);
-            }}
+            onSelectProfile={selectProfile}
             onDismissDiagnosis={() => setDiagnosis(null)}
             onProfileFixed={refreshProfiles}
             onNotify={notify}
@@ -283,14 +295,20 @@ export default function App() {
           <VersionsScreen
             versions={versions}
             profiles={profiles}
+            activeProfileId={activeProfile.id}
             onNotify={notify}
             onInstall={(version) => void handleInstall(version)}
-            onLaunch={(mcVersion) => {
-              const profile =
-                profiles.find((item) => item.mcVersion === mcVersion) ?? activeProfile;
-              notify(`Launching ${mcVersion} with ${profile.name}`);
+            onLaunch={(profileId) => {
+              const profile = profiles.find((item) => item.id === profileId);
+              if (!profile) {
+                notify("Profile not found");
+                return;
+              }
+              notify(`Launching ${profile.mcVersion} with ${profile.name}`);
               void handleLaunch(profile);
             }}
+            onSelectProfile={selectProfile}
+            onProfileDeleted={handleProfileDeleted}
             onProfileRestored={refreshProfiles}
             onProfileImported={(profile) => {
               setProfiles((current) => [

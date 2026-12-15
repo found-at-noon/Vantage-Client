@@ -331,6 +331,20 @@ impl SnapshotStore {
         })
     }
 
+    /// Removes every snapshot and unreferenced mod blob for a profile.
+    /// Returns the number of snapshot rows removed.
+    pub fn delete_for_profile(&self, profile_id: &str) -> Result<u32, Error> {
+        let mut conn = self.conn()?;
+        let tx = conn.transaction()?;
+        let deleted = tx.execute(
+            "DELETE FROM snapshots WHERE profile_id = ?1",
+            params![profile_id],
+        )?;
+        gc_blobs(&tx)?;
+        tx.commit()?;
+        Ok(u32::try_from(deleted).unwrap_or(u32::MAX))
+    }
+
     /// Keeps the newest `keep` snapshots for a profile.
     pub fn prune(&self, profile_id: &str, keep: u32) -> Result<(), Error> {
         let conn = self.conn()?;
@@ -717,6 +731,37 @@ mod tests {
 
     fn must<T, E: std::fmt::Debug>(result: Result<T, E>) -> T {
         result.unwrap_or_else(|err| panic!("{err:?}"))
+    }
+
+    fn blob_count(store: &SnapshotStore) -> i64 {
+        let conn = must(store.conn());
+        must(conn.query_row("SELECT COUNT(*) FROM snapshot_blobs", [], |row| row.get(0)))
+    }
+
+    #[test]
+    fn delete_for_profile_removes_snapshots_and_unreferenced_blobs() {
+        let root = std::env::temp_dir().join(format!(
+            "vantage-snapshots-delete-{}-{}",
+            std::process::id(),
+            NEXT_TEMP.fetch_add(1, Ordering::Relaxed)
+        ));
+        let instance = root.join("instance");
+        let store = must(SnapshotStore::open(&root.join("snapshots.db")));
+        must(std::fs::create_dir_all(instance.join("mods")));
+        must(std::fs::write(instance.join("mods").join("a.jar"), b"JAR"));
+
+        must(store.create_with_instance("p1", "Manual", &payload(4), &instance));
+        must(store.create_with_instance("p2", "Manual", &payload(4), &instance));
+        assert_eq!(blob_count(&store), 1);
+
+        assert_eq!(must(store.delete_for_profile("p1")), 1);
+        assert_eq!(must(store.list("p1")).len(), 0);
+        assert_eq!(must(store.list("p2")).len(), 1);
+        assert_eq!(blob_count(&store), 1);
+
+        assert_eq!(must(store.delete_for_profile("p2")), 1);
+        assert_eq!(blob_count(&store), 0);
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

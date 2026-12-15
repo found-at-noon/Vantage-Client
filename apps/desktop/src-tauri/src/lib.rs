@@ -66,6 +66,8 @@ pub enum HostError {
     NotReady,
     #[error("a Minecraft session is already running")]
     AlreadyRunning,
+    #[error("at least one profile must remain")]
+    LastProfile,
     #[error("loader {0} is not installed yet — use a vanilla profile for now")]
     LoaderNotInstalled(String),
     #[error("invalid input: {0}")]
@@ -84,6 +86,7 @@ impl From<HostError> for UiError {
                 HostError::Ipc(_) => "HUD_IPC_ERROR".to_owned(),
                 HostError::NotReady => "SERVICES_NOT_READY".to_owned(),
                 HostError::AlreadyRunning => "ALREADY_RUNNING".to_owned(),
+                HostError::LastProfile => "LAST_PROFILE".to_owned(),
                 HostError::LoaderNotInstalled(_) => "LOADER_NOT_INSTALLED".to_owned(),
                 HostError::InvalidInput(_) => "INVALID_INPUT".to_owned(),
                 HostError::Storage(_) => "STORAGE_ERROR".to_owned(),
@@ -99,6 +102,9 @@ impl From<HostError> for UiError {
                 }
                 HostError::NotReady => Some("Wait a moment and try again.".to_owned()),
                 HostError::AlreadyRunning => Some("Close the running session first.".to_owned()),
+                HostError::LastProfile => {
+                    Some("Create another profile before deleting this one.".to_owned())
+                }
                 HostError::LoaderNotInstalled(_) => Some(
                     "Use a Vanilla, Vantage Core, Fabric or Ornithe profile in Versions."
                         .to_owned(),
@@ -1716,6 +1722,54 @@ fn create_profile(
     Ok(summary_from(&profile))
 }
 
+fn delete_profile_inner(services: &Services, profile_id: &str) -> Result<(), UiError> {
+    let profile = match services.store.profile(profile_id) {
+        Ok(profile) => profile,
+        Err(vantage_store::Error::ProfileNotFound(_)) => {
+            return Err(HostError::UnknownProfile(profile_id.to_owned()).into());
+        }
+        Err(err) => return Err(HostError::Storage(err.to_string()).into()),
+    };
+    let profiles = services
+        .store
+        .list_profiles()
+        .map_err(|err| HostError::Storage(err.to_string()))?;
+    if profiles.len() <= 1 {
+        return Err(HostError::LastProfile.into());
+    }
+    if !is_plain_file_name(&profile.id) {
+        return Err(HostError::InvalidInput("profile id".to_owned()).into());
+    }
+    let instance_dir = services.paths.instances_dir().join(&profile.id);
+    if instance_dir.exists() {
+        std::fs::remove_dir_all(&instance_dir)
+            .map_err(|err| HostError::Storage(format!("could not remove instance files: {err}")))?;
+    }
+    services
+        .snapshots
+        .delete_for_profile(&profile.id)
+        .map_err(|err| HostError::Storage(err.to_string()))?;
+    services
+        .store
+        .delete_profile(&profile.id)
+        .map_err(|err| match err {
+            vantage_store::Error::LastProfile => UiError::from(HostError::LastProfile),
+            other => UiError::from(HostError::Storage(other.to_string())),
+        })?;
+    Ok(())
+}
+
+/// Deletes a profile after removing its instance files, snapshots and session
+/// stats. Blocked while a Minecraft session is running and for the last profile.
+#[tauri::command]
+fn delete_profile(profile_id: String) -> Result<(), UiError> {
+    if RUNNING.load(Ordering::SeqCst) {
+        return Err(HostError::AlreadyRunning.into());
+    }
+    let services = services()?;
+    delete_profile_inner(services, &profile_id)
+}
+
 #[tauri::command]
 fn list_mods(profile_id: String) -> Result<Vec<InstanceMod>, UiError> {
     let services = services()?;
@@ -2593,6 +2647,7 @@ pub fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             export_bundle,
             import_bundle,
             create_profile,
+            delete_profile,
             list_mods,
             open_snapshots_folder,
             verify_java,
@@ -2925,6 +2980,45 @@ mod tests {
             ok_or_panic(services.store.latest_session_stats("p1")).map(|stats| stats.frames),
             Some(120_000)
         );
+
+        drop(services);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn delete_profile_removes_instance_files_snapshots_and_stats() {
+        let root =
+            std::env::temp_dir().join(format!("vantage-delete-profile-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let services = test_services(&root);
+        let profile = test_profile("p1", 4);
+        ok_or_panic(services.store.insert_profile(&profile));
+        let instance = services.paths.instances_dir().join("p1");
+        ok_or_panic(std::fs::create_dir_all(instance.join("mods")));
+        ok_or_panic(std::fs::write(instance.join("mods").join("a.jar"), b"JAR"));
+        let payload = vantage_snapshots::SnapshotPayload {
+            profile: serde_json::json!({ "id": "p1" }),
+            hud: Some(serde_json::json!([])),
+            instance: None,
+        };
+        ok_or_panic(services.snapshots.create_with_instance(
+            "p1",
+            "Manual snapshot",
+            &payload,
+            &instance,
+        ));
+
+        ok_or_panic(delete_profile_inner(&services, "p1"));
+        assert!(services.store.profile("p1").is_err());
+        assert!(!instance.exists());
+        assert_eq!(ok_or_panic(services.snapshots.list("p1")).len(), 0);
+
+        let remaining = ok_or_panic(services.store.list_profiles());
+        assert_eq!(remaining.len(), 3);
+        ok_or_panic(delete_profile_inner(&services, &remaining[0].id));
+        ok_or_panic(delete_profile_inner(&services, &remaining[1].id));
+        assert!(delete_profile_inner(&services, &remaining[2].id).is_err());
+        assert_eq!(ok_or_panic(services.store.list_profiles()).len(), 1);
 
         drop(services);
         let _ = std::fs::remove_dir_all(&root);

@@ -544,6 +544,17 @@ a {
   color: var(--text-primary);
 }
 
+.btn--danger {
+  background: var(--state-error-bg);
+  border-color: var(--state-error-edge);
+  color: var(--state-error-fg);
+}
+
+.btn--danger:hover {
+  background: var(--state-error-bg);
+  border-color: var(--state-error-fg);
+}
+
 .pill {
   display: inline-flex;
   align-items: center;
@@ -1118,6 +1129,113 @@ a {
   margin-top: var(--space-1);
   font-size: var(--type-caption-size);
   color: var(--text-secondary);
+}
+
+/* Profiles manager (Versions & Profiles) */
+.profiles-panel {
+  margin-bottom: var(--space-5);
+}
+
+.profiles-panel-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.profile-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+.profile-card {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: var(--space-2);
+  border-radius: var(--radius-control);
+  border: 1px solid var(--border-hairline);
+  background: var(--surface-inset);
+}
+
+.profile-card[data-active="true"] {
+  border-color: var(--accent-default);
+  background: var(--accent-soft);
+}
+
+.profile-main {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  flex: 1;
+  min-width: 0;
+  padding: var(--space-1);
+  border-radius: var(--radius-badge);
+  text-align: left;
+  transition: background var(--duration-fast) var(--ease-vantage);
+}
+
+.profile-main:hover {
+  background: var(--surface-raised);
+}
+
+.profile-radio {
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-pill);
+  background: var(--border-control);
+  flex: 0 0 auto;
+}
+
+.profile-card[data-active="true"] .profile-radio {
+  background: var(--accent-default);
+}
+
+.profile-text {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+  flex: 1;
+}
+
+.profile-name-line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.profile-meta {
+  display: block;
+}
+
+.profile-delete {
+  flex: 0 0 auto;
+  color: var(--text-muted);
+}
+
+.profile-delete:not(:disabled):hover {
+  color: var(--state-error-fg);
+}
+
+.profile-confirm {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  flex-wrap: wrap;
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-control);
+  border: 1px solid var(--state-error-edge);
+  background: var(--state-error-bg);
+}
+
+.profile-confirm-icon {
+  color: var(--state-error-fg);
+  flex: 0 0 auto;
+  margin-top: 2px;
 }
 
 /* Home Footer Strip */
