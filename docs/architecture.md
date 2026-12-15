@@ -105,7 +105,7 @@ Events: `download://progress`, `game://log`, `game://state`, `game://diagnosis` 
 
 - The Fabric **Sodium** preset installs Fabric API, Sodium, Lithium, FerriteCore and Krypton from Modrinth for the exact game version, SHA-1 verified, plus optional extras that publish a matching build.
 - The **Sodium + Vulkan** preset (Fabric 1.21.11+) installs Fabric API, Sodium, Polydium, Fabric Language Kotlin, C2ME, ModernFix and verified optional extras, then copies Vantage's local `vantage-config.jar` (`oneconfigv1`). It replaces OneConfig and PolyCompose with that small compatibility layer, which reads/writes `config/polydium.json`, and seeds tuned Polydium/Sodium defaults only when the instance has no config yet. On Windows it also installs Windows Priority Boost when available.
-- `cargo xtask config` builds `tools/vantage-config` into `apps/desktop/src-tauri/resources/vantage-config.jar`; like the FPS agent, the JAR is a build artifact and is git-ignored.
+- `cargo xtask config` builds `tools/vantage-config` into `apps/desktop/src-tauri/resources/vantage-config.jar`; like the FPS agent, the JAR is a build artifact and is git-ignored. Migrating an older Vulkan preset removes leftover `.oneconfig/`, `oneconfig/` and `config/oneconfig.json` files while preserving Polydium's cache and user configs.
 - The 1.8.9 preset creates a separate Ornithe Gen 2 profile and installs Ornithe Standard Libraries, **Argentum** and **Pylon** (LWJGL 3), SHA-1 verified.
 - Ownership is recorded in `mods/.vantage-preset.json`; Vantage only removes jars it owns.
 - Installing the Fabric preset forces OpenGL and moves `VulkanMod` out of `mods`; selecting Vulkan moves the managed preset jars to `mods-disabled`. The two renderers never run together.

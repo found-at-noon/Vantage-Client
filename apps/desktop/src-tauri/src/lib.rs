@@ -1874,7 +1874,9 @@ async fn launch_inner(profile_id: String) -> Result<ProfileSummary, UiError> {
         .flatten()
         .is_some_and(|status| status.active && status.preset == "performance-vulkan")
     {
-        install_preset_configs(&services.paths.instances_dir().join(&profile.id));
+        let game_dir = services.paths.instances_dir().join(&profile.id);
+        let _ = vantage_mods::cleanup_legacy_oneconfig(&game_dir);
+        install_preset_configs(&game_dir);
     }
 
     spawn_game(&app, &profile, prepared)?;

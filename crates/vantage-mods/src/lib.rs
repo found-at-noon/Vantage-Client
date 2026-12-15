@@ -543,7 +543,27 @@ async fn ensure_preset(
         remove_if_exists(&disabled_dir(mods_dir).join(&item.filename))?;
     }
     write_manifest(mods_dir, &manifest)?;
+    if preset == "performance-vulkan"
+        && let Some(game_dir) = mods_dir.parent()
+    {
+        cleanup_legacy_oneconfig(game_dir)?;
+    }
     Ok(manifest)
+}
+
+/// Removes leftover `OneConfig` folders/files after replacing it with Vantage
+/// Config. Polydium's own cache directory and user configs are preserved.
+pub fn cleanup_legacy_oneconfig(game_dir: &Path) -> Result<(), Error> {
+    for relative in [".oneconfig", "oneconfig"] {
+        let path = game_dir.join(relative);
+        if path.is_dir() {
+            std::fs::remove_dir_all(&path).map_err(|source| Error::Io {
+                path: path.display().to_string(),
+                source,
+            })?;
+        }
+    }
+    remove_if_exists(&game_dir.join("config").join("oneconfig.json"))
 }
 
 /// Writes an ownership manifest for an imported bundle without downloading jars.
@@ -996,6 +1016,39 @@ mod tests {
             mods: current_mods,
         };
         assert!(!performance_vulkan_needs_refresh(&current));
+    }
+
+    #[test]
+    fn cleanup_removes_legacy_oneconfig_but_keeps_polydium_cache() {
+        let root = std::env::temp_dir().join(format!(
+            "vantage-oneconfig-cleanup-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_nanos())
+        ));
+        std::fs::create_dir_all(root.join(".oneconfig"))
+            .unwrap_or_else(|err| panic!("mkdir .oneconfig: {err}"));
+        std::fs::create_dir_all(root.join("oneconfig"))
+            .unwrap_or_else(|err| panic!("mkdir oneconfig: {err}"));
+        std::fs::create_dir_all(root.join("config"))
+            .unwrap_or_else(|err| panic!("mkdir config: {err}"));
+        std::fs::create_dir_all(root.join("polydium"))
+            .unwrap_or_else(|err| panic!("mkdir polydium: {err}"));
+        std::fs::write(root.join("config/oneconfig.json"), b"{}")
+            .unwrap_or_else(|err| panic!("write oneconfig.json: {err}"));
+        std::fs::write(root.join("config/polydium.json"), b"{}")
+            .unwrap_or_else(|err| panic!("write polydium.json: {err}"));
+        std::fs::write(root.join("polydium/pipelines.bin"), b"cache")
+            .unwrap_or_else(|err| panic!("write polydium cache: {err}"));
+
+        cleanup_legacy_oneconfig(&root).unwrap_or_else(|err| panic!("cleanup: {err}"));
+        assert!(!root.join(".oneconfig").exists());
+        assert!(!root.join("oneconfig").exists());
+        assert!(!root.join("config/oneconfig.json").exists());
+        assert!(root.join("config/polydium.json").is_file());
+        assert!(root.join("polydium/pipelines.bin").is_file());
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
