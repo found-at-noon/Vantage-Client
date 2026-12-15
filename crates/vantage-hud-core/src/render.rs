@@ -19,6 +19,9 @@ use serde::Deserialize;
 use crate::tokens::colors;
 
 const GL_VERSION: u32 = 0x1F02;
+const GL_CONTEXT_PROFILE_MASK: u32 = 0x9126;
+const GL_CONTEXT_CORE_PROFILE_BIT: i32 = 0x0001;
+const GL_CONTEXT_COMPATIBILITY_PROFILE_BIT: i32 = 0x0002;
 const GL_VIEWPORT: u32 = 0x0BA2;
 const GL_BLEND: u32 = 0x0BE2;
 const GL_DEPTH_TEST: u32 = 0x0B71;
@@ -34,6 +37,11 @@ const GL_ENABLE_BIT: u32 = 0x2000;
 const GL_COLOR_BUFFER_BIT: u32 = 0x4000;
 const GL_CURRENT_BIT: u32 = 0x0001;
 const GL_ARRAY_BUFFER: u32 = 0x8892;
+const GL_ARRAY_BUFFER_BINDING: u32 = 0x8894;
+const GL_BLEND_SRC_RGB: u32 = 0x80C9;
+const GL_BLEND_DST_RGB: u32 = 0x80C8;
+const GL_BLEND_SRC_ALPHA: u32 = 0x80CB;
+const GL_BLEND_DST_ALPHA: u32 = 0x80CA;
 const GL_DYNAMIC_DRAW: u32 = 0x88E8;
 const GL_FLOAT: u32 = 0x1406;
 const GL_VERTEX_SHADER: u32 = 0x8B31;
@@ -336,9 +344,11 @@ mod platform {
 
 type GlGetIntegerv = unsafe extern "system" fn(u32, *mut i32);
 type GlGetString = unsafe extern "system" fn(u32) -> *const u8;
+type GlIsEnabled = unsafe extern "system" fn(u32) -> u8;
 type GlEnable = unsafe extern "system" fn(u32);
 type GlDisable = unsafe extern "system" fn(u32);
 type GlBlendFunc = unsafe extern "system" fn(u32, u32);
+type GlBlendFuncSeparate = unsafe extern "system" fn(u32, u32, u32, u32);
 type GlMatrixMode = unsafe extern "system" fn(u32);
 type GlLoadIdentity = unsafe extern "system" fn();
 type GlOrtho = unsafe extern "system" fn(f64, f64, f64, f64, f64, f64);
@@ -406,11 +416,13 @@ enum Backend {
         vao: u32,
         vbo: u32,
         viewport_location: i32,
+        blend_func_separate: Option<GlBlendFuncSeparate>,
     },
 }
 
 pub struct Renderer {
     get_integerv: GlGetIntegerv,
+    is_enabled: GlIsEnabled,
     enable: GlEnable,
     disable: GlDisable,
     blend_func: GlBlendFunc,
@@ -440,6 +452,14 @@ fn parse_version(version: &str) -> (u32, u32) {
     (major, minor)
 }
 
+fn should_use_core(major: u32, minor: u32, profile_mask: i32) -> bool {
+    let compatibility = profile_mask & GL_CONTEXT_COMPATIBILITY_PROFILE_BIT != 0;
+    let core_profile = profile_mask & GL_CONTEXT_CORE_PROFILE_BIT != 0;
+    (major > 3 || (major == 3 && minor >= 2))
+        && !compatibility
+        && (core_profile || profile_mask == 0)
+}
+
 impl Renderer {
     pub fn init() -> Option<Self> {
         if !cfg!(windows) {
@@ -449,6 +469,7 @@ impl Renderer {
             .or_else(|| platform::load_library("opengl32"))?;
         let get_integerv: GlGetIntegerv = load(module, "glGetIntegerv")?;
         let get_string: GlGetString = load(module, "glGetString")?;
+        let is_enabled: GlIsEnabled = load(module, "glIsEnabled")?;
         let enable: GlEnable = load(module, "glEnable")?;
         let disable: GlDisable = load(module, "glDisable")?;
         let blend_func: GlBlendFunc = load(module, "glBlendFunc")?;
@@ -464,19 +485,27 @@ impl Renderer {
             .to_string_lossy()
             .into_owned();
         let (major, minor) = parse_version(&version);
+        let mut profile_mask = 0i32;
+        // SAFETY: valid active context; GL_CONTEXT_PROFILE_MASK writes one int.
+        unsafe { get_integerv(GL_CONTEXT_PROFILE_MASK, &mut profile_mask) };
         if std::env::var_os("VANTAGE_HUD_DEBUG").is_some() {
-            eprintln!("[Vantage HUD] OpenGL version: {version}");
+            eprintln!(
+                "[Vantage HUD] OpenGL version: {version} (profile mask 0x{profile_mask:04x})"
+            );
         }
 
-        if std::env::var_os("VANTAGE_HUD_FORCE_LEGACY").is_none()
-            && (major > 3 || (major == 3 && minor >= 2))
-        {
+        // Compatibility contexts (used by 1.8.9 legacy LWJGL and Pylon/Ornithe)
+        // expose fixed-function calls, so prefer the attribute-preserving legacy
+        // path. Modern core contexts must use the shader path.
+        let use_core = should_use_core(major, minor, profile_mask);
+        if std::env::var_os("VANTAGE_HUD_FORCE_LEGACY").is_none() && use_core {
             if let Some(backend) = Self::init_core(module) {
                 if std::env::var_os("VANTAGE_HUD_DEBUG").is_some() {
                     eprintln!("[Vantage HUD] using OpenGL core backend");
                 }
                 return Some(Self {
                     get_integerv,
+                    is_enabled,
                     enable,
                     disable,
                     blend_func,
@@ -508,6 +537,7 @@ impl Renderer {
         }
         Some(Self {
             get_integerv,
+            is_enabled,
             enable,
             disable,
             blend_func,
@@ -554,6 +584,8 @@ impl Renderer {
         let vertex_attrib_pointer: GlVertexAttribPointer =
             transmute_addr(ext_fn("glVertexAttribPointer")?)?;
         let draw_arrays: GlDrawArrays = transmute_addr(ext_fn("glDrawArrays")?)?;
+        let blend_func_separate: Option<GlBlendFuncSeparate> =
+            ext_fn("glBlendFuncSeparate").and_then(transmute_addr);
 
         let vertex_shader = compile_shader_program_part(
             GL_VERTEX_SHADER,
@@ -637,6 +669,7 @@ impl Renderer {
             vao,
             vbo,
             viewport_location,
+            blend_func_separate,
         })
     }
 }
@@ -760,6 +793,7 @@ impl Renderer {
                 vao,
                 vbo,
                 viewport_location,
+                blend_func_separate,
             } => {
                 let mut vertices = Vec::with_capacity(rects.len() * 6);
                 for rect in &rects {
@@ -785,10 +819,24 @@ impl Renderer {
                 }
                 let mut previous_program = 0i32;
                 let mut previous_vao = 0i32;
+                let mut previous_array_buffer = 0i32;
+                let mut previous_src_rgb = 0i32;
+                let mut previous_dst_rgb = 0i32;
+                let mut previous_src_alpha = 0i32;
+                let mut previous_dst_alpha = 0i32;
+                let blend_was_enabled = unsafe { (self.is_enabled)(GL_BLEND) != 0 };
+                let depth_was_enabled = unsafe { (self.is_enabled)(GL_DEPTH_TEST) != 0 };
+                let cull_was_enabled = unsafe { (self.is_enabled)(GL_CULL_FACE) != 0 };
+                let scissor_was_enabled = unsafe { (self.is_enabled)(GL_SCISSOR_TEST) != 0 };
                 // SAFETY: all GL calls run on the render thread with a valid 3.3+ context.
                 unsafe {
                     (self.get_integerv)(GL_CURRENT_PROGRAM, &mut previous_program);
                     (self.get_integerv)(GL_VERTEX_ARRAY_BINDING, &mut previous_vao);
+                    (self.get_integerv)(GL_ARRAY_BUFFER_BINDING, &mut previous_array_buffer);
+                    (self.get_integerv)(GL_BLEND_SRC_RGB, &mut previous_src_rgb);
+                    (self.get_integerv)(GL_BLEND_DST_RGB, &mut previous_dst_rgb);
+                    (self.get_integerv)(GL_BLEND_SRC_ALPHA, &mut previous_src_alpha);
+                    (self.get_integerv)(GL_BLEND_DST_ALPHA, &mut previous_dst_alpha);
                     (self.disable)(GL_DEPTH_TEST);
                     (self.disable)(GL_CULL_FACE);
                     (self.disable)(GL_SCISSOR_TEST);
@@ -824,8 +872,47 @@ impl Renderer {
                         GL_DYNAMIC_DRAW,
                     );
                     (draw_arrays)(GL_TRIANGLES, 0, i32::try_from(vertices.len()).unwrap_or(0));
+
+                    // Restore everything the game/renderer may have cached.
                     (bind_vertex_array)(u32::try_from(previous_vao).unwrap_or(0));
+                    (bind_buffer)(
+                        GL_ARRAY_BUFFER,
+                        u32::try_from(previous_array_buffer).unwrap_or(0),
+                    );
                     (use_program)(u32::try_from(previous_program).unwrap_or(0));
+                    if let Some(restore) = blend_func_separate {
+                        restore(
+                            u32::try_from(previous_src_rgb).unwrap_or(GL_SRC_ALPHA),
+                            u32::try_from(previous_dst_rgb).unwrap_or(GL_ONE_MINUS_SRC_ALPHA),
+                            u32::try_from(previous_src_alpha).unwrap_or(GL_SRC_ALPHA),
+                            u32::try_from(previous_dst_alpha).unwrap_or(GL_ONE_MINUS_SRC_ALPHA),
+                        );
+                    } else {
+                        (self.blend_func)(
+                            u32::try_from(previous_src_rgb).unwrap_or(GL_SRC_ALPHA),
+                            u32::try_from(previous_dst_rgb).unwrap_or(GL_ONE_MINUS_SRC_ALPHA),
+                        );
+                    }
+                    if blend_was_enabled {
+                        (self.enable)(GL_BLEND);
+                    } else {
+                        (self.disable)(GL_BLEND);
+                    }
+                    if depth_was_enabled {
+                        (self.enable)(GL_DEPTH_TEST);
+                    } else {
+                        (self.disable)(GL_DEPTH_TEST);
+                    }
+                    if cull_was_enabled {
+                        (self.enable)(GL_CULL_FACE);
+                    } else {
+                        (self.disable)(GL_CULL_FACE);
+                    }
+                    if scissor_was_enabled {
+                        (self.enable)(GL_SCISSOR_TEST);
+                    } else {
+                        (self.disable)(GL_SCISSOR_TEST);
+                    }
                 }
             }
         }
@@ -872,6 +959,14 @@ mod tests {
         let panel = rects[0];
         assert!(panel.x + panel.w <= 1908.0 + 0.01);
         assert!(panel.y + panel.h <= 1068.0 + 0.01);
+    }
+
+    #[test]
+    fn core_backend_selection_respects_profile_mask() {
+        assert!(should_use_core(3, 3, GL_CONTEXT_CORE_PROFILE_BIT));
+        assert!(should_use_core(4, 6, 0));
+        assert!(!should_use_core(4, 6, GL_CONTEXT_COMPATIBILITY_PROFILE_BIT));
+        assert!(!should_use_core(2, 1, 0));
     }
 
     #[test]
