@@ -11,7 +11,7 @@ for you, and tells you in plain English why your game crashed — without tracki
 - **Any version** — 1.7.10 to current releases, with the right Java runtime downloaded and managed for you
 - **Fabric in a click** — installs Fabric and a tested set of performance mods for you
 - **Crash Doctor** — reads the error log and explains what went wrong, instead of "game crashed"
-- **No account needed to start** — offline accounts work today; Microsoft sign-in is still on the way
+- **No account needed to start** — offline accounts work today; Microsoft device-code sign-in is implemented and awaiting live verification
 - **Zero tracking** — no analytics, no pings, no account data leaving your PC
 
 Built with a Rust core and a Tauri v2 + React desktop UI ("Cinematic Surface").
@@ -21,7 +21,7 @@ Fabric profiles can also switch to a one-click **Sodium performance preset**, an
 1.8.9 has a separate **Ornithe + Argentum** FPS profile. Modern **Forge and NeoForge**
 install through their official installers. Home reports the last session's measured FPS,
 1% low and peak from a local agent. The Versions catalogue comes from Mojang's
-Piston Meta manifest. Microsoft sign-in is **not built yet**; the in-game HUD is partial
+Piston Meta manifest. Microsoft device-code sign-in is implemented (live verification pending); the in-game HUD is partial
 (FPS widget via OpenGL + Right Shift on OpenGL launches; VulkanMod pending).
 Time-Machine snapshots cover profile, HUD, instance configs and mods. Bundles are file-based:
 the `VNT-XXXX` code identifies a `.vantage` manifest, which you share as a file.
@@ -51,10 +51,10 @@ Not an official Minecraft product. Not approved by or associated with Mojang or 
 | ![partial](https://img.shields.io/badge/partial-FBBF24?style=flat-square) | **Forge and NeoForge installs** | Official installer pipeline for modern versions: SHA-1 verified installer, local version merge and launch. Verified on 1.21.4 with NeoForge 21.4.161 and Forge 54.1.22; NeoForge starts at 1.20.2 and legacy Forge installers are not enabled. |
 | ![partial](https://img.shields.io/badge/partial-FBBF24?style=flat-square) | **HUD Studio (desktop)** | 8px snap grid, 9-point anchors and local layout persistence exist in the launcher; the saved layout is written to hud-layout.json and drives the in-game FPS widget. Other in-game widgets, preset chips, auto-profile rules and named-pipe IPC transport are not wired. |
 | ![partial](https://img.shields.io/badge/partial-FBBF24?style=flat-square) | **In-game HUD (Right Shift)** | vantage-hud-core is a JNI/OpenGL renderer that draws the FPS widget from the saved layout (anchor, offset, scale, opacity, token colors, built-in 5x7 font) via an OpenGL 2.1 legacy path and an OpenGL 3.2+ core shader/VAO path. The frame agent (with relocated ASM and boot-only bridge classes) injects it into LWJGL 2 Display.update and LWJGL 3 GLFW.glfwSwapBuffers on all loaders; Right Shift toggles visibility. VulkanMod and Polydium present hooks feed session FPS stats, but the OpenGL HUD overlay still requires an OpenGL present (Vulkan HUD rendering pending). Verified on vanilla 1.8.9 and 1.21.4, Fabric 1.21.4 OpenGL, VulkanMod 0.5.6 and Polydium 1.4.43 stats live-verified, and NeoForge 21.4.161. Layout sync uses hud-layout.json rather than named-pipe IPC, and only the FPS widget is rendered. |
+| ![partial](https://img.shields.io/badge/partial-FBBF24?style=flat-square) | **Microsoft sign-in** | Device-code OAuth with the approved public client ID, Xbox Live/XSTS/Minecraft authentication chain, entitlement/profile lookup and keyring-only refresh-token storage are implemented. AccountsMenu surfaces the code and polls until approval; online launches use the refreshed Minecraft access token as an msa account while offline accounts keep working. Live sign-in with a real Microsoft account is still pending user verification. |
 | ![partial](https://img.shields.io/badge/partial-FBBF24?style=flat-square) | **Preflight Guard** | Era-aware Java mapping, runtime/heap checks and instance mod conflict validation are real: duplicate mod families, OptiFine + Sodium/Embeddium/Rubidium, VulkanMod + Polydium, mods on vanilla profiles, unsupported loaders and NeoForge version gates block launch. Reading mod metadata for dependency resolution is not implemented. |
 | ![partial](https://img.shields.io/badge/partial-FBBF24?style=flat-square) | **Vantage Bundles (VNT-XXXX)** | Exports and imports .vantage JSON with profile, HUD layout and mod hashes, never JARs. The VNT-XXXX code identifies the file; there is no server-side code lookup. Imported mods re-download on first launch. |
 | ![planned](https://img.shields.io/badge/planned-555D70?style=flat-square) | **Contextual auto-profiles** | Rule UI is a preview; server and version triggers are not wired. |
-| ![planned](https://img.shields.io/badge/planned-555D70?style=flat-square) | **Microsoft sign-in** | Device-code flow and keyring storage are not implemented. Offline accounts work today. |
 <!-- FEATURE_STATUS:END -->
 
 > The table above is generated from [`docs/feature-status.json`](docs/feature-status.json)
@@ -176,12 +176,12 @@ EnableHooking = 0
 - **M5 — Sodium performance preset** ✅ *(Fabric 1.16.5+; OpenGL only)*
 - **M6 — Ornithe + Argentum profile (1.8.9)** ✅ *(Temurin 25, Pylon + OSL + Argentum)*
 - **M7 — Forge/NeoForge installs** ✅ *(modern versions through official installers; 1.21.4 verified)*
-- **M8 — Microsoft auth** ⏳ *(blocked on an Azure public client ID)*
+- **M8 — Microsoft auth** 🟡 *(device-code flow, Xbox/XSTS/Minecraft chain and keyring storage built; awaiting a live account sign-in test)*
 - **M9 — Time-Machine snapshots** ✅ *(profile, HUD, instance configs and mods with blob restore)*
 - **M10 — Vantage Bundles** ✅ *(partial: `.vantage` file sharing; code is a content ID, not a server lookup)*
 - **M11 — In-game HUD (JNI) + Right Shift overlay + auto-profiles** 🟡 *(FPS widget + Right Shift on OpenGL launches across loaders; VulkanMod, other widgets and auto-profiles pending)*
 
-**Alpha → Beta** requires: Microsoft sign-in with keyring storage,
+**Alpha → Beta** requires: live-verified Microsoft sign-in with keyring storage,
 cross-machine bundle sharing, the remaining Crash Doctor repairs, and an in-game HUD that
 matches HUD Studio (beyond the current FPS widget). Until then: alpha.
 

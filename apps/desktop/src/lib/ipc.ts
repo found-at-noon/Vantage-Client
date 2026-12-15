@@ -6,6 +6,7 @@ import type {
   BundleExport,
   CrashFixResult,
   CrashSignature,
+  DeviceCodeInfo,
   DownloadProgress,
   GameDiagnosis,
   GameLogLine,
@@ -71,6 +72,45 @@ export const api = {
   appInfo: () => live<AppInfo>(() => commands.appInfo(), () => fx.appInfo),
 
   accounts: () => live<AccountSummary[]>(() => commands.listAccounts(), () => fx.accounts),
+
+  startMicrosoftLogin: () =>
+    live<DeviceCodeInfo>(
+      () => commands.startMicrosoftLogin(),
+      () => ({
+        userCode: "ABCD-1234",
+        verificationUri: "https://microsoft.com/link",
+        message: "Preview only — open the link and enter the code.",
+        interval: 5,
+        expiresIn: 900,
+      }),
+    ),
+
+  pollMicrosoftLogin: () =>
+    live<AccountSummary | null>(
+      () => commands.pollMicrosoftLogin(),
+      () => ({
+        uuid: "preview-msa",
+        name: "PreviewMSA",
+        kind: "microsoft",
+        active: true,
+        skinHue: 212,
+      }),
+    ),
+
+  createOfflineAccount: (uuid: string, name: string, skinHue: number) =>
+    live<AccountSummary>(
+      () => commands.createOfflineAccount(uuid, name, skinHue),
+      () => ({ uuid, name, kind: "offline", active: true, skinHue }),
+    ),
+
+  selectAccount: (uuid: string) =>
+    live<null>(
+      () => commands.selectAccount(uuid),
+      () => {
+        for (const account of fx.accounts) account.active = account.uuid === uuid;
+        return null;
+      },
+    ),
 
   profiles: () => live<ProfileSummary[]>(() => commands.listProfiles(), () => fx.profiles),
 

@@ -50,6 +50,14 @@ export interface AccountSummary {
   skinHue: number;
 }
 
+export interface DeviceCodeInfo {
+  userCode: string;
+  verificationUri: string;
+  message: string;
+  interval: number;
+  expiresIn: number;
+}
+
 export interface ProfileSummary {
   id: string;
   name: string;

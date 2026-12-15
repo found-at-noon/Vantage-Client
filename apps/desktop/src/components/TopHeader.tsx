@@ -20,6 +20,7 @@ interface Props {
   accounts: AccountSummary[];
   onSelectAccount: (uuid: string) => void;
   onAddAccount: () => void;
+  onMicrosoftSignedIn: () => void;
   onNotify: (message: string) => void;
 }
 
@@ -38,6 +39,7 @@ export function TopHeader({
   accounts,
   onSelectAccount,
   onAddAccount,
+  onMicrosoftSignedIn,
   onNotify,
 }: Props) {
   const overlay = screen === "home";
@@ -122,6 +124,7 @@ export function TopHeader({
           accounts={accounts}
           onSelect={onSelectAccount}
           onAdd={onAddAccount}
+          onMicrosoftSignedIn={onMicrosoftSignedIn}
           onNotify={onNotify}
         />
 

@@ -34,6 +34,11 @@ struct Services {
 static SERVICES: OnceLock<Services> = OnceLock::new();
 static RUNNING: AtomicBool = AtomicBool::new(false);
 static GAME_LOG: OnceLock<Mutex<Vec<GameLogLine>>> = OnceLock::new();
+static PENDING_LOGIN: OnceLock<Mutex<Option<String>>> = OnceLock::new();
+
+fn pending_login() -> &'static Mutex<Option<String>> {
+    PENDING_LOGIN.get_or_init(|| Mutex::new(None))
+}
 
 fn game_log() -> &'static Mutex<Vec<GameLogLine>> {
     GAME_LOG.get_or_init(|| Mutex::new(Vec::new()))
@@ -747,6 +752,117 @@ fn app_info() -> AppInfo {
 }
 
 /// Saved accounts. Tokens for Microsoft accounts live in the OS keyring only.
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct DeviceCodeDto {
+    pub user_code: String,
+    pub verification_uri: String,
+    pub message: String,
+    pub interval: u32,
+    pub expires_in: u32,
+}
+
+#[tauri::command]
+async fn start_microsoft_login() -> Result<DeviceCodeDto, UiError> {
+    let (info, device_code) = vantage_auth::request_device_code()
+        .await
+        .map_err(UiError::from)?;
+    if let Ok(mut guard) = pending_login().lock() {
+        *guard = Some(device_code);
+    }
+    Ok(DeviceCodeDto {
+        user_code: info.user_code,
+        verification_uri: info.verification_uri,
+        message: info.message,
+        interval: u32::try_from(info.interval).unwrap_or(5),
+        expires_in: u32::try_from(info.expires_in).unwrap_or(900),
+    })
+}
+
+#[tauri::command]
+async fn poll_microsoft_login() -> Result<Option<AccountSummary>, UiError> {
+    let code = pending_login()
+        .lock()
+        .ok()
+        .and_then(|guard| guard.clone())
+        .ok_or_else(|| HostError::InvalidInput("start Microsoft sign-in first".to_owned()))?;
+    let result = vantage_auth::poll_device_code(&code).await;
+    match result {
+        Ok(None) => Ok(None),
+        Ok(Some(signed_in)) => {
+            if let Ok(mut guard) = pending_login().lock() {
+                *guard = None;
+            }
+            let services = services()?;
+            let account = vantage_store::StoredAccount {
+                uuid: signed_in.uuid,
+                name: signed_in.name,
+                kind: "microsoft".to_owned(),
+                active: true,
+                skin_hue: 212,
+            };
+            services
+                .store
+                .upsert_account(&account)
+                .map_err(|err| HostError::Storage(err.to_string()))?;
+            Ok(Some(AccountSummary {
+                uuid: account.uuid,
+                name: account.name,
+                kind: account.kind,
+                active: account.active,
+                skin_hue: account.skin_hue,
+            }))
+        }
+        Err(err) => {
+            if let Ok(mut guard) = pending_login().lock() {
+                *guard = None;
+            }
+            Err(UiError::from(err))
+        }
+    }
+}
+
+#[tauri::command]
+fn create_offline_account(
+    uuid: String,
+    name: String,
+    skin_hue: u32,
+) -> Result<AccountSummary, UiError> {
+    let name = name.trim().to_owned();
+    if uuid.is_empty() || uuid.len() > 64 || name.is_empty() || name.len() > 32 {
+        return Err(HostError::InvalidInput("offline account".to_owned()).into());
+    }
+    let services = services()?;
+    let account = vantage_store::StoredAccount {
+        uuid,
+        name,
+        kind: "offline".to_owned(),
+        active: true,
+        skin_hue,
+    };
+    services
+        .store
+        .upsert_account(&account)
+        .map_err(|err| HostError::Storage(err.to_string()))?;
+    Ok(AccountSummary {
+        uuid: account.uuid,
+        name: account.name,
+        kind: account.kind,
+        active: account.active,
+        skin_hue: account.skin_hue,
+    })
+}
+
+#[tauri::command]
+fn select_account(uuid: String) -> Result<(), UiError> {
+    let services = services()?;
+    services
+        .store
+        .set_active_account(&uuid)
+        .map_err(|err| HostError::Storage(err.to_string()))?;
+    Ok(())
+}
+
 #[tauri::command]
 fn list_accounts() -> Vec<AccountSummary> {
     let Ok(services) = services() else {
@@ -2025,6 +2141,26 @@ async fn launch_profile(profile_id: String) -> Result<ProfileSummary, UiError> {
     result
 }
 
+/// Resolves an active stored account into launch arguments (refreshing MSA tokens when needed).
+async fn account_for_launch(
+    account: &vantage_store::StoredAccount,
+) -> Result<vantage_launch::Account, UiError> {
+    let (access_token, user_type) = if account.kind == "microsoft" {
+        match vantage_auth::minecraft_access_token(&account.uuid).await {
+            Ok(token) => (token, "msa".to_owned()),
+            Err(err) => return Err(UiError::from(err)),
+        }
+    } else {
+        ("0".to_owned(), "legacy".to_owned())
+    };
+    Ok(vantage_launch::Account {
+        name: account.name.clone(),
+        uuid: account.uuid.clone(),
+        access_token,
+        user_type,
+    })
+}
+
 async fn launch_inner(profile_id: String) -> Result<ProfileSummary, UiError> {
     let services = services()?;
     let app = app_handle()?;
@@ -2070,6 +2206,8 @@ async fn launch_inner(profile_id: String) -> Result<ProfileSummary, UiError> {
             skin_hue: 212,
         });
 
+    let launch_account = account_for_launch(&account).await?;
+
     let progress_app = app.clone();
     // Agent ASM is relocated into dev.vantage.agent.asm, so it can load beside
     // Fabric/Forge/NeoForge/Ornithe loaders and supplies stats + the HUD bridge.
@@ -2087,10 +2225,7 @@ async fn launch_inner(profile_id: String) -> Result<ProfileSummary, UiError> {
             ram_gb: profile.ram_gb,
             loader: profile.loader,
             renderer: profile.renderer,
-            account: &vantage_launch::Account {
-                name: account.name.clone(),
-                uuid: account.uuid.clone(),
-            },
+            account: &launch_account,
             launcher_version: env!("CARGO_PKG_VERSION"),
             stats_agent: stats_agent.as_deref(),
             config_mod: config_mod.as_deref(),
@@ -2357,6 +2492,10 @@ pub fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
         .commands(tauri_specta::collect_commands![
             app_info,
             list_accounts,
+            start_microsoft_login,
+            poll_microsoft_login,
+            create_offline_account,
+            select_account,
             list_profiles,
             list_versions,
             install_version,

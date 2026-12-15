@@ -79,6 +79,7 @@ tauri-specta = { version = "=2.0.0-rc.30", features = ["derive", "typescript"] }
 specta-typescript = "0.0.16"
 rfd = { version = "0.15.4", default-features = false }
 jni = "0.21"
+keyring = { version = "3.6", default-features = false, features = ["windows-native"] }
 
 [profile.release]
 lto = "thin"

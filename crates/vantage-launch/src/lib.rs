@@ -149,6 +149,8 @@ pub struct InstalledVersion {
 pub struct Account {
     pub name: String,
     pub uuid: String,
+    pub access_token: String,
+    pub user_type: String,
 }
 
 pub struct PreparedLaunch {
@@ -655,6 +657,8 @@ where
         stats_file: stats_file.as_deref(),
         hud_lib: hud_lib.as_deref(),
         hud_layout: hud_layout.as_deref(),
+        access_token: &request.account.access_token,
+        user_type: &request.account.user_type,
         player_name: &request.account.name,
         player_uuid: &request.account.uuid,
         ram_gb: request.ram_gb,

@@ -1,19 +1,72 @@
 import * as Popover from "@radix-ui/react-popover";
 import { Check, ChevronDown, Plus, ShieldCheck } from "lucide-react";
-import { useState } from "react";
-import type { AccountSummary } from "../lib/types";
+import { useEffect, useState } from "react";
+import { api } from "../lib/ipc";
+import type { AccountSummary, DeviceCodeInfo } from "../lib/types";
 import { Avatar } from "./common";
 
 interface Props {
   accounts: AccountSummary[];
   onSelect: (uuid: string) => void;
   onAdd: () => void;
+  onMicrosoftSignedIn: () => void;
   onNotify: (message: string) => void;
 }
 
-export function AccountsMenu({ accounts, onSelect, onAdd, onNotify }: Props) {
+export function AccountsMenu({
+  accounts,
+  onSelect,
+  onAdd,
+  onMicrosoftSignedIn,
+  onNotify,
+}: Props) {
   const [open, setOpen] = useState(false);
+  const [device, setDevice] = useState<DeviceCodeInfo | null>(null);
+  const [starting, setStarting] = useState(false);
   const active = accounts.find((account) => account.active) ?? accounts[0];
+
+  useEffect(() => {
+    if (!device) return;
+    let stopped = false;
+    let timer: number | undefined;
+    const interval = Math.max(2, device.interval || 5) * 1000;
+    const poll = async () => {
+      try {
+        const account = await api.pollMicrosoftLogin();
+        if (stopped) return;
+        if (account) {
+          setDevice(null);
+          setStarting(false);
+          onMicrosoftSignedIn();
+          onNotify(`Signed in as ${account.name}`);
+          setOpen(false);
+          return;
+        }
+        timer = window.setTimeout(() => void poll(), interval);
+      } catch (error) {
+        if (stopped) return;
+        setDevice(null);
+        setStarting(false);
+        onNotify(error instanceof Error ? error.message : "Microsoft sign-in failed");
+      }
+    };
+    timer = window.setTimeout(() => void poll(), interval);
+    return () => {
+      stopped = true;
+      if (timer !== undefined) window.clearTimeout(timer);
+    };
+  }, [device, onMicrosoftSignedIn, onNotify]);
+
+  const startMicrosoftSignIn = async () => {
+    setStarting(true);
+    try {
+      const info = await api.startMicrosoftLogin();
+      setDevice(info);
+    } catch (error) {
+      setStarting(false);
+      onNotify(error instanceof Error ? error.message : "Could not start Microsoft sign-in");
+    }
+  };
 
   return (
     <Popover.Root open={open} onOpenChange={setOpen}>
@@ -26,63 +79,87 @@ export function AccountsMenu({ accounts, onSelect, onAdd, onNotify }: Props) {
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Content className="popover" align="end" sideOffset={8}>
-          <div className="eyebrow px-2 pt-1 pb-2">Accounts</div>
-          <div className="flex flex-col gap-1">
-            {accounts.map((account) => (
+          {device ? (
+            <div className="flex flex-col gap-2 px-2 py-1">
+              <div className="eyebrow">Sign in with Microsoft</div>
+              <p className="row-sub">{device.message}</p>
+              <div className="row-title mono selectable">{device.userCode}</div>
+              <div className="row-sub mono selectable">{device.verificationUri}</div>
+              <div className="row-sub">Waiting for Microsoft approval…</div>
+              <div className="chip-row mt-1">
+                <button
+                  type="button"
+                  className="btn btn--sm"
+                  onClick={() => {
+                    setDevice(null);
+                    setStarting(false);
+                  }}
+                >
+                  Cancel
+                </button>
+              </div>
+            </div>
+          ) : (
+            <>
+              <div className="eyebrow px-2 pt-1 pb-2">Accounts</div>
+              <div className="flex flex-col gap-1">
+                {accounts.map((account) => (
+                  <button
+                    key={account.uuid}
+                    type="button"
+                    className="menu-item"
+                    onClick={() => {
+                      onSelect(account.uuid);
+                      setOpen(false);
+                    }}
+                  >
+                    <Avatar name={account.name} active={account.active} size={28} />
+                    <span className="flex-1 min-w-0">
+                      <span className="row-title block truncate">{account.name}</span>
+                      <span className="row-sub">
+                        {account.kind === "microsoft" ? "Microsoft account" : "Offline profile"}
+                      </span>
+                    </span>
+                    {account.active ? <Check size={14} className="text-[var(--accent-fg)]" /> : null}
+                  </button>
+                ))}
+              </div>
+              <div className="divider my-2" />
               <button
-                key={account.uuid}
                 type="button"
                 className="menu-item"
                 onClick={() => {
-                  onSelect(account.uuid);
+                  onAdd();
                   setOpen(false);
                 }}
               >
-                <Avatar name={account.name} active={account.active} size={28} />
-                <span className="flex-1 min-w-0">
-                  <span className="row-title block truncate">{account.name}</span>
-                  <span className="row-sub">
-                    {account.kind === "microsoft" ? "Microsoft account" : "Offline profile"}
-                  </span>
+                <span className="chrome-btn">
+                  <Plus size={14} />
                 </span>
-                {account.active ? <Check size={14} className="text-[var(--accent-fg)]" /> : null}
+                <span className="row-title">Add offline account</span>
               </button>
-            ))}
-          </div>
-          <div className="divider my-2" />
-          <button
-            type="button"
-            className="menu-item"
-            onClick={() => {
-              onAdd();
-              setOpen(false);
-            }}
-          >
-            <span className="chrome-btn">
-              <Plus size={14} />
-            </span>
-            <span className="row-title">Add offline account</span>
-          </button>
-          <button
-            type="button"
-            className="menu-item"
-            onClick={() => {
-              setOpen(false);
-              onNotify("Microsoft device-code sign-in arrives with the auth slice");
-            }}
-          >
-            <span className="chrome-btn">
-              <ShieldCheck size={14} />
-            </span>
-            <span className="flex-1 min-w-0 text-left">
-              <span className="row-title block">Microsoft sign-in</span>
-              <span className="row-sub">Not wired yet · tokens stay in OS keyring</span>
-            </span>
-          </button>
-          <div className="flex items-start gap-2 px-2 py-2 row-sub">
-            <ShieldCheck size={13} className="mt-0.5 shrink-0 text-[var(--state-ready-fg)]" />
-            <span>Offline accounts never touch the network.</span>
-          </div>
+              <button
+                type="button"
+                className="menu-item"
+                disabled={starting}
+                onClick={() => void startMicrosoftSignIn()}
+              >
+                <span className="chrome-btn">
+                  <ShieldCheck size={14} />
+                </span>
+                <span className="flex-1 min-w-0 text-left">
+                  <span className="row-title block">
+                    {starting ? "Starting Microsoft sign-in…" : "Microsoft sign-in"}
+                  </span>
+                  <span className="row-sub">Device code · tokens stay in OS keyring</span>
+                </span>
+              </button>
+              <div className="flex items-start gap-2 px-2 py-2 row-sub">
+                <ShieldCheck size={13} className="mt-0.5 shrink-0 text-[var(--state-ready-fg)]" />
+                <span>Offline accounts never touch the network.</span>
+              </div>
+            </>
+          )}
         </Popover.Content>
       </Popover.Portal>
     </Popover.Root>

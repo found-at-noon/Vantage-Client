@@ -8,8 +8,11 @@ import * as __TAURI_EVENT from "@tauri-apps/api/event";
 export const commands = {
 	/** Static build + environment metadata for the About and Settings screens. */
 	appInfo: (options?: InvokeOptions) => __TAURI_INVOKE<AppInfo>("app_info", undefined, options),
-	/** Saved accounts. Tokens for Microsoft accounts live in the OS keyring only. */
 	listAccounts: (options?: InvokeOptions) => __TAURI_INVOKE<AccountSummary[]>("list_accounts", undefined, options),
+	startMicrosoftLogin: (options?: InvokeOptions) => __TAURI_INVOKE<DeviceCodeDto>("start_microsoft_login", undefined, options),
+	pollMicrosoftLogin: (options?: InvokeOptions) => __TAURI_INVOKE<AccountSummary | null>("poll_microsoft_login", undefined, options),
+	createOfflineAccount: (uuid: string, name: string, skinHue: number, options?: InvokeOptions) => __TAURI_INVOKE<AccountSummary>("create_offline_account", { uuid, name, skinHue }, options),
+	selectAccount: (uuid: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("select_account", { uuid }, options),
 	listProfiles: (options?: InvokeOptions) => __TAURI_INVOKE<ProfileSummary_Serialize[]>("list_profiles", undefined, options),
 	listVersions: (options?: InvokeOptions) => __TAURI_INVOKE<VersionRow[]>("list_versions", undefined, options),
 	/** Downloads a Minecraft version, its libraries and all asset objects. */
@@ -156,6 +159,15 @@ export type CrashSignatureDto = {
 	fixLabel: string,
 	fixDetail: string,
 	needles: string[],
+};
+
+/**  Saved accounts. Tokens for Microsoft accounts live in the OS keyring only. */
+export type DeviceCodeDto = {
+	userCode: string,
+	verificationUri: string,
+	message: string,
+	interval: number,
+	expiresIn: number,
 };
 
 export type DownloadProgress = {

@@ -95,6 +95,8 @@ async fn main() -> Result<()> {
     let account = vantage_launch::Account {
         name: "Player".to_owned(),
         uuid: "00000000-0000-0000-0000-000000000001".to_owned(),
+        access_token: "0".to_owned(),
+        user_type: "legacy".to_owned(),
     };
     let prepared = vantage_launch::prepare(
         &downloader,

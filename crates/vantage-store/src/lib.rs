@@ -402,6 +402,40 @@ impl Store {
         Ok(out)
     }
 
+    pub fn set_active_account(&self, uuid: &str) -> Result<(), Error> {
+        let conn = self.conn()?;
+        conn.execute(
+            "UPDATE accounts SET active = CASE WHEN uuid = ?1 THEN 1 ELSE 0 END",
+            params![uuid],
+        )?;
+        Ok(())
+    }
+
+    /// Inserts or updates an account; an active account becomes the only active one.
+    pub fn upsert_account(&self, account: &StoredAccount) -> Result<(), Error> {
+        let conn = self.conn()?;
+        if account.active {
+            conn.execute("UPDATE accounts SET active = 0", [])?;
+        }
+        conn.execute(
+            "INSERT INTO accounts (uuid, name, kind, active, skin_hue)
+             VALUES (?1, ?2, ?3, ?4, ?5)
+             ON CONFLICT(uuid) DO UPDATE SET
+                name = excluded.name,
+                kind = excluded.kind,
+                active = excluded.active,
+                skin_hue = excluded.skin_hue",
+            params![
+                account.uuid,
+                account.name,
+                account.kind,
+                i64::from(account.active),
+                account.skin_hue,
+            ],
+        )?;
+        Ok(())
+    }
+
     pub fn active_account(&self) -> Result<Option<StoredAccount>, Error> {
         Ok(self
             .list_accounts()?

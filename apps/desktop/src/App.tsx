@@ -206,20 +206,30 @@ export default function App() {
     setAccounts((current) =>
       current.map((account) => ({ ...account, active: account.uuid === uuid })),
     );
+    void api.selectAccount(uuid).catch(() => notify("Could not switch account"));
     const account = accounts.find((item) => item.uuid === uuid);
     if (account) notify(`Switched to ${account.name}`);
   };
 
+  const refreshAccounts = () => {
+    void api.accounts().then(setAccounts);
+  };
+
   const addAccount = () => {
     const name = `Vantage${Math.floor(Math.random() * 900 + 100)}`;
+    const uuid = crypto.randomUUID();
+    const skinHue = Math.floor(Math.random() * 360);
     const account: AccountSummary = {
-      uuid: crypto.randomUUID(),
+      uuid,
       name,
       kind: "offline",
       active: true,
-      skinHue: Math.floor(Math.random() * 360),
+      skinHue,
     };
     setAccounts((current) => [account, ...current.map((item) => ({ ...item, active: false }))]);
+    void api.createOfflineAccount(uuid, name, skinHue).catch(() => {
+      notify("Could not save offline account");
+    });
     notify(`Signed in as ${name} — offline account, stored locally`);
   };
 
@@ -329,6 +339,7 @@ export default function App() {
         accounts={accounts}
         onSelectAccount={selectAccount}
         onAddAccount={addAccount}
+        onMicrosoftSignedIn={refreshAccounts}
         onNotify={notify}
       />
 
