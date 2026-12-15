@@ -403,11 +403,23 @@ pub struct LaunchRequest<'a> {
 
 const JAVA_25_TUNING: &[&str] = &[
     "-Xms512M",
+    "-XX:+UnlockExperimentalVMOptions",
     "-XX:+UseG1GC",
     "-XX:+ParallelRefProcEnabled",
     "-XX:MaxGCPauseMillis=50",
     "-XX:+ExplicitGCInvokesConcurrent",
     "-XX:+UseCompactObjectHeaders",
+    "-XX:G1NewSizePercent=30",
+    "-XX:G1MaxNewSizePercent=40",
+    "-XX:G1ReservePercent=20",
+    "-XX:G1HeapWastePercent=5",
+    "-XX:G1MixedGCCountTarget=4",
+    "-XX:InitiatingHeapOccupancyPercent=15",
+    "-XX:G1MixedGCLiveThresholdPercent=90",
+    "-XX:G1RSetUpdatingPauseTimePercent=5",
+    "-XX:SurvivorRatio=32",
+    "-XX:MaxTenuringThreshold=1",
+    "-XX:+PerfDisableSharedMem",
     "--add-modules=jdk.incubator.vector",
 ];
 
@@ -867,5 +879,10 @@ mod tests {
             assert!(next.iter().any(|arg| arg == flag), "missing {flag}");
         }
         assert_eq!(next.last().map(String::as_str), Some("classpath"));
+        let unlock = next
+            .iter()
+            .position(|arg| arg == "-XX:+UnlockExperimentalVMOptions");
+        let experimental = next.iter().position(|arg| arg == "-XX:G1NewSizePercent=30");
+        assert!(unlock.is_some_and(|index| experimental.is_some_and(|other| index < other)));
     }
 }

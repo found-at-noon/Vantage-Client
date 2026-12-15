@@ -143,7 +143,7 @@
       "id": "performance-preset",
       "name": "Performance presets (Sodium and Polydium Vulkan)",
       "status": "shipped",
-      "note": "Fabric 1.16.5+ Sodium preset (Sodium, Lithium, FerriteCore, Krypton, Fabric API) and 1.21.11+ Sodium + Polydium Vulkan preset (Sodium, Polydium, C2ME, ModernFix, Fabric Language Kotlin, tuned configs and Vantage Config instead of OneConfig/PolyCompose) on Temurin 25 with G1 JVM tuning. Jars are SHA-1 verified and tracked in mods/.vantage-preset.json; VulkanMod and the managed presets disable each other. Verified on 1.21.4 and 1.21.11.",
+      "note": "Fabric 1.16.5+ Sodium preset (Sodium, Lithium, FerriteCore, Krypton, Fabric API) and 1.21.11+ Sodium + Polydium Vulkan preset (Sodium, Polydium, C2ME, ModernFix, Fabric Language Kotlin, tuned Polydium/Sodium configs, performance-friendly options.txt defaults and Vantage Config instead of OneConfig/PolyCompose) on Temurin 25 with G1 JVM tuning. Jars are SHA-1 verified and tracked in mods/.vantage-preset.json; VulkanMod and the managed presets disable each other. Verified on 1.21.4 and 1.21.11.",
       "evidence": {
         "paths": ["crates/vantage-mods", "tools/vantage-config"],
         "bindings": [
