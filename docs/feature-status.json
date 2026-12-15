@@ -120,8 +120,8 @@
     {
       "id": "msa",
       "name": "Microsoft sign-in",
-      "status": "partial",
-      "note": "Device-code OAuth with the approved public client ID, Xbox Live/XSTS/Minecraft authentication chain, entitlement/profile lookup and keyring-only refresh-token storage are implemented. AccountsMenu surfaces the code and polls until approval; online launches use the refreshed Minecraft access token as an msa account while offline accounts keep working. Signed-in Microsoft accounts show their Minecraft skin face (fetched from Mojang's session server and cached locally) beside the account name. Live sign-in with a real Microsoft account is still pending user verification.",
+      "status": "shipped",
+      "note": "Device-code OAuth with the approved public client ID, Xbox Live/XSTS/Minecraft authentication chain, entitlement/profile lookup and keyring-only refresh-token storage are implemented and live-verified. AccountsMenu surfaces the code and polls until approval; online launches use the refreshed Minecraft access token as an msa account while offline accounts keep working. Signed-in Microsoft accounts show their Minecraft skin face (fetched from Mojang's session server and cached locally) beside the account name.",
       "evidence": {
         "paths": ["crates/vantage-auth", "crates/vantage-launch", "apps/desktop/src/components/AccountsMenu.tsx"],
         "bindings": ["startMicrosoftLogin", "pollMicrosoftLogin", "accountSkin", "selectAccount", "listAccounts"]
