@@ -402,7 +402,6 @@ pub struct LaunchRequest<'a> {
 }
 
 const JAVA_25_TUNING: &[&str] = &[
-    "-Xms512M",
     "-XX:+UnlockExperimentalVMOptions",
     "-XX:+UseG1GC",
     "-XX:+ParallelRefProcEnabled",
@@ -423,11 +422,18 @@ const JAVA_25_TUNING: &[&str] = &[
     "--add-modules=jdk.incubator.vector",
 ];
 
-fn apply_java_tuning(args: &mut Vec<String>, major: u32) {
+fn initial_heap_mb(ram_gb: u32) -> u32 {
+    ram_gb.max(1).saturating_mul(1024).clamp(512, 2048)
+}
+
+fn apply_java_tuning(args: &mut Vec<String>, major: u32, ram_gb: u32) {
     if major < 25 {
         return;
     }
-    let mut tuned = Vec::with_capacity(JAVA_25_TUNING.len() + args.len());
+    let mut tuned = Vec::with_capacity(JAVA_25_TUNING.len() + 1 + args.len());
+    if !args.iter().any(|arg| arg.starts_with("-Xms")) {
+        tuned.push(format!("-Xms{}M", initial_heap_mb(ram_gb)));
+    }
     for flag in JAVA_25_TUNING {
         if !args.iter().any(|arg| arg == flag) {
             tuned.push((*flag).to_owned());
@@ -617,7 +623,7 @@ where
         launcher_version: request.launcher_version,
     };
     let mut spec = vantage_versions::build_launch(&version, &ctx);
-    apply_java_tuning(&mut spec.args, major);
+    apply_java_tuning(&mut spec.args, major, request.ram_gb);
     if renderer.renderer == RendererPreference::Vulkan {
         // VulkanMod 0.5.x overflows LWJGL's 64 KiB scratch stack while
         // enumerating device extensions on newer drivers.
@@ -865,7 +871,7 @@ mod tests {
             "-cp".to_owned(),
             "classpath".to_owned(),
         ];
-        apply_java_tuning(&mut modern, 21);
+        apply_java_tuning(&mut modern, 21, 4);
         assert_eq!(modern.len(), 3);
         assert_eq!(modern[0], "-Xmx4G");
 
@@ -874,7 +880,8 @@ mod tests {
             "-cp".to_owned(),
             "classpath".to_owned(),
         ];
-        apply_java_tuning(&mut next, 25);
+        apply_java_tuning(&mut next, 25, 4);
+        assert_eq!(next[0], "-Xms2048M");
         for flag in JAVA_25_TUNING {
             assert!(next.iter().any(|arg| arg == flag), "missing {flag}");
         }
@@ -884,5 +891,9 @@ mod tests {
             .position(|arg| arg == "-XX:+UnlockExperimentalVMOptions");
         let experimental = next.iter().position(|arg| arg == "-XX:G1NewSizePercent=30");
         assert!(unlock.is_some_and(|index| experimental.is_some_and(|other| index < other)));
+        assert_eq!(initial_heap_mb(0), 1024);
+        assert_eq!(initial_heap_mb(1), 1024);
+        assert_eq!(initial_heap_mb(2), 2048);
+        assert_eq!(initial_heap_mb(8), 2048);
     }
 }
