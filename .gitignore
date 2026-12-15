@@ -21,6 +21,7 @@ Thumbs.db
 .vantage-dev-data/
 *.vantage
 *.jar
+apps/desktop/src-tauri/resources/vantage-hud-core.dll
 hs_err_pid*.log
 crash-reports/
 .env

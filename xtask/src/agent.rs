@@ -16,10 +16,11 @@ use sha1::{Digest, Sha1};
 const ASM_VERSION: &str = "9.7.1";
 const ASM_URL: &str = "https://repo1.maven.org/maven2/org/ow2/asm/asm/9.7.1/asm-9.7.1.jar";
 const ASM_SHA1: &str = "f0ed132a49244b042cd0e15702ab9f2ce3cc8436";
-const SOURCES: [&str; 3] = [
+const SOURCES: [&str; 4] = [
     "VantageAgent.java",
     "SwapTransformer.java",
     "FrameCounters.java",
+    "HudBridge.java",
 ];
 
 pub fn run(root: &Path) -> Result<()> {
@@ -77,6 +78,7 @@ pub fn run(root: &Path) -> Result<()> {
         "dev/vantage/agent/FrameCounters$Snapshot.class",
         "dev/vantage/agent/FrameCounters$Report.class",
         "dev/vantage/agent/FrameCounters$Flusher.class",
+        "dev/vantage/agent/HudBridge.class",
     ];
     let mut boot_package = Command::new(&jar);
     boot_package.arg("--create").arg("--file").arg(&boot_output);

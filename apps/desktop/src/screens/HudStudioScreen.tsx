@@ -83,12 +83,11 @@ export function HudStudioScreen({ onNotify }: Props) {
         <div>
           <h1 className="page-title">HUD Studio</h1>
           <p className="page-sub">
-            8px magnetic snap · 9-point anchors · desktop layout editor (the in-game overlay is not
-            built yet)
+            8px magnetic snap · 9-point anchors · saved layout drives the in-game FPS widget
           </p>
         </div>
         <div className="chip-row">
-          <Pill tone="warn">Desktop preview</Pill>
+          <Pill tone="guide">Layout editor</Pill>
         </div>
       </div>
 
@@ -131,13 +130,12 @@ export function HudStudioScreen({ onNotify }: Props) {
           />
 
           <div className="hud-footer">
-            <Pill tone="warn" dot>
-              Desktop preview
+            <Pill tone="guide" dot>
+              In-game FPS widget
             </Pill>
-            <span>In-game overlay not built yet</span>
-            <span>·</span>
-            <span className="mono">IPC contract v{status?.protocol ?? 1}</span>
-            <span>· sample values</span>
+            <span>OpenGL 2.1 legacy / 3.2+ core · Right Shift toggles</span>
+            <span>· layout file sync</span>
+            <span>· preview values</span>
             <span className="ml-auto inline-flex items-center gap-3 mono">
               <span>
                 {enabledCount}/{widgets.length} modules

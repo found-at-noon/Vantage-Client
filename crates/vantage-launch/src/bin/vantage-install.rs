@@ -45,6 +45,16 @@ async fn main() -> Result<()> {
         .position(|arg| arg == "--stats-agent")
         .and_then(|index| args.get(index + 1))
         .map(std::path::PathBuf::from);
+    let hud_lib = args
+        .iter()
+        .position(|arg| arg == "--hud-lib")
+        .and_then(|index| args.get(index + 1))
+        .map(std::path::PathBuf::from);
+    let hud_layout = args
+        .iter()
+        .position(|arg| arg == "--hud-layout")
+        .and_then(|index| args.get(index + 1))
+        .map(std::path::PathBuf::from);
 
     let paths = Paths::new(Paths::default_root());
     println!("vantage-install {version}");
@@ -93,6 +103,8 @@ async fn main() -> Result<()> {
             launcher_version: "0.1.0",
             stats_agent: stats_agent.as_deref(),
             config_mod: None,
+            hud_lib: hud_lib.as_deref(),
+            hud_layout: hud_layout.as_deref(),
         },
         &|progress| {
             println!("  [{}] {}", progress.phase, progress.label);

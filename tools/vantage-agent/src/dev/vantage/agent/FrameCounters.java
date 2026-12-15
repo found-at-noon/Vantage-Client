@@ -24,6 +24,7 @@ public final class FrameCounters {
     private static int frames;
     private static int intervals;
     private static int peakFps;
+    private static int lastWindowFps;
 
     private FrameCounters() {}
 
@@ -77,12 +78,24 @@ public final class FrameCounters {
         long windowNanos = now - windowStartNanos;
         if (windowNanos >= 1_000_000_000L) {
             int fps = (int) Math.round(windowFrames * 1_000_000_000.0 / windowNanos);
+            lastWindowFps = fps;
             if (fps > peakFps) {
                 peakFps = fps;
             }
             windowStartNanos = now;
             windowFrames = 0;
         }
+    }
+
+    /** Latest one-second window rate, or a short-window estimate before the first full second. */
+    public static synchronized float currentFps() {
+        if (lastWindowFps > 0) {
+            return lastWindowFps;
+        }
+        if (firstNanos != 0L && intervals > 0 && activeNanos > 200_000_000L) {
+            return (float) (intervals / (activeNanos / 1_000_000_000.0));
+        }
+        return 0.0f;
     }
 
     private static Snapshot snapshot() {

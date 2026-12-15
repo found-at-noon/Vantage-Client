@@ -31,7 +31,14 @@
 2. **Crash Doctor:** `vantage-desktop` pipes JVM stdout/stderr + exit code into `vantage-diagnostics` in real time and emits a structured root cause. `apply_crash_fix` repairs the profile that crashed after capturing a Time-Machine snapshot: heap OOM raises RAM (6 GB, then +2 GB up to 16 GB), mixin conflicts move a user-chosen mod to `mods-disabled`. Signatures without a safe mutation are guidance-only.
 3. **Time-Machine Snapshots:** `vantage-snapshots` captures profile + HUD state, instance config text files (`options.txt`, `optionsof.txt`, `config/**`, legacy config folders, `mods/.vantage-preset.json`) and the enabled/disabled mod inventory with JAR blobs before presets, Crash Doctor repairs, bundle imports and manual captures.
 4. **Vantage Bundles:** `vantage-bundles` exports/imports profile settings, HUD layout and managed mod coordinates + SHA-1 hashes as `.vantage` JSON, without copyrighted JARs.
-5. **Live HUD Sync & Auto-Profiles:** Desktop HUD Studio sends `HudLayout` updates over authenticated `vantage-ipc`. The in-game renderer and server/version auto-switching are not built yet; the desktop grid and 9-point anchors are.
+5. **Live HUD Sync & Auto-Profiles:** Desktop HUD Studio persists layouts in SQLite and writes `%APPDATA%\Vantage\hud-layout.json`; the in-game renderer reads that file. Named-pipe IPC transport, additional widgets and server/version auto-switching are not built yet; the desktop grid and 9-point anchors are.
+
+### In-game HUD renderer
+
+- `vantage-hud-core` builds a JNI `cdylib` (`cargo xtask hud` copies it to `src-tauri/resources/vantage-hud-core.dll`, git-ignored). It exports `nativeConfigure(byte[] layout)` and `nativeFrame(float fps, boolean visible)` for `dev.vantage.agent.HudBridge`.
+- The frame agent injects calls into `Display.update()` (LWJGL 2) and `GLFW.glfwSwapBuffers(long)` (LWJGL 3): it polls Right Shift (`Keyboard.isKeyDown(42)` / `GLFW.glfwGetKey(window, 344)`) and calls `HudBridge.frame()` before the buffer swap. `HudBridge` loads the native library from `-Dvantage.hud.lib`, reloads the layout when `-Dvantage.hud.layout` changes, and passes the live 1-second FPS window from `FrameCounters`.
+- Native rendering uses design-token colors and a built-in 5x7 bitmap font to build rectangles for the panel, accent bar and text. OpenGL 2.1+ compatibility contexts use immediate mode; OpenGL 3.2+ contexts use a GLSL 150 shader with a VAO/VBO, avoiding legacy calls that are invalid in core profiles. The viewport is read each frame from `GL_VIEWPORT`, and the widget position follows its anchor, offset, scale and opacity.
+- `HUD Studio` sync writes the layout JSON file. The renderer is currently attached only to vanilla/VantageCore launches: the stats agent bundles ASM, which conflicts with loader-supplied ASM on Fabric/Forge/NeoForge/Ornithe. Only the FPS widget is rendered; other widgets and named-pipe IPC remain pending.
 
 ## 4. Desktop Frontend (Cinematic Surface v2)
 
@@ -39,7 +46,7 @@
 - **Screens:**
   - `Home`: full-bleed era-keyed hero backdrop, `48px` display title, Preflight Guard strip, split Launch CTA, conditional Crash Doctor banner, 5-up last-session tiles (average FPS, 1% low, peak FPS, frames, sampled time from the local agent), 3-up 16:9 profile cards, server-address copy strip.
   - `Versions`: era filter chips, 3-column (2-column compact) 16:9 release catalogue + pagination, sticky `360px` detail inspector (`Overview` / `Mods` / `Snapshots` / `Share`).
-  - `HUD Studio`: 16:9 magnetic snap canvas (`8px` grid, 9-point anchors) + `360px` sectioned inspector (`Modules` / `Style` / `Auto-Profiles`).
+  - `HUD Studio`: 16:9 magnetic snap canvas (`8px` grid, 9-point anchors) + `360px` sectioned inspector (`Modules` / `Style` / `Auto-Profiles`). Saving writes `hud-layout.json` for the in-game FPS widget; other widgets are preview-only.
   - `Console`: live JVM stdout/stderr replay (`recent_logs` + `game://log`), pinned Crash Doctor surface with the real RAM repair or a mod picker, default redacted log copy.
   - `Settings`: grouped `208px` left sidebar + `720px` single-column form (Memory persisted via `set_profile_ram`, Temurin runtimes, Reduce Animations, Time-Machine, Privacy, About).
 - **Preview mode:** `lib/ipc.ts` detects `__TAURI_INTERNALS__` and falls back to Rust-shaped fixtures, so every screen is reviewable in a plain browser without the Tauri host.

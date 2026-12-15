@@ -24,6 +24,8 @@ pub enum Error {
     UnsupportedLoader(String),
     #[error("stats agent is missing at {0}")]
     StatsAgent(String),
+    #[error("HUD renderer library is missing at {0}")]
+    HudLibrary(String),
     #[error("VulkanMod does not support Minecraft {0} on this loader")]
     VulkanUnsupported(String),
     #[error("no Vulkan loader was found on this system")]
@@ -399,6 +401,9 @@ pub struct LaunchRequest<'a> {
     pub stats_agent: Option<&'a Path>,
     /// Local Vantage Config JAR used by the Polydium Vulkan preset.
     pub config_mod: Option<&'a Path>,
+    /// Optional native HUD renderer library and layout JSON path.
+    pub hud_lib: Option<&'a Path>,
+    pub hud_layout: Option<&'a Path>,
 }
 
 const JAVA_25_TUNING: &[&str] = &[
@@ -509,6 +514,32 @@ fn normalize_launch_path(path: PathBuf) -> PathBuf {
     path
 }
 
+/// Resolves the optional HUD library and layout path to absolute paths.
+fn resolve_hud_paths(
+    request: &LaunchRequest<'_>,
+) -> Result<(Option<PathBuf>, Option<PathBuf>), Error> {
+    let lib = if let Some(lib) = request.hud_lib {
+        if !lib.is_file() {
+            return Err(Error::HudLibrary(lib.display().to_string()));
+        }
+        Some(std::path::absolute(lib).map_err(|source| Error::Io {
+            path: lib.display().to_string(),
+            source,
+        })?)
+    } else {
+        None
+    };
+    let layout = request
+        .hud_layout
+        .map(std::path::absolute)
+        .transpose()
+        .map_err(|source| Error::Io {
+            path: "hud layout".to_owned(),
+            source,
+        })?;
+    Ok((lib, layout))
+}
+
 /// Ensures the instance's stats directory exists and drops stale reports.
 fn prepare_stats_file(game_dir: &Path, enabled: bool) -> Result<Option<PathBuf>, Error> {
     if !enabled {
@@ -527,6 +558,7 @@ fn prepare_stats_file(game_dir: &Path, enabled: bool) -> Result<Option<PathBuf>,
 }
 
 /// Downloads the version, provisions Java, extracts natives and builds argv.
+#[allow(clippy::too_many_lines)]
 pub async fn prepare<P>(
     downloader: &Downloader,
     paths: &Paths,
@@ -605,6 +637,7 @@ where
         None
     };
     let stats_file = prepare_stats_file(&game_dir, stats_agent.is_some())?;
+    let (hud_lib, hud_layout) = resolve_hud_paths(request)?;
 
     let version_jar = (!matches!(request.loader, LoaderKind::Forge | LoaderKind::NeoForge))
         .then(|| paths.version_jar(version_id));
@@ -617,6 +650,8 @@ where
         version_jar: version_jar.as_deref(),
         stats_agent: stats_agent.as_deref(),
         stats_file: stats_file.as_deref(),
+        hud_lib: hud_lib.as_deref(),
+        hud_layout: hud_layout.as_deref(),
         player_name: &request.account.name,
         player_uuid: &request.account.uuid,
         ram_gb: request.ram_gb,

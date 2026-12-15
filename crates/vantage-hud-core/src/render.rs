@@ -1,0 +1,885 @@
+//! Minimal OpenGL overlay renderer for the in-game HUD.
+//!
+//! All FFI in this module is hand-written for `vantage-hud-core` (the one
+//! crate allowed to hold JNI/OpenGL `unsafe` blocks, see AGENTS.md §1).
+#![allow(
+    clippy::cast_precision_loss,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_possible_wrap,
+    clippy::too_many_lines,
+    clippy::borrow_as_ptr,
+    clippy::unnecessary_wraps
+)]
+
+use std::ffi::{CStr, CString, c_void};
+
+use serde::Deserialize;
+
+use crate::tokens::colors;
+
+const GL_VERSION: u32 = 0x1F02;
+const GL_VIEWPORT: u32 = 0x0BA2;
+const GL_BLEND: u32 = 0x0BE2;
+const GL_DEPTH_TEST: u32 = 0x0B71;
+const GL_CULL_FACE: u32 = 0x0B44;
+const GL_SCISSOR_TEST: u32 = 0x0C11;
+const GL_SRC_ALPHA: u32 = 0x0302;
+const GL_ONE_MINUS_SRC_ALPHA: u32 = 0x0303;
+const GL_PROJECTION: u32 = 0x1701;
+const GL_MODELVIEW: u32 = 0x1700;
+const GL_QUADS: u32 = 0x0007;
+const GL_TRIANGLES: u32 = 0x0004;
+const GL_ENABLE_BIT: u32 = 0x2000;
+const GL_COLOR_BUFFER_BIT: u32 = 0x4000;
+const GL_CURRENT_BIT: u32 = 0x0001;
+const GL_ARRAY_BUFFER: u32 = 0x8892;
+const GL_DYNAMIC_DRAW: u32 = 0x88E8;
+const GL_FLOAT: u32 = 0x1406;
+const GL_VERTEX_SHADER: u32 = 0x8B31;
+const GL_FRAGMENT_SHADER: u32 = 0x8B30;
+const GL_COMPILE_STATUS: u32 = 0x8B81;
+const GL_LINK_STATUS: u32 = 0x8B82;
+const GL_CURRENT_PROGRAM: u32 = 0x8B8D;
+const GL_VERTEX_ARRAY_BINDING: u32 = 0x85B5;
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct WidgetDto {
+    pub id: String,
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+    #[serde(default = "default_anchor")]
+    pub anchor: String,
+    #[serde(default)]
+    pub x: f32,
+    #[serde(default)]
+    pub y: f32,
+    #[serde(default = "default_scale")]
+    pub scale: f32,
+    #[serde(default = "default_opacity")]
+    pub opacity: f32,
+}
+
+fn default_true() -> bool {
+    true
+}
+fn default_anchor() -> String {
+    "top_left".to_owned()
+}
+fn default_scale() -> f32 {
+    1.0
+}
+fn default_opacity() -> f32 {
+    0.62
+}
+
+#[derive(Debug, Clone)]
+pub struct FpsWidget {
+    pub enabled: bool,
+    pub anchor: String,
+    pub x: f32,
+    pub y: f32,
+    pub scale: f32,
+    pub opacity: f32,
+}
+
+impl Default for FpsWidget {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            anchor: "top_left".to_owned(),
+            x: 12.0,
+            y: 12.0,
+            scale: 1.0,
+            opacity: 0.62,
+        }
+    }
+}
+
+impl FpsWidget {
+    #[must_use]
+    pub fn from_dto(dto: WidgetDto) -> Self {
+        Self {
+            enabled: dto.enabled,
+            anchor: dto.anchor,
+            x: dto.x,
+            y: dto.y,
+            scale: dto.scale.clamp(0.5, 3.0),
+            opacity: dto.opacity.clamp(0.0, 1.0),
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Rect {
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    color: [f32; 4],
+}
+
+fn push_rect(rects: &mut Vec<Rect>, x: f32, y: f32, w: f32, h: f32, color: [f32; 4]) {
+    if color[3] > 0.0 && w > 0.0 && h > 0.0 {
+        rects.push(Rect { x, y, w, h, color });
+    }
+}
+
+fn glyph(ch: char) -> [u8; 7] {
+    match ch.to_ascii_uppercase() {
+        'A' => [0x0E, 0x11, 0x11, 0x1F, 0x11, 0x11, 0x11],
+        'E' => [0x1F, 0x10, 0x10, 0x1E, 0x10, 0x10, 0x1F],
+        'F' => [0x1F, 0x10, 0x10, 0x1E, 0x10, 0x10, 0x10],
+        'G' => [0x0E, 0x11, 0x10, 0x17, 0x11, 0x11, 0x0E],
+        'N' => [0x11, 0x19, 0x15, 0x13, 0x11, 0x11, 0x11],
+        'P' => [0x1E, 0x11, 0x11, 0x1E, 0x10, 0x10, 0x10],
+        'S' => [0x0F, 0x10, 0x10, 0x0E, 0x01, 0x01, 0x1E],
+        'T' => [0x1F, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04],
+        'V' => [0x11, 0x11, 0x11, 0x11, 0x11, 0x0A, 0x04],
+        '0' => [0x0E, 0x11, 0x13, 0x15, 0x19, 0x11, 0x0E],
+        '1' => [0x04, 0x0C, 0x04, 0x04, 0x04, 0x04, 0x0E],
+        '2' => [0x0E, 0x11, 0x01, 0x02, 0x04, 0x08, 0x1F],
+        '3' => [0x1F, 0x02, 0x04, 0x02, 0x01, 0x11, 0x0E],
+        '4' => [0x02, 0x06, 0x0A, 0x12, 0x1F, 0x02, 0x02],
+        '5' => [0x1F, 0x10, 0x1E, 0x01, 0x01, 0x11, 0x0E],
+        '6' => [0x06, 0x08, 0x10, 0x1E, 0x11, 0x11, 0x0E],
+        '7' => [0x1F, 0x01, 0x02, 0x04, 0x08, 0x08, 0x08],
+        '8' => [0x0E, 0x11, 0x11, 0x0E, 0x11, 0x11, 0x0E],
+        '9' => [0x0E, 0x11, 0x11, 0x0F, 0x01, 0x02, 0x0C],
+        '-' => [0x00, 0x00, 0x00, 0x1F, 0x00, 0x00, 0x00],
+        '.' => [0x00, 0x00, 0x00, 0x00, 0x00, 0x0C, 0x0C],
+        ':' => [0x00, 0x0C, 0x0C, 0x00, 0x0C, 0x0C, 0x00],
+        _ => [0; 7],
+    }
+}
+
+fn text_width(text: &str, pixel: f32) -> f32 {
+    let chars = text.chars().count() as f32;
+    if chars == 0.0 {
+        0.0
+    } else {
+        (chars * 6.0 - 1.0) * pixel
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn push_text(rects: &mut Vec<Rect>, x: f32, y: f32, text: &str, pixel: f32, color: [f32; 4]) {
+    for (index, ch) in text.chars().enumerate() {
+        if ch == ' ' {
+            continue;
+        }
+        let bits = glyph(ch);
+        let base_x = x + index as f32 * 6.0 * pixel;
+        for (row, value) in bits.iter().enumerate() {
+            for col in 0..5 {
+                if value & (1 << (4 - col)) != 0 {
+                    push_rect(
+                        rects,
+                        base_x + col as f32 * pixel,
+                        y + row as f32 * pixel,
+                        pixel,
+                        pixel,
+                        color,
+                    );
+                }
+            }
+        }
+    }
+}
+
+fn anchor_origin(anchor: &str, x: f32, y: f32, w: f32, h: f32, vw: f32, vh: f32) -> (f32, f32) {
+    let horizontal = if anchor.starts_with("top")
+        || anchor.starts_with("middle")
+        || anchor.starts_with("bottom")
+    {
+        if anchor.ends_with("left") {
+            0
+        } else if anchor.ends_with("right") {
+            2
+        } else {
+            1
+        }
+    } else {
+        0
+    };
+    let vertical = if anchor.starts_with("top") {
+        0
+    } else if anchor.starts_with("bottom") {
+        2
+    } else {
+        1
+    };
+    let left = match horizontal {
+        0 => x,
+        2 => vw - x - w,
+        _ => vw / 2.0 + x - w / 2.0,
+    };
+    let top = match vertical {
+        0 => y,
+        2 => vh - y - h,
+        _ => vh / 2.0 + y - h / 2.0,
+    };
+    (left, top)
+}
+
+fn build_rects(widget: &FpsWidget, fps: f32, width: f32, height: f32) -> Vec<Rect> {
+    if !widget.enabled {
+        return Vec::new();
+    }
+    let scale = widget.scale.clamp(0.5, 3.0);
+    let pixel = (2.0 * scale).round().max(1.0);
+    let pad = (6.0 * scale).round();
+    let bar = (3.0 * scale).round().max(1.0);
+    let gap = (4.0 * scale).round();
+    let line_height = 7.0 * pixel;
+    let label = "VANTAGE";
+    let value = format!("{} FPS", fps.max(0.0).round() as i32);
+    let content_w = text_width(label, pixel).max(text_width(&value, pixel));
+    let panel_w = bar + pad * 2.0 + content_w;
+    let panel_h = pad * 2.0 + line_height * 2.0 + gap;
+    let (left, top) = anchor_origin(
+        &widget.anchor,
+        widget.x,
+        widget.y,
+        panel_w,
+        panel_h,
+        width,
+        height,
+    );
+    let alpha = widget.opacity;
+    let mut rects = Vec::new();
+    let bg = colors::SURFACE_HUD_WIDGET;
+    push_rect(
+        &mut rects,
+        left,
+        top,
+        panel_w,
+        panel_h,
+        [bg[0], bg[1], bg[2], bg[3] * alpha],
+    );
+    let accent = colors::ACCENT_DEFAULT;
+    push_rect(
+        &mut rects,
+        left,
+        top,
+        bar,
+        panel_h,
+        [accent[0], accent[1], accent[2], accent[3] * alpha],
+    );
+    let label_color = colors::ACCENT_FG;
+    push_text(
+        &mut rects,
+        left + bar + pad,
+        top + pad,
+        label,
+        pixel,
+        [
+            label_color[0],
+            label_color[1],
+            label_color[2],
+            label_color[3] * alpha,
+        ],
+    );
+    let value_color = colors::TEXT_PRIMARY;
+    push_text(
+        &mut rects,
+        left + bar + pad,
+        top + pad + line_height + gap,
+        &value,
+        pixel,
+        [
+            value_color[0],
+            value_color[1],
+            value_color[2],
+            value_color[3] * alpha,
+        ],
+    );
+    rects
+}
+
+#[cfg(windows)]
+mod platform {
+    use std::ffi::{c_char, c_void};
+
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn LoadLibraryA(name: *const u8) -> *mut c_void;
+        fn GetProcAddress(module: *mut c_void, name: *const c_char) -> *mut c_void;
+    }
+
+    pub fn load_library(name: &str) -> Option<usize> {
+        let mut bytes = name.as_bytes().to_vec();
+        bytes.push(0);
+        // SAFETY: `bytes` is a NUL-terminated ASCII library name.
+        let handle = unsafe { LoadLibraryA(bytes.as_ptr()) };
+        (!handle.is_null()).then_some(handle as usize)
+    }
+
+    pub fn procedure(module: usize, name: &str) -> Option<usize> {
+        let mut bytes = name.as_bytes().to_vec();
+        bytes.push(0);
+        // SAFETY: module came from LoadLibraryA and the name is NUL-terminated.
+        let address = unsafe { GetProcAddress(module as *mut c_void, bytes.as_ptr().cast()) };
+        (!address.is_null()).then_some(address as usize)
+    }
+}
+
+#[cfg(not(windows))]
+mod platform {
+    pub fn load_library(_name: &str) -> Option<usize> {
+        None
+    }
+    pub fn procedure(_module: usize, _name: &str) -> Option<usize> {
+        None
+    }
+}
+
+type GlGetIntegerv = unsafe extern "system" fn(u32, *mut i32);
+type GlGetString = unsafe extern "system" fn(u32) -> *const u8;
+type GlEnable = unsafe extern "system" fn(u32);
+type GlDisable = unsafe extern "system" fn(u32);
+type GlBlendFunc = unsafe extern "system" fn(u32, u32);
+type GlMatrixMode = unsafe extern "system" fn(u32);
+type GlLoadIdentity = unsafe extern "system" fn();
+type GlOrtho = unsafe extern "system" fn(f64, f64, f64, f64, f64, f64);
+type GlPushMatrix = unsafe extern "system" fn();
+type GlPopMatrix = unsafe extern "system" fn();
+type GlPushAttrib = unsafe extern "system" fn(u32);
+type GlPopAttrib = unsafe extern "system" fn();
+type GlBegin = unsafe extern "system" fn(u32);
+type GlEnd = unsafe extern "system" fn();
+type GlColor4f = unsafe extern "system" fn(f32, f32, f32, f32);
+type GlVertex2f = unsafe extern "system" fn(f32, f32);
+type GlCreateShader = unsafe extern "system" fn(u32) -> u32;
+type GlShaderSource = unsafe extern "system" fn(u32, i32, *const *const i8, *const i32);
+type GlCompileShader = unsafe extern "system" fn(u32);
+type GlGetShaderiv = unsafe extern "system" fn(u32, u32, *mut i32);
+type GlCreateProgram = unsafe extern "system" fn() -> u32;
+type GlAttachShader = unsafe extern "system" fn(u32, u32);
+type GlBindAttribLocation = unsafe extern "system" fn(u32, u32, *const i8);
+type GlLinkProgram = unsafe extern "system" fn(u32);
+type GlGetProgramiv = unsafe extern "system" fn(u32, u32, *mut i32);
+type GlUseProgram = unsafe extern "system" fn(u32);
+type GlGetUniformLocation = unsafe extern "system" fn(u32, *const i8) -> i32;
+type GlUniform2f = unsafe extern "system" fn(i32, f32, f32);
+type GlGenVertexArrays = unsafe extern "system" fn(i32, *mut u32);
+type GlBindVertexArray = unsafe extern "system" fn(u32);
+type GlGenBuffers = unsafe extern "system" fn(i32, *mut u32);
+type GlBindBuffer = unsafe extern "system" fn(u32, u32);
+type GlBufferData = unsafe extern "system" fn(u32, isize, *const c_void, u32);
+type GlEnableVertexAttribArray = unsafe extern "system" fn(u32);
+type GlVertexAttribPointer = unsafe extern "system" fn(u32, i32, u32, u8, i32, *const c_void);
+type GlDrawArrays = unsafe extern "system" fn(u32, i32, i32);
+type GlGetError = unsafe extern "system" fn() -> u32;
+
+fn load<T: Copy>(module: usize, name: &str) -> Option<T> {
+    let address = platform::procedure(module, name)?;
+    // SAFETY: every call site instantiates `T` with the OpenGL function's
+    // exact ABI signature for the symbol being loaded from opengl32.
+    Some(unsafe { std::mem::transmute_copy::<usize, T>(&address) })
+}
+
+enum Backend {
+    Legacy {
+        matrix_mode: GlMatrixMode,
+        load_identity: GlLoadIdentity,
+        ortho: GlOrtho,
+        push_matrix: GlPushMatrix,
+        pop_matrix: GlPopMatrix,
+        push_attrib: GlPushAttrib,
+        pop_attrib: GlPopAttrib,
+        begin: GlBegin,
+        end: GlEnd,
+        color4f: GlColor4f,
+        vertex2f: GlVertex2f,
+    },
+    Core {
+        use_program: GlUseProgram,
+        uniform2f: GlUniform2f,
+        bind_vertex_array: GlBindVertexArray,
+        bind_buffer: GlBindBuffer,
+        buffer_data: GlBufferData,
+        enable_attrib: GlEnableVertexAttribArray,
+        vertex_attrib_pointer: GlVertexAttribPointer,
+        draw_arrays: GlDrawArrays,
+        program: u32,
+        vao: u32,
+        vbo: u32,
+        viewport_location: i32,
+    },
+}
+
+pub struct Renderer {
+    get_integerv: GlGetIntegerv,
+    enable: GlEnable,
+    disable: GlDisable,
+    blend_func: GlBlendFunc,
+    get_error: Option<GlGetError>,
+    backend: Backend,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+struct Vertex {
+    x: f32,
+    y: f32,
+    r: f32,
+    g: f32,
+    b: f32,
+    a: f32,
+}
+
+fn parse_version(version: &str) -> (u32, u32) {
+    let mut numbers = version.split(['.', ' ']);
+    let major = numbers.next().and_then(|v| v.parse().ok()).unwrap_or(1);
+    let minor = numbers
+        .next()
+        .and_then(|v| v.split(|c: char| !c.is_ascii_digit()).next())
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0);
+    (major, minor)
+}
+
+impl Renderer {
+    pub fn init() -> Option<Self> {
+        if !cfg!(windows) {
+            return None;
+        }
+        let module = platform::load_library("opengl32.dll")
+            .or_else(|| platform::load_library("opengl32"))?;
+        let get_integerv: GlGetIntegerv = load(module, "glGetIntegerv")?;
+        let get_string: GlGetString = load(module, "glGetString")?;
+        let enable: GlEnable = load(module, "glEnable")?;
+        let disable: GlDisable = load(module, "glDisable")?;
+        let blend_func: GlBlendFunc = load(module, "glBlendFunc")?;
+        let get_error: Option<GlGetError> = load(module, "glGetError");
+
+        // SAFETY: querying the active context's version string; null means no context.
+        let version_ptr = unsafe { get_string(GL_VERSION) };
+        if version_ptr.is_null() {
+            return None;
+        }
+        // SAFETY: GL_VERSION returns a NUL-terminated UTF-8/ASCII string.
+        let version = unsafe { CStr::from_ptr(version_ptr.cast()) }
+            .to_string_lossy()
+            .into_owned();
+        let (major, minor) = parse_version(&version);
+        if std::env::var_os("VANTAGE_HUD_DEBUG").is_some() {
+            eprintln!("[Vantage HUD] OpenGL version: {version}");
+        }
+
+        if std::env::var_os("VANTAGE_HUD_FORCE_LEGACY").is_none()
+            && (major > 3 || (major == 3 && minor >= 2))
+        {
+            if let Some(backend) = Self::init_core(module) {
+                if std::env::var_os("VANTAGE_HUD_DEBUG").is_some() {
+                    eprintln!("[Vantage HUD] using OpenGL core backend");
+                }
+                return Some(Self {
+                    get_integerv,
+                    enable,
+                    disable,
+                    blend_func,
+                    get_error,
+                    backend,
+                });
+            }
+            if std::env::var_os("VANTAGE_HUD_DEBUG").is_some() {
+                eprintln!("[Vantage HUD] core shader backend unavailable");
+            }
+            return None;
+        }
+
+        let backend = Backend::Legacy {
+            matrix_mode: load(module, "glMatrixMode")?,
+            load_identity: load(module, "glLoadIdentity")?,
+            ortho: load(module, "glOrtho")?,
+            push_matrix: load(module, "glPushMatrix")?,
+            pop_matrix: load(module, "glPopMatrix")?,
+            push_attrib: load(module, "glPushAttrib")?,
+            pop_attrib: load(module, "glPopAttrib")?,
+            begin: load(module, "glBegin")?,
+            end: load(module, "glEnd")?,
+            color4f: load(module, "glColor4f")?,
+            vertex2f: load(module, "glVertex2f")?,
+        };
+        if std::env::var_os("VANTAGE_HUD_DEBUG").is_some() {
+            eprintln!("[Vantage HUD] using OpenGL 2.1 legacy backend");
+        }
+        Some(Self {
+            get_integerv,
+            enable,
+            disable,
+            blend_func,
+            get_error,
+            backend,
+        })
+    }
+
+    fn init_core(module: usize) -> Option<Backend> {
+        let wgl_get_proc_address: GlGetProcAddress = load(module, "wglGetProcAddress")?;
+        let ext = |name: &str| -> Option<usize> {
+            let c_name = CString::new(name).ok()?;
+            // SAFETY: called on the render thread with a current GL context.
+            let pointer = unsafe { wgl_get_proc_address(c_name.as_ptr()) };
+            let address = pointer as usize;
+            if address > 3 {
+                Some(address)
+            } else {
+                platform::procedure(module, name)
+            }
+        };
+        let ext_fn = |name: &str| -> Option<usize> { ext(name) };
+        let create_shader: GlCreateShader = transmute_addr(ext_fn("glCreateShader")?)?;
+        let shader_source: GlShaderSource = transmute_addr(ext_fn("glShaderSource")?)?;
+        let compile_shader: GlCompileShader = transmute_addr(ext_fn("glCompileShader")?)?;
+        let get_shader_iv: GlGetShaderiv = transmute_addr(ext_fn("glGetShaderiv")?)?;
+        let create_program: GlCreateProgram = transmute_addr(ext_fn("glCreateProgram")?)?;
+        let attach_shader: GlAttachShader = transmute_addr(ext_fn("glAttachShader")?)?;
+        let bind_attrib_location: GlBindAttribLocation =
+            transmute_addr(ext_fn("glBindAttribLocation")?)?;
+        let link_program: GlLinkProgram = transmute_addr(ext_fn("glLinkProgram")?)?;
+        let get_program_iv: GlGetProgramiv = transmute_addr(ext_fn("glGetProgramiv")?)?;
+        let use_program: GlUseProgram = transmute_addr(ext_fn("glUseProgram")?)?;
+        let get_uniform_location: GlGetUniformLocation =
+            transmute_addr(ext_fn("glGetUniformLocation")?)?;
+        let uniform2f: GlUniform2f = transmute_addr(ext_fn("glUniform2f")?)?;
+        let gen_vertex_arrays: GlGenVertexArrays = transmute_addr(ext_fn("glGenVertexArrays")?)?;
+        let bind_vertex_array: GlBindVertexArray = transmute_addr(ext_fn("glBindVertexArray")?)?;
+        let gen_buffers: GlGenBuffers = transmute_addr(ext_fn("glGenBuffers")?)?;
+        let bind_buffer: GlBindBuffer = transmute_addr(ext_fn("glBindBuffer")?)?;
+        let buffer_data: GlBufferData = transmute_addr(ext_fn("glBufferData")?)?;
+        let enable_attrib: GlEnableVertexAttribArray =
+            transmute_addr(ext_fn("glEnableVertexAttribArray")?)?;
+        let vertex_attrib_pointer: GlVertexAttribPointer =
+            transmute_addr(ext_fn("glVertexAttribPointer")?)?;
+        let draw_arrays: GlDrawArrays = transmute_addr(ext_fn("glDrawArrays")?)?;
+
+        let vertex_shader = compile_shader_program_part(
+            GL_VERTEX_SHADER,
+            "#version 150\nin vec2 aPos;\nin vec4 aColor;\nuniform vec2 uViewport;\nout vec4 vColor;\nvoid main(){ vec2 ndc = vec2(aPos.x / uViewport.x * 2.0 - 1.0, 1.0 - aPos.y / uViewport.y * 2.0); gl_Position = vec4(ndc, 0.0, 1.0); vColor = aColor; }\n",
+            create_shader,
+            shader_source,
+            compile_shader,
+            get_shader_iv,
+        )?;
+        let fragment_shader = compile_shader_program_part(
+            GL_FRAGMENT_SHADER,
+            "#version 150\nin vec4 vColor;\nout vec4 fragColor;\nvoid main(){ fragColor = vColor; }\n",
+            create_shader,
+            shader_source,
+            compile_shader,
+            get_shader_iv,
+        )?;
+
+        // SAFETY: all function pointers were resolved from the active context.
+        let program = unsafe {
+            let program = create_program();
+            attach_shader(program, vertex_shader);
+            attach_shader(program, fragment_shader);
+            if let Ok(name) = CString::new("aPos") {
+                bind_attrib_location(program, 0, name.as_ptr());
+            }
+            if let Ok(name) = CString::new("aColor") {
+                bind_attrib_location(program, 1, name.as_ptr());
+            }
+            link_program(program);
+            let mut linked = 0;
+            get_program_iv(program, GL_LINK_STATUS, &mut linked);
+            if linked == 0 {
+                return None;
+            }
+            program
+        };
+        let viewport_name = CString::new("uViewport").ok()?;
+        // SAFETY: `program` was linked above and the name is NUL-terminated.
+        let viewport_location = unsafe { get_uniform_location(program, viewport_name.as_ptr()) };
+
+        let mut vao = 0u32;
+        let mut vbo = 0u32;
+        // SAFETY: creating objects on the current context.
+        unsafe {
+            gen_vertex_arrays(1, &mut vao);
+            bind_vertex_array(vao);
+            gen_buffers(1, &mut vbo);
+            bind_buffer(GL_ARRAY_BUFFER, vbo);
+            enable_attrib(0);
+            vertex_attrib_pointer(
+                0,
+                2,
+                GL_FLOAT,
+                0,
+                std::mem::size_of::<Vertex>() as i32,
+                std::ptr::null(),
+            );
+            enable_attrib(1);
+            vertex_attrib_pointer(
+                1,
+                4,
+                GL_FLOAT,
+                0,
+                std::mem::size_of::<Vertex>() as i32,
+                std::ptr::null::<u8>().wrapping_add(8).cast(),
+            );
+            bind_vertex_array(0);
+        }
+
+        Some(Backend::Core {
+            use_program,
+            uniform2f,
+            bind_vertex_array,
+            bind_buffer,
+            buffer_data,
+            enable_attrib,
+            vertex_attrib_pointer,
+            draw_arrays,
+            program,
+            vao,
+            vbo,
+            viewport_location,
+        })
+    }
+}
+
+type GlGetProcAddress = unsafe extern "system" fn(*const i8) -> *mut c_void;
+
+fn transmute_addr<T: Copy>(address: usize) -> Option<T> {
+    // SAFETY: callers pass addresses of OpenGL extension entry points with
+    // the signature of `T`.
+    Some(unsafe { std::mem::transmute_copy::<usize, T>(&address) })
+}
+
+#[allow(clippy::too_many_arguments)]
+fn compile_shader_program_part(
+    kind: u32,
+    source: &str,
+    create_shader: GlCreateShader,
+    shader_source: GlShaderSource,
+    compile_shader: GlCompileShader,
+    get_shader_iv: GlGetShaderiv,
+) -> Option<u32> {
+    let Ok(c_source) = CString::new(source) else {
+        return None;
+    };
+    // SAFETY: `c_source` lives until after glShaderSource returns.
+    unsafe {
+        let shader = create_shader(kind);
+        if shader == 0 {
+            return None;
+        }
+        let pointer = c_source.as_ptr();
+        shader_source(shader, 1, &pointer, std::ptr::null());
+        compile_shader(shader);
+        let mut compiled = 0;
+        get_shader_iv(shader, GL_COMPILE_STATUS, &mut compiled);
+        (compiled != 0).then_some(shader)
+    }
+}
+
+static DRAW_LOGGED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+impl Renderer {
+    /// Draws the FPS widget using the current viewport. Must run on the render
+    /// thread while the game's GL context is current.
+    pub fn draw(&self, widget: &FpsWidget, fps: f32) {
+        let mut viewport = [0i32; 4];
+        // SAFETY: valid active context; glGetIntegerv writes 4 ints for GL_VIEWPORT.
+        unsafe { (self.get_integerv)(GL_VIEWPORT, viewport.as_mut_ptr()) };
+        let width = viewport[2] as f32;
+        let height = viewport[3] as f32;
+        if width <= 0.0 || height <= 0.0 {
+            return;
+        }
+        let rects = build_rects(widget, fps, width, height);
+        if rects.is_empty() {
+            return;
+        }
+        if std::env::var_os("VANTAGE_HUD_DEBUG").is_some()
+            && !DRAW_LOGGED.swap(true, std::sync::atomic::Ordering::Relaxed)
+        {
+            eprintln!(
+                "[Vantage HUD] first draw: viewport {width}x{height}, {} rects, {fps:.0} fps",
+                rects.len()
+            );
+        }
+        match &self.backend {
+            Backend::Legacy {
+                matrix_mode,
+                load_identity,
+                ortho,
+                push_matrix,
+                pop_matrix,
+                push_attrib,
+                pop_attrib,
+                begin,
+                end,
+                color4f,
+                vertex2f,
+            } => {
+                // SAFETY: standard OpenGL 1.1 immediate-mode calls on the active context.
+                unsafe {
+                    (push_attrib)(GL_ENABLE_BIT | GL_COLOR_BUFFER_BIT | GL_CURRENT_BIT);
+                    (matrix_mode)(GL_PROJECTION);
+                    (push_matrix)();
+                    (load_identity)();
+                    (ortho)(0.0, f64::from(width), f64::from(height), 0.0, -1.0, 1.0);
+                    (matrix_mode)(GL_MODELVIEW);
+                    (push_matrix)();
+                    (load_identity)();
+                    (self.disable)(GL_DEPTH_TEST);
+                    (self.disable)(GL_CULL_FACE);
+                    (self.disable)(GL_SCISSOR_TEST);
+                    (self.enable)(GL_BLEND);
+                    (self.blend_func)(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+                    (begin)(GL_QUADS);
+                    for rect in &rects {
+                        (color4f)(rect.color[0], rect.color[1], rect.color[2], rect.color[3]);
+                        (vertex2f)(rect.x, rect.y);
+                        (vertex2f)(rect.x + rect.w, rect.y);
+                        (vertex2f)(rect.x + rect.w, rect.y + rect.h);
+                        (vertex2f)(rect.x, rect.y + rect.h);
+                    }
+                    (end)();
+                    (pop_matrix)();
+                    (matrix_mode)(GL_PROJECTION);
+                    (pop_matrix)();
+                    (matrix_mode)(GL_MODELVIEW);
+                    (pop_attrib)();
+                }
+            }
+            Backend::Core {
+                use_program,
+                uniform2f,
+                bind_vertex_array,
+                bind_buffer,
+                buffer_data,
+                enable_attrib,
+                vertex_attrib_pointer,
+                draw_arrays,
+                program,
+                vao,
+                vbo,
+                viewport_location,
+            } => {
+                let mut vertices = Vec::with_capacity(rects.len() * 6);
+                for rect in &rects {
+                    let c = rect.color;
+                    let corners = [
+                        (rect.x, rect.y),
+                        (rect.x + rect.w, rect.y),
+                        (rect.x + rect.w, rect.y + rect.h),
+                        (rect.x, rect.y),
+                        (rect.x + rect.w, rect.y + rect.h),
+                        (rect.x, rect.y + rect.h),
+                    ];
+                    for (x, y) in corners {
+                        vertices.push(Vertex {
+                            x,
+                            y,
+                            r: c[0],
+                            g: c[1],
+                            b: c[2],
+                            a: c[3],
+                        });
+                    }
+                }
+                let mut previous_program = 0i32;
+                let mut previous_vao = 0i32;
+                // SAFETY: all GL calls run on the render thread with a valid 3.3+ context.
+                unsafe {
+                    (self.get_integerv)(GL_CURRENT_PROGRAM, &mut previous_program);
+                    (self.get_integerv)(GL_VERTEX_ARRAY_BINDING, &mut previous_vao);
+                    (self.disable)(GL_DEPTH_TEST);
+                    (self.disable)(GL_CULL_FACE);
+                    (self.disable)(GL_SCISSOR_TEST);
+                    (self.enable)(GL_BLEND);
+                    (self.blend_func)(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+                    (use_program)(*program);
+                    (uniform2f)(*viewport_location, width, height);
+                    (bind_vertex_array)(*vao);
+                    (bind_buffer)(GL_ARRAY_BUFFER, *vbo);
+                    (enable_attrib)(0);
+                    (enable_attrib)(1);
+                    (vertex_attrib_pointer)(
+                        0,
+                        2,
+                        GL_FLOAT,
+                        0,
+                        std::mem::size_of::<Vertex>() as i32,
+                        std::ptr::null(),
+                    );
+                    (vertex_attrib_pointer)(
+                        1,
+                        4,
+                        GL_FLOAT,
+                        0,
+                        std::mem::size_of::<Vertex>() as i32,
+                        std::ptr::null::<u8>().wrapping_add(8).cast(),
+                    );
+                    (buffer_data)(
+                        GL_ARRAY_BUFFER,
+                        isize::try_from(vertices.len() * std::mem::size_of::<Vertex>())
+                            .unwrap_or(isize::MAX),
+                        vertices.as_ptr().cast(),
+                        GL_DYNAMIC_DRAW,
+                    );
+                    (draw_arrays)(GL_TRIANGLES, 0, i32::try_from(vertices.len()).unwrap_or(0));
+                    (bind_vertex_array)(u32::try_from(previous_vao).unwrap_or(0));
+                    (use_program)(u32::try_from(previous_program).unwrap_or(0));
+                }
+            }
+        }
+        if let Some(get_error) = self.get_error {
+            for _ in 0..8 {
+                // SAFETY: draining GL errors does not require arguments.
+                let error = unsafe { get_error() };
+                if error == 0 {
+                    break;
+                }
+                if std::env::var_os("VANTAGE_HUD_DEBUG").is_some() {
+                    eprintln!("[Vantage HUD] GL error 0x{error:04x}");
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn version_parser_handles_vendor_strings() {
+        assert_eq!(parse_version("4.6.0 NVIDIA 560.94"), (4, 6));
+        assert_eq!(parse_version("3.3.0 - Build 31.0.101"), (3, 3));
+        assert_eq!(parse_version("2.1 Mesa 24.0"), (2, 1));
+    }
+
+    #[test]
+    fn builds_fps_widget_inside_viewport() {
+        let widget = FpsWidget::default();
+        let rects = build_rects(&widget, 123.0, 1920.0, 1080.0);
+        assert!(rects.len() > 50);
+        let panel = rects[0];
+        assert!(panel.x >= 12.0 && panel.y >= 12.0);
+        assert!(panel.x + panel.w < 1920.0 && panel.y + panel.h < 1080.0);
+
+        let bottom = FpsWidget {
+            anchor: "bottom_right".to_owned(),
+            ..widget
+        };
+        let rects = build_rects(&bottom, 60.0, 1920.0, 1080.0);
+        let panel = rects[0];
+        assert!(panel.x + panel.w <= 1908.0 + 0.01);
+        assert!(panel.y + panel.h <= 1068.0 + 0.01);
+    }
+
+    #[test]
+    fn disabled_widget_draws_nothing() {
+        let widget = FpsWidget {
+            enabled: false,
+            ..FpsWidget::default()
+        };
+        assert!(build_rects(&widget, 60.0, 1280.0, 720.0).is_empty());
+    }
+}

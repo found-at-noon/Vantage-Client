@@ -21,7 +21,8 @@ Fabric profiles can also switch to a one-click **Sodium performance preset**, an
 1.8.9 has a separate **Ornithe + Argentum** FPS profile. Modern **Forge and NeoForge**
 install through their official installers. Home reports the last session's measured FPS,
 1% low and peak from a local agent. The Versions catalogue comes from Mojang's
-Piston Meta manifest. Microsoft sign-in and the in-game HUD are **not built yet**;
+Piston Meta manifest. Microsoft sign-in is **not built yet**; the in-game HUD is partial
+(FPS widget via OpenGL + Right Shift on vanilla-style launches).
 Time-Machine snapshots cover profile, HUD, instance configs and mods. Bundles are file-based:
 the `VNT-XXXX` code identifies a `.vantage` manifest, which you share as a file.
 
@@ -48,11 +49,11 @@ Not an official Minecraft product. Not approved by or associated with Mojang or 
 | ![shipped](https://img.shields.io/badge/shipped-2E56FF?style=flat-square) | **Vulkan renderer (VulkanMod)** | Auto installs and SHA-1 verifies VulkanMod for Fabric/Quilt 1.18.2+ when a Vulkan loader exists; 1.8.9 and 1.12.2 stay OpenGL. Verified on 1.21.4. |
 | ![partial](https://img.shields.io/badge/partial-FBBF24?style=flat-square) | **Crash Doctor** | Signatures and exit-code diagnosis are real. Repairs run on the crashed profile and snapshot first: heap OOM raises allocated RAM, mixin conflicts move a chosen mod to mods-disabled. Missing-dependency, Java and driver signatures stay guidance-only. |
 | ![partial](https://img.shields.io/badge/partial-FBBF24?style=flat-square) | **Forge and NeoForge installs** | Official installer pipeline for modern versions: SHA-1 verified installer, local version merge and launch. Verified on 1.21.4 with NeoForge 21.4.161 and Forge 54.1.22; NeoForge starts at 1.20.2 and legacy Forge installers are not enabled. |
-| ![partial](https://img.shields.io/badge/partial-FBBF24?style=flat-square) | **HUD Studio (desktop)** | 8px snap grid, 9-point anchors and local layout persistence exist in the launcher. Preset chips and auto-profile rules are not wired, and the in-game overlay is not built. |
+| ![partial](https://img.shields.io/badge/partial-FBBF24?style=flat-square) | **HUD Studio (desktop)** | 8px snap grid, 9-point anchors and local layout persistence exist in the launcher; the saved layout is written to hud-layout.json and drives the in-game FPS widget. Other in-game widgets, preset chips, auto-profile rules and named-pipe IPC transport are not wired. |
+| ![partial](https://img.shields.io/badge/partial-FBBF24?style=flat-square) | **In-game HUD (Right Shift)** | vantage-hud-core is a JNI/OpenGL renderer that draws the FPS widget from the saved layout (anchor, offset, scale, opacity, token colors, built-in 5x7 font) via an OpenGL 2.1 legacy path and an OpenGL 3.2+ core shader/VAO path. The frame agent injects it into LWJGL 2 Display.update and LWJGL 3 GLFW.glfwSwapBuffers; Right Shift toggles visibility. Verified on vanilla 1.8.9 and 1.21.4. Currently attached only to vanilla-style launches because the stats agent's ASM conflicts with loader classpaths (Fabric/Forge/NeoForge/Ornithe pending); layout sync uses hud-layout.json rather than named-pipe IPC and only the FPS widget is rendered. |
 | ![partial](https://img.shields.io/badge/partial-FBBF24?style=flat-square) | **Preflight Guard** | Era-aware Java mapping, runtime/heap checks and instance mod conflict validation are real: duplicate mod families, OptiFine + Sodium/Embeddium/Rubidium, mods on vanilla profiles, unsupported loaders and NeoForge version gates block launch. Reading mod metadata for dependency resolution is not implemented. |
 | ![partial](https://img.shields.io/badge/partial-FBBF24?style=flat-square) | **Vantage Bundles (VNT-XXXX)** | Exports and imports .vantage JSON with profile, HUD layout and mod hashes, never JARs. The VNT-XXXX code identifies the file; there is no server-side code lookup. Imported mods re-download on first launch. |
 | ![planned](https://img.shields.io/badge/planned-555D70?style=flat-square) | **Contextual auto-profiles** | Rule UI is a preview; server and version triggers are not wired. |
-| ![planned](https://img.shields.io/badge/planned-555D70?style=flat-square) | **In-game HUD (Right Shift)** | vantage-hud-core only carries generated token constants today. There is no renderer or JNI bridge. |
 | ![planned](https://img.shields.io/badge/planned-555D70?style=flat-square) | **Microsoft sign-in** | Device-code flow and keyring storage are not implemented. Offline accounts work today. |
 <!-- FEATURE_STATUS:END -->
 
@@ -149,7 +150,7 @@ EnableHooking = 0
 | `crates/vantage-diagnostics` | Crash Doctor signatures, repair kinds and exit diagnosis. |
 | `crates/vantage-snapshots` / `vantage-bundles` | Time-Machine snapshots and `.vantage` exchange. |
 | `crates/vantage-auth` / `vantage-ipc` | OAuth/keyring contracts; HUD bridge contract. |
-| `crates/vantage-hud-core` | Generated token constants (no renderer yet). |
+| `crates/vantage-hud-core` | JNI/OpenGL in-game HUD renderer and generated tokens. |
 | `apps/desktop/src-tauri` | Thin Tauri v2 host and typed `tauri-specta` commands. |
 | `apps/desktop/src` | React 19 UI, Cinematic Surface design system. |
 | `tools/vantage-agent` | Local LWJGL frame sampler (built by `cargo xtask agent`). |
@@ -178,11 +179,11 @@ EnableHooking = 0
 - **M8 — Microsoft auth** ⏳ *(blocked on an Azure public client ID)*
 - **M9 — Time-Machine snapshots** ✅ *(profile, HUD, instance configs and mods with blob restore)*
 - **M10 — Vantage Bundles** ✅ *(partial: `.vantage` file sharing; code is a content ID, not a server lookup)*
-- **M11 — In-game HUD (JNI) + Right Shift overlay + auto-profiles** ⏳
+- **M11 — In-game HUD (JNI) + Right Shift overlay + auto-profiles** 🟡 *(FPS widget + Right Shift toggle on vanilla-style launches; other widgets, loaders and auto-profiles pending)*
 
 **Alpha → Beta** requires: Microsoft sign-in with keyring storage,
 cross-machine bundle sharing, the remaining Crash Doctor repairs, and an in-game HUD that
-matches HUD Studio. Until then: alpha.
+matches HUD Studio (beyond the current FPS widget). Until then: alpha.
 
 ## License
 

@@ -487,6 +487,9 @@ pub struct LaunchContext<'a> {
     pub stats_agent: Option<&'a Path>,
     /// Where the agent writes its JSON summary, when enabled.
     pub stats_file: Option<&'a Path>,
+    /// Optional native HUD renderer library and layout JSON path.
+    pub hud_lib: Option<&'a Path>,
+    pub hud_layout: Option<&'a Path>,
     pub player_name: &'a str,
     pub player_uuid: &'a str,
     pub ram_gb: u32,
@@ -546,6 +549,12 @@ pub fn build_launch(version: &VersionJson, ctx: &LaunchContext<'_>) -> LaunchSpe
     }
     if let Some(file) = ctx.stats_file {
         args.push(format!("-Dvantage.stats.file={}", file.display()));
+    }
+    if let Some(lib) = ctx.hud_lib {
+        args.push(format!("-Dvantage.hud.lib={}", lib.display()));
+    }
+    if let Some(layout) = ctx.hud_layout {
+        args.push(format!("-Dvantage.hud.layout={}", layout.display()));
     }
 
     let jvm_args = version
@@ -835,6 +844,8 @@ mod tests {
             version_jar: Some(Path::new("C:/vantage/1.8.9.jar")),
             stats_agent: None,
             stats_file: None,
+            hud_lib: None,
+            hud_layout: None,
             player_name: "Player",
             player_uuid: "uuid-1",
             ram_gb: 4,
@@ -878,6 +889,8 @@ mod tests {
             version_jar: Some(Path::new("C:/vantage/1.8.9.jar")),
             stats_agent: None,
             stats_file: None,
+            hud_lib: None,
+            hud_layout: None,
             player_name: "Player",
             player_uuid: "uuid-1",
             ram_gb: 2,
@@ -921,6 +934,8 @@ mod tests {
             version_jar: Some(Path::new("C:/vantage/1.8.9.jar")),
             stats_agent: Some(&agent),
             stats_file: Some(&stats),
+            hud_lib: None,
+            hud_layout: None,
             player_name: "Player",
             player_uuid: "uuid-1",
             ram_gb: 2,

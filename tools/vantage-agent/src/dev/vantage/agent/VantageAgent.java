@@ -23,7 +23,9 @@ public final class VantageAgent {
         // classloader. Make the counter visible to every loader by also
         // appending the agent JAR to the bootstrap search path.
         appendToBootstrap(instrumentation);
-        instrumentation.addTransformer(new SwapTransformer(), false);
+        String hudLibrary = System.getProperty("vantage.hud.lib");
+        boolean hud = hudLibrary != null && !hudLibrary.isEmpty();
+        instrumentation.addTransformer(new SwapTransformer(hud), false);
     }
 
     private static void appendToBootstrap(Instrumentation instrumentation) {

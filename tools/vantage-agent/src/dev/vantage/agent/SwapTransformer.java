@@ -22,7 +22,15 @@ import org.objectweb.asm.Opcodes;
  * mappings. Both calls run on the render thread and happen once per frame.
  */
 public final class SwapTransformer implements ClassFileTransformer {
-    public SwapTransformer() {}
+    private final boolean hud;
+
+    public SwapTransformer() {
+        this(false);
+    }
+
+    public SwapTransformer(boolean hud) {
+        this.hud = hud;
+    }
 
     private static final String GLFW = "org/lwjgl/glfw/GLFW";
     private static final String DISPLAY = "org/lwjgl/opengl/Display";
@@ -40,7 +48,8 @@ public final class SwapTransformer implements ClassFileTransformer {
         }
         try {
             ClassReader reader = new ClassReader(classfileBuffer);
-            ClassWriter writer = new ClassWriter(reader, 0);
+            ClassWriter writer = new ClassWriter(reader, ClassWriter.COMPUTE_MAXS);
+            final boolean isGlfw = GLFW.equals(className);
             reader.accept(
                     new ClassVisitor(Opcodes.ASM9, writer) {
                         @Override
@@ -61,6 +70,44 @@ public final class SwapTransformer implements ClassFileTransformer {
                                     super.visitCode();
                                     super.visitMethodInsn(
                                             Opcodes.INVOKESTATIC, COUNTER, "hit", "()V", false);
+                                    if (hud) {
+                                        if (isGlfw) {
+                                            super.visitVarInsn(Opcodes.LLOAD, 0);
+                                            super.visitIntInsn(Opcodes.SIPUSH, 344);
+                                            super.visitMethodInsn(
+                                                    Opcodes.INVOKESTATIC,
+                                                    "org/lwjgl/glfw/GLFW",
+                                                    "glfwGetKey",
+                                                    "(JI)I",
+                                                    false);
+                                            super.visitMethodInsn(
+                                                    Opcodes.INVOKESTATIC,
+                                                    "dev/vantage/agent/HudBridge",
+                                                    "keyHeld",
+                                                    "(I)V",
+                                                    false);
+                                        } else {
+                                            super.visitIntInsn(Opcodes.SIPUSH, 42);
+                                            super.visitMethodInsn(
+                                                    Opcodes.INVOKESTATIC,
+                                                    "org/lwjgl/input/Keyboard",
+                                                    "isKeyDown",
+                                                    "(I)Z",
+                                                    false);
+                                            super.visitMethodInsn(
+                                                    Opcodes.INVOKESTATIC,
+                                                    "dev/vantage/agent/HudBridge",
+                                                    "keyHeld",
+                                                    "(Z)V",
+                                                    false);
+                                        }
+                                        super.visitMethodInsn(
+                                                Opcodes.INVOKESTATIC,
+                                                "dev/vantage/agent/HudBridge",
+                                                "frame",
+                                                "()V",
+                                                false);
+                                    }
                                 }
                             };
                         }

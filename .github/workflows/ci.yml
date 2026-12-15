@@ -34,6 +34,9 @@ jobs:
       - name: Build local Vantage Config mod
         run: cargo run -p xtask -- config
 
+      - name: Build native in-game HUD renderer
+        run: cargo run -p xtask -- hud
+
       - name: Format check
         run: cargo fmt --all -- --check
 

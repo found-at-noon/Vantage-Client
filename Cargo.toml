@@ -78,6 +78,7 @@ specta = { version = "=2.0.0-rc.29", features = ["derive"] }
 tauri-specta = { version = "=2.0.0-rc.30", features = ["derive", "typescript"] }
 specta-typescript = "0.0.16"
 rfd = { version = "0.15.4", default-features = false }
+jni = "0.21"
 
 [profile.release]
 lto = "thin"

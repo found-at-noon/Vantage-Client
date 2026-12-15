@@ -3,9 +3,9 @@
   "private": true,
   "packageManager": "pnpm@10.0.0",
   "scripts": {
-    "dev": "cargo xtask tokens && cargo xtask agent && cargo xtask config && pnpm --filter @vantage/desktop tauri dev",
+    "dev": "cargo xtask tokens && cargo xtask agent && cargo xtask config && cargo xtask hud && pnpm --filter @vantage/desktop tauri dev",
     "preview:ui": "pnpm --filter @vantage/desktop preview:ui",
-    "build": "cargo xtask verify-codegen && cargo xtask agent && cargo xtask config && pnpm --filter @vantage/desktop tauri build",
+    "build": "cargo xtask verify-codegen && cargo xtask agent && cargo xtask config && cargo xtask hud && pnpm --filter @vantage/desktop tauri build",
     "tokens:gen": "cargo xtask tokens",
     "tokens:check": "cargo xtask tokens --check",
     "bindings:gen": "cargo xtask bindings",

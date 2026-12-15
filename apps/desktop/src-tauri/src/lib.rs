@@ -675,6 +675,33 @@ fn config_mod_path() -> Option<std::path::PathBuf> {
     source.is_file().then_some(source)
 }
 
+/// Locates the native HUD renderer library shipped next to the app or built
+/// into `src-tauri/resources` by `cargo xtask hud`.
+fn hud_lib_path() -> Option<std::path::PathBuf> {
+    let packaged = APP.get().and_then(|app| {
+        let dir = app.path().resource_dir().ok()?;
+        [
+            dir.join("resources").join("vantage-hud-core.dll"),
+            dir.join("vantage-hud-core.dll"),
+        ]
+        .into_iter()
+        .find(|path| path.is_file())
+    });
+    if let Some(path) = packaged {
+        return Some(path);
+    }
+    let source = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("resources")
+        .join("vantage-hud-core.dll");
+    source.is_file().then_some(source)
+}
+
+fn sync_hud_layout_file(services: &Services, widgets: &[HudWidgetDto]) {
+    if let Ok(encoded) = serde_json::to_string(widgets) {
+        let _ = std::fs::write(services.paths.root().join("hud-layout.json"), encoded);
+    }
+}
+
 /// Locates the bundled Polydium/Sodium preset defaults directory.
 fn preset_configs_dir() -> Option<std::path::PathBuf> {
     let packaged = APP.get().and_then(|app| {
@@ -1966,6 +1993,7 @@ fn sync_hud_layout(widgets: Vec<HudWidgetDto>) -> HudSyncStatus {
         && let Ok(encoded) = serde_json::to_string(&widgets)
     {
         let _ = services.store.set_hud_layout(&encoded);
+        sync_hud_layout_file(services, &widgets);
         stored_bytes = u32::try_from(encoded.len()).unwrap_or(u32::MAX);
     }
     HudSyncStatus {
@@ -2048,6 +2076,9 @@ async fn launch_inner(profile_id: String) -> Result<ProfileSummary, UiError> {
     .then(stats_agent_path)
     .flatten();
     let config_mod = config_mod_path();
+    let hud_lib = stats_agent.is_some().then(hud_lib_path).flatten();
+    sync_hud_layout_file(services, &hud_layout());
+    let hud_layout_path = services.paths.root().join("hud-layout.json");
     let prepared = vantage_launch::prepare(
         &services.downloader,
         &services.paths,
@@ -2064,6 +2095,8 @@ async fn launch_inner(profile_id: String) -> Result<ProfileSummary, UiError> {
             launcher_version: env!("CARGO_PKG_VERSION"),
             stats_agent: stats_agent.as_deref(),
             config_mod: config_mod.as_deref(),
+            hud_lib: hud_lib.as_deref(),
+            hud_layout: Some(hud_layout_path.as_path()),
         },
         &move |progress: vantage_launch::Progress| {
             let _ = progress_app.emit(
