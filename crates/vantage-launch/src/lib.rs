@@ -408,6 +408,28 @@ pub struct LaunchRequest<'a> {
     pub hud_layout: Option<&'a Path>,
 }
 
+const JAVA_8_TUNING: &[&str] = &[
+    "-XX:+UnlockExperimentalVMOptions",
+    "-XX:+UseG1GC",
+    "-XX:+ParallelRefProcEnabled",
+    "-XX:MaxGCPauseMillis=50",
+    "-XX:+ExplicitGCInvokesConcurrent",
+    "-XX:G1NewSizePercent=30",
+    "-XX:G1MaxNewSizePercent=40",
+    "-XX:G1ReservePercent=20",
+    "-XX:G1HeapWastePercent=5",
+    "-XX:G1MixedGCCountTarget=4",
+    "-XX:InitiatingHeapOccupancyPercent=15",
+    "-XX:G1MixedGCLiveThresholdPercent=90",
+    "-XX:G1RSetUpdatingPauseTimePercent=5",
+    "-XX:SurvivorRatio=32",
+    "-XX:MaxTenuringThreshold=1",
+    "-XX:+PerfDisableSharedMem",
+    "-XX:+AlwaysPreTouch",
+    "-XX:+UseStringDeduplication",
+    "-XX:ReservedCodeCacheSize=512M",
+];
+
 const JAVA_25_TUNING: &[&str] = &[
     "-XX:+UnlockExperimentalVMOptions",
     "-XX:+UseG1GC",
@@ -437,14 +459,16 @@ fn initial_heap_mb(ram_gb: u32) -> u32 {
 }
 
 fn apply_java_tuning(args: &mut Vec<String>, major: u32, ram_gb: u32) {
-    if major < 25 {
-        return;
-    }
-    let mut tuned = Vec::with_capacity(JAVA_25_TUNING.len() + 1 + args.len());
+    let flags = match major {
+        8 => JAVA_8_TUNING,
+        25.. => JAVA_25_TUNING,
+        _ => return,
+    };
+    let mut tuned = Vec::with_capacity(flags.len() + 1 + args.len());
     if !args.iter().any(|arg| arg.starts_with("-Xms")) {
         tuned.push(format!("-Xms{}M", initial_heap_mb(ram_gb)));
     }
-    for flag in JAVA_25_TUNING {
+    for flag in flags {
         if !args.iter().any(|arg| arg == flag) {
             tuned.push((*flag).to_owned());
         }
@@ -907,7 +931,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn java25_jvm_tuning_only_applies_to_java25() {
+    fn java_jvm_tuning_scopes_flags_by_major() {
         let mut modern = vec![
             "-Xmx4G".to_owned(),
             "-cp".to_owned(),
@@ -916,6 +940,28 @@ mod tests {
         apply_java_tuning(&mut modern, 21, 4);
         assert_eq!(modern.len(), 3);
         assert_eq!(modern[0], "-Xmx4G");
+
+        let mut legacy = vec![
+            "-Xmx2G".to_owned(),
+            "-cp".to_owned(),
+            "classpath".to_owned(),
+        ];
+        apply_java_tuning(&mut legacy, 8, 2);
+        assert_eq!(legacy[0], "-Xms2048M");
+        for flag in JAVA_8_TUNING {
+            assert!(legacy.iter().any(|arg| arg == flag), "missing {flag}");
+        }
+        assert!(
+            !legacy
+                .iter()
+                .any(|arg| arg == "-XX:+UseCompactObjectHeaders")
+        );
+        assert!(
+            !legacy
+                .iter()
+                .any(|arg| arg == "--add-modules=jdk.incubator.vector")
+        );
+        assert_eq!(legacy.last().map(String::as_str), Some("classpath"));
 
         let mut next = vec![
             "-Xmx4G".to_owned(),

@@ -751,6 +751,24 @@ fn install_preset_configs(game_dir: &std::path::Path) {
     }
 }
 
+fn apply_189_performance_files(
+    services: &Services,
+    profile: &vantage_store::StoredProfile,
+) -> Result<usize, UiError> {
+    let Some(source) = preset_configs_dir() else {
+        return Ok(0);
+    };
+    let game_dir = services.paths.instances_dir().join(&profile.id);
+    let include_argentum = profile.loader == LoaderKind::Ornithe
+        || game_dir.join("config").join("argentum.json").is_file();
+    preset_config::apply_189_performance(
+        &source.join(preset_config::LEGACY_189_CONFIG_DIR),
+        &game_dir,
+        include_argentum,
+    )
+    .map_err(|err| HostError::Storage(err.to_string()).into())
+}
+
 /// Static build + environment metadata for the About and Settings screens.
 #[tauri::command]
 fn app_info() -> AppInfo {
@@ -1520,6 +1538,7 @@ async fn install_argentum_preset(profile_id: String) -> Result<PerformancePreset
         .store
         .set_renderer(&profile.id, RendererPreference::Opengl)
         .map_err(|err| HostError::Storage(err.to_string()))?;
+    let _ = apply_189_performance_files(services, &profile)?;
     Ok(PerformancePresetStatus {
         preset: manifest.preset,
         active: true,
@@ -1534,6 +1553,21 @@ async fn install_argentum_preset(profile_id: String) -> Result<PerformancePreset
             })
             .collect(),
     })
+}
+
+#[tauri::command]
+fn apply_189_performance(profile_id: String) -> Result<u32, UiError> {
+    let services = services()?;
+    let profile = services
+        .store
+        .profile(&profile_id)
+        .map_err(|err| HostError::Storage(err.to_string()))?;
+    if profile.mc_version != "1.8.9" {
+        return Err(HostError::InvalidInput("profile is not Minecraft 1.8.9".to_owned()).into());
+    }
+    let _ = capture_profile_snapshot(services, &profile, "Before 1.8.9 performance settings");
+    let changed = apply_189_performance_files(services, &profile)?;
+    Ok(u32::try_from(changed).unwrap_or(u32::MAX))
 }
 
 #[tauri::command]
@@ -2741,6 +2775,7 @@ pub fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             remove_performance_preset,
             create_ornithe_profile,
             install_argentum_preset,
+            apply_189_performance,
             export_bundle,
             import_bundle,
             create_profile,

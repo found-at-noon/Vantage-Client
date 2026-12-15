@@ -151,14 +151,20 @@
       "id": "performance-preset",
       "name": "Performance presets (Sodium and Polydium Vulkan)",
       "status": "shipped",
-      "note": "Fabric 1.16.5+ Sodium preset (Sodium, Lithium, FerriteCore, Krypton, Fabric API) and 1.21.11+ Sodium + Polydium Vulkan preset (Sodium, Lithium, FerriteCore, Polydium, C2ME, ModernFix, Fabric Language Kotlin, tuned Polydium/Sodium configs, performance-friendly options.txt defaults, Vantage Config instead of OneConfig/PolyCompose) on Temurin 25 with G1 tuning, AlwaysPreTouch, string deduplication and a 512 MB code cache. Options defaults use simulation distance 8, fast clouds, 0.75 entity distance, 260 FPS cap and VSync off; Polydium's NVIDIA buffer storage enables automatically on NVIDIA systems. Jars are SHA-1 verified and tracked in mods/.vantage-preset.json; VulkanMod and the managed presets disable each other. Verified on 1.21.4 and 1.21.11.",
+      "note": "Fabric 1.16.5+ Sodium preset (Sodium, Lithium, FerriteCore, Krypton, Fabric API) and 1.21.11+ Sodium + Polydium Vulkan preset (Sodium, Lithium, FerriteCore, Polydium, C2ME, ModernFix, Fabric Language Kotlin, tuned Polydium/Sodium configs, performance-friendly options.txt defaults, Vantage Config instead of OneConfig/PolyCompose) on Temurin 25 with G1 tuning, AlwaysPreTouch, string deduplication and a 512 MB code cache. Standard 1.8.9 runs on Temurin 8 with matching G1 tuning, and 1.8.9 profiles can reapply a Max FPS options.txt preset (render distance 8, VBOs, fast graphics, no clouds or entity shadows) plus tuned Argentum biome blending while preserving keybinds and custom keys. Modern options defaults use simulation distance 8, fast clouds, 0.75 entity distance, 260 FPS cap and VSync off; Polydium's NVIDIA buffer storage enables automatically on NVIDIA systems. Jars are SHA-1 verified and tracked in mods/.vantage-preset.json; VulkanMod and the managed presets disable each other. Verified on 1.21.4 and 1.21.11.",
       "evidence": {
-        "paths": ["crates/vantage-mods", "tools/vantage-config"],
+        "paths": [
+          "crates/vantage-mods",
+          "crates/vantage-launch",
+          "tools/vantage-config",
+          "apps/desktop/src-tauri/src/preset_config.rs"
+        ],
         "bindings": [
           "installPerformancePreset",
           "installPerformanceVulkanPreset",
           "removePerformancePreset",
-          "performancePresetStatus"
+          "performancePresetStatus",
+          "apply189Performance"
         ]
       }
     },

@@ -267,6 +267,9 @@ export const api = {
       }),
     ),
 
+  apply189Performance: (profileId: string) =>
+    live<number>(() => commands.apply189Performance(profileId), () => 2),
+
   exportBundle: (profileId: string) =>
     live<BundleExport>(
       () => commands.exportBundle(profileId),

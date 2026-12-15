@@ -41,6 +41,7 @@ export const commands = {
 	removePerformancePreset: (profileId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("remove_performance_preset", { profileId }, options),
 	createOrnitheProfile: (options?: InvokeOptions) => __TAURI_INVOKE<ProfileSummary_Serialize>("create_ornithe_profile", undefined, options),
 	installArgentumPreset: (profileId: string, options?: InvokeOptions) => __TAURI_INVOKE<PerformancePresetStatus>("install_argentum_preset", { profileId }, options),
+	apply189Performance: (profileId: string, options?: InvokeOptions) => __TAURI_INVOKE<number>("apply_189_performance", { profileId }, options),
 	exportBundle: (profileId: string, options?: InvokeOptions) => __TAURI_INVOKE<BundleExport>("export_bundle", { profileId }, options),
 	importBundle: (json: string, options?: InvokeOptions) => __TAURI_INVOKE<ProfileSummary_Serialize>("import_bundle", { json }, options),
 	createProfile: (mcVersion: string, loader: LoaderKind, name: string, options?: InvokeOptions) => __TAURI_INVOKE<ProfileSummary_Serialize>("create_profile", { mcVersion, loader, name }, options),

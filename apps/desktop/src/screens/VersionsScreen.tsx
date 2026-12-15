@@ -102,6 +102,7 @@ export function VersionsScreen({
   const [presetBusy, setPresetBusy] = useState(false);
   const [argentumStatus, setArgentumStatus] = useState<PerformancePresetStatus | null>(null);
   const [argentumBusy, setArgentumBusy] = useState(false);
+  const [legacyPerfBusy, setLegacyPerfBusy] = useState(false);
 
   const filtered = useMemo(() => {
     const needle = query.trim().toLowerCase();
@@ -277,6 +278,25 @@ export function VersionsScreen({
       : presetStatus.preset === "performance-vulkan"
         ? "performance-vulkan"
         : "performance";
+
+  const applyLegacyPerformance = () => {
+    if (!selectedProfile || legacyPerfBusy) return;
+    setLegacyPerfBusy(true);
+    void api
+      .apply189Performance(selectedProfile.id)
+      .then((files) => {
+        onNotify(
+          files > 0
+            ? `1.8.9 performance settings applied (${files} ${files === 1 ? "file" : "files"} updated)`
+            : "1.8.9 performance settings already active",
+        );
+        loadSnapshots();
+      })
+      .catch((err: unknown) =>
+        onNotify(err instanceof Error ? err.message : "Could not apply 1.8.9 performance settings"),
+      )
+      .finally(() => setLegacyPerfBusy(false));
+  };
 
   const applyPreset = (next: PresetChoice) => {
     if (!selectedProfile) {
@@ -830,6 +850,29 @@ export function VersionsScreen({
                       <div className="row-sub mt-1">
                         Creates a separate “Hypixel 1.8.9 · Argentum” profile. Vanilla 1.8.9 stays
                         untouched.
+                      </div>
+                    </div>
+                  ) : null}
+
+                  {selected.id === "1.8.9" ? (
+                    <div>
+                      <div className="flex items-center justify-between mb-1">
+                        <span className="eyebrow">1.8.9 performance settings</span>
+                      </div>
+                      <div className="row-sub">
+                        Max FPS video defaults (render distance 8, VBOs, fast graphics, no clouds
+                        or entity shadows) plus tuned Argentum biome blending for Ornithe. Keybinds
+                        and custom keys stay unchanged.
+                      </div>
+                      <div className="chip-row mt-2">
+                        <button
+                          type="button"
+                          className="btn btn--ghost btn--sm"
+                          disabled={!selectedProfile || legacyPerfBusy}
+                          onClick={applyLegacyPerformance}
+                        >
+                          {legacyPerfBusy ? "Applying…" : "Reapply performance settings"}
+                        </button>
                       </div>
                     </div>
                   ) : null}

@@ -3,10 +3,12 @@
 //! Existing user config files are never overwritten: only missing files are
 //! copied from the bundled `preset-configs` resource directory.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 pub const CONFIG_FILES: &[&str] = &["polydium.json", "sodium-options.json"];
 pub const GAME_FILES: &[&str] = &["options.txt"];
+pub const LEGACY_189_CONFIG_DIR: &str = "189";
 
 /// Previous bundled options defaults; upgraded only when a profile still has
 /// this exact content (user edits are always preserved).
@@ -55,6 +57,139 @@ pub fn install_missing_for(
         }
     }
     Ok(written)
+}
+
+/// Applies the bundled 1.8.9 Max FPS defaults by merging only known performance
+/// keys into the instance's options.txt and (for Ornithe/Argentum) argentum.json.
+/// Keybinds and unrelated user settings are preserved.
+pub fn apply_189_performance(
+    source_dir: &Path,
+    game_dir: &Path,
+    include_argentum: bool,
+) -> std::io::Result<usize> {
+    if !source_dir.is_dir() {
+        return Ok(0);
+    }
+    let mut changed = 0usize;
+    let source_options = source_dir.join("options.txt");
+    if source_options.is_file() {
+        let dest = game_dir.join("options.txt");
+        changed += merge_key_value_file(&source_options, &dest, ':')?;
+    }
+    if include_argentum {
+        let source_argentum = source_dir.join("argentum.json");
+        if source_argentum.is_file() {
+            let dest = game_dir.join("config").join("argentum.json");
+            changed += merge_json_object(&source_argentum, &dest)?;
+        }
+    }
+    Ok(changed)
+}
+
+fn merge_key_value_file(source: &Path, dest: &Path, delimiter: char) -> std::io::Result<usize> {
+    let source_text = std::fs::read_to_string(source)?;
+    let overrides: BTreeMap<String, String> = source_text
+        .lines()
+        .filter_map(|line| {
+            let (key, value) = line.split_once(delimiter)?;
+            Some((key.trim().to_owned(), value.trim().to_owned()))
+        })
+        .collect();
+    if overrides.is_empty() {
+        return Ok(0);
+    }
+    if !dest.exists() {
+        if let Some(parent) = dest.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        std::fs::write(dest, &source_text)?;
+        return Ok(1);
+    }
+
+    let existing = std::fs::read_to_string(dest)?;
+    let eol = if existing.contains("\r\n") {
+        "\r\n"
+    } else {
+        "\n"
+    };
+    let mut seen = BTreeSet::new();
+    let mut changed = false;
+    let mut output_lines = Vec::new();
+    for line in existing.lines() {
+        if let Some((key, value)) = line.split_once(delimiter) {
+            let trimmed_key = key.trim();
+            if let Some(target) = overrides.get(trimmed_key) {
+                seen.insert(trimmed_key.to_owned());
+                if value.trim() == target {
+                    output_lines.push(line.to_owned());
+                } else {
+                    output_lines.push(format!("{key}:{target}"));
+                    changed = true;
+                }
+                continue;
+            }
+        }
+        output_lines.push(line.to_owned());
+    }
+    for (key, value) in &overrides {
+        if !seen.contains(key) {
+            output_lines.push(format!("{key}:{value}"));
+            changed = true;
+        }
+    }
+    if !changed {
+        return Ok(0);
+    }
+    let had_trailing_newline = existing.ends_with('\n') || existing.ends_with('\r');
+    let mut merged = output_lines.join(eol);
+    if had_trailing_newline || !existing.is_empty() {
+        merged.push_str(eol);
+    }
+    std::fs::write(dest, merged)?;
+    Ok(1)
+}
+
+fn merge_json_object(source: &Path, dest: &Path) -> std::io::Result<usize> {
+    let source_value: serde_json::Value = serde_json::from_slice(&std::fs::read(source)?)
+        .map_err(|err| std::io::Error::new(std::io::ErrorKind::InvalidData, err))?;
+    let Some(source_object) = source_value.as_object() else {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "preset config is not a JSON object",
+        ));
+    };
+    if !dest.exists() {
+        if let Some(parent) = dest.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        let pretty = serde_json::to_string_pretty(&source_value)
+            .map_err(|err| std::io::Error::new(std::io::ErrorKind::InvalidData, err))?;
+        std::fs::write(dest, pretty)?;
+        return Ok(1);
+    }
+    let existing = std::fs::read(dest)?;
+    let mut value: serde_json::Value = serde_json::from_slice(&existing)
+        .map_err(|err| std::io::Error::new(std::io::ErrorKind::InvalidData, err))?;
+    let Some(object) = value.as_object_mut() else {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "existing argentum.json is not a JSON object",
+        ));
+    };
+    let mut changed = false;
+    for (key, target) in source_object {
+        if object.get(key) != Some(target) {
+            object.insert(key.clone(), target.clone());
+            changed = true;
+        }
+    }
+    if !changed {
+        return Ok(0);
+    }
+    let pretty = serde_json::to_string_pretty(&value)
+        .map_err(|err| std::io::Error::new(std::io::ErrorKind::InvalidData, err))?;
+    std::fs::write(dest, pretty)?;
+    Ok(1)
 }
 
 fn normalize_newlines(text: &str) -> String {
@@ -215,6 +350,76 @@ mod tests {
         let parsed: serde_json::Value =
             serde_json::from_str(&text).unwrap_or_else(|err| panic!("parse fresh: {err}"));
         assert_eq!(parsed["glNvidiaBufferStorage"], serde_json::json!(true));
+    }
+
+    #[test]
+    fn applies_189_performance_defaults_preserving_custom_keys() {
+        let root = std::env::temp_dir().join(format!(
+            "vantage-189-perf-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_nanos())
+        ));
+        let source = root.join("source");
+        let game = root.join("game");
+        std::fs::create_dir_all(&source).unwrap_or_else(|err| panic!("mkdir source: {err}"));
+        std::fs::create_dir_all(game.join("config"))
+            .unwrap_or_else(|err| panic!("mkdir game: {err}"));
+        std::fs::write(
+            source.join("options.txt"),
+            "renderDistance:8\nuseVbo:true\nfancyGraphics:false\nparticles:0\n",
+        )
+        .unwrap_or_else(|err| panic!("write source options: {err}"));
+        std::fs::write(
+            source.join("argentum.json"),
+            r#"{"biome_blend_radius": 0, "raster_culling": true}"#,
+        )
+        .unwrap_or_else(|err| panic!("write source argentum: {err}"));
+        std::fs::write(
+            game.join("options.txt"),
+            "renderDistance:32\nfancyGraphics:true\nkey_key.forward:17\ncustomKey:keep\n",
+        )
+        .unwrap_or_else(|err| panic!("write existing options: {err}"));
+        std::fs::write(
+            game.join("config").join("argentum.json"),
+            r#"{"biome_blend_radius": 3, "user_key": "keep"}"#,
+        )
+        .unwrap_or_else(|err| panic!("write existing argentum: {err}"));
+
+        let changed = apply_189_performance(&source, &game, true)
+            .unwrap_or_else(|err| panic!("apply 189: {err}"));
+        assert_eq!(changed, 2);
+        let options = std::fs::read_to_string(game.join("options.txt"))
+            .unwrap_or_else(|err| panic!("read options: {err}"));
+        assert!(options.contains("renderDistance:8"));
+        assert!(options.contains("fancyGraphics:false"));
+        assert!(options.contains("useVbo:true"));
+        assert!(options.contains("particles:0"));
+        assert!(options.contains("key_key.forward:17"));
+        assert!(options.contains("customKey:keep"));
+        let argentum = std::fs::read_to_string(game.join("config").join("argentum.json"))
+            .unwrap_or_else(|err| panic!("read argentum: {err}"));
+        let parsed: serde_json::Value =
+            serde_json::from_str(&argentum).unwrap_or_else(|err| panic!("parse argentum: {err}"));
+        assert_eq!(parsed["biome_blend_radius"], serde_json::json!(0));
+        assert_eq!(parsed["raster_culling"], serde_json::json!(true));
+        assert_eq!(parsed["user_key"], serde_json::json!("keep"));
+
+        // Running again is idempotent.
+        assert_eq!(
+            apply_189_performance(&source, &game, true)
+                .unwrap_or_else(|err| panic!("reapply 189: {err}")),
+            0
+        );
+
+        // VantageCore/vanilla 1.8.9 profiles skip argentum.json.
+        let fresh = root.join("fresh");
+        apply_189_performance(&source, &fresh, false)
+            .unwrap_or_else(|err| panic!("apply fresh: {err}"));
+        assert!(fresh.join("options.txt").is_file());
+        assert!(!fresh.join("config").join("argentum.json").exists());
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
