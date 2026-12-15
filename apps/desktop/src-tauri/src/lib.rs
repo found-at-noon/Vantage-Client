@@ -2065,16 +2065,9 @@ async fn launch_inner(profile_id: String) -> Result<ProfileSummary, UiError> {
         });
 
     let progress_app = app.clone();
-    // The frame-stats agent bundles ASM; Fabric/Forge/NeoForge/Ornithe loaders
-    // ship their own ASM on the classpath and Fabric refuses duplicate ASM
-    // classes when the agent jar is appended to the system classpath. Keep the
-    // agent for vanilla-style launches only.
-    let stats_agent = matches!(
-        profile.loader,
-        LoaderKind::Vanilla | LoaderKind::VantageCore
-    )
-    .then(stats_agent_path)
-    .flatten();
+    // Agent ASM is relocated into dev.vantage.agent.asm, so it can load beside
+    // Fabric/Forge/NeoForge/Ornithe loaders and supplies stats + the HUD bridge.
+    let stats_agent = stats_agent_path();
     let config_mod = config_mod_path();
     let hud_lib = stats_agent.is_some().then(hud_lib_path).flatten();
     sync_hud_layout_file(services, &hud_layout());

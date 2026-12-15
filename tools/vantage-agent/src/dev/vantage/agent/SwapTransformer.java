@@ -3,11 +3,11 @@ package dev.vantage.agent;
 import java.lang.instrument.ClassFileTransformer;
 import java.security.ProtectionDomain;
 
-import org.objectweb.asm.ClassReader;
-import org.objectweb.asm.ClassVisitor;
-import org.objectweb.asm.ClassWriter;
-import org.objectweb.asm.MethodVisitor;
-import org.objectweb.asm.Opcodes;
+import dev.vantage.agent.asm.ClassReader;
+import dev.vantage.agent.asm.ClassVisitor;
+import dev.vantage.agent.asm.ClassWriter;
+import dev.vantage.agent.asm.MethodVisitor;
+import dev.vantage.agent.asm.Opcodes;
 
 /**
  * Adds a single {@code FrameCounters.hit()} call to the frame-present call of

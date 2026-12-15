@@ -1,7 +1,7 @@
 ao:true
-biomeBlendRadius:2
+biomeBlendRadius:1
 enableVsync:false
-entityDistanceScaling:1.0
+entityDistanceScaling:0.75
 entityShadows:false
 fullscreen:false
 graphicsPreset:"custom"
@@ -10,6 +10,6 @@ maxFps:260
 mipmapLevels:4
 particles:2
 pauseOnLostFocus:true
-renderClouds:"true"
+renderClouds:"fast"
 renderDistance:12
-simulationDistance:12
+simulationDistance:8

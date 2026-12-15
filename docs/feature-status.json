@@ -143,7 +143,7 @@
       "id": "performance-preset",
       "name": "Performance presets (Sodium and Polydium Vulkan)",
       "status": "shipped",
-      "note": "Fabric 1.16.5+ Sodium preset (Sodium, Lithium, FerriteCore, Krypton, Fabric API) and 1.21.11+ Sodium + Polydium Vulkan preset (Sodium, Polydium, C2ME, ModernFix, Fabric Language Kotlin, tuned Polydium/Sodium configs, performance-friendly options.txt defaults and Vantage Config instead of OneConfig/PolyCompose) on Temurin 25 with G1 JVM tuning. Jars are SHA-1 verified and tracked in mods/.vantage-preset.json; VulkanMod and the managed presets disable each other. Verified on 1.21.4 and 1.21.11.",
+      "note": "Fabric 1.16.5+ Sodium preset (Sodium, Lithium, FerriteCore, Krypton, Fabric API) and 1.21.11+ Sodium + Polydium Vulkan preset (Sodium, Lithium, FerriteCore, Polydium, C2ME, ModernFix, Fabric Language Kotlin, tuned Polydium/Sodium configs, performance-friendly options.txt defaults, Vantage Config instead of OneConfig/PolyCompose) on Temurin 25 with G1 tuning, AlwaysPreTouch, string deduplication and a 512 MB code cache. Options defaults use simulation distance 8, fast clouds, 0.75 entity distance, 260 FPS cap and VSync off; Polydium's NVIDIA buffer storage enables automatically on NVIDIA systems. Jars are SHA-1 verified and tracked in mods/.vantage-preset.json; VulkanMod and the managed presets disable each other. Verified on 1.21.4 and 1.21.11.",
       "evidence": {
         "paths": ["crates/vantage-mods", "tools/vantage-config"],
         "bindings": [
@@ -205,7 +205,7 @@
       "id": "in-game-hud",
       "name": "In-game HUD (Right Shift)",
       "status": "partial",
-      "note": "vantage-hud-core is a JNI/OpenGL renderer that draws the FPS widget from the saved layout (anchor, offset, scale, opacity, token colors, built-in 5x7 font) via an OpenGL 2.1 legacy path and an OpenGL 3.2+ core shader/VAO path. The frame agent injects it into LWJGL 2 Display.update and LWJGL 3 GLFW.glfwSwapBuffers; Right Shift toggles visibility. Verified on vanilla 1.8.9 and 1.21.4. Currently attached only to vanilla-style launches because the stats agent's ASM conflicts with loader classpaths (Fabric/Forge/NeoForge/Ornithe pending); layout sync uses hud-layout.json rather than named-pipe IPC and only the FPS widget is rendered.",
+      "note": "vantage-hud-core is a JNI/OpenGL renderer that draws the FPS widget from the saved layout (anchor, offset, scale, opacity, token colors, built-in 5x7 font) via an OpenGL 2.1 legacy path and an OpenGL 3.2+ core shader/VAO path. The frame agent (with relocated ASM and boot-only bridge classes) injects it into LWJGL 2 Display.update and LWJGL 3 GLFW.glfwSwapBuffers on all loaders; Right Shift toggles visibility. Verified on vanilla 1.8.9 and 1.21.4, Fabric 1.21.4 (OpenGL) and NeoForge 21.4.161. VulkanMod's present path is not hooked yet, layout sync uses hud-layout.json rather than named-pipe IPC, and only the FPS widget is rendered.",
       "evidence": {
         "paths": [
           "crates/vantage-hud-core",

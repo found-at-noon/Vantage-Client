@@ -424,6 +424,9 @@ const JAVA_25_TUNING: &[&str] = &[
     "-XX:SurvivorRatio=32",
     "-XX:MaxTenuringThreshold=1",
     "-XX:+PerfDisableSharedMem",
+    "-XX:+AlwaysPreTouch",
+    "-XX:+UseStringDeduplication",
+    "-XX:ReservedCodeCacheSize=512M",
     "--add-modules=jdk.incubator.vector",
 ];
 
