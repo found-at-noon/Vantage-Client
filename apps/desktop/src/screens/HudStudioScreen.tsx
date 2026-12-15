@@ -36,6 +36,7 @@ export function HudStudioScreen({ onNotify }: Props) {
   const [scene, setScene] = useState<HudScene>("day");
   const [tab, setTab] = useState<InspectorTab>("modules");
   const [status, setStatus] = useState<HudSyncStatus | null>(null);
+  const [history, setHistory] = useState<HudWidget[][]>([]);
   const loaded = useRef(false);
   const [rules] = useState([
     { id: "hypixel", when: "Server matches *.hypixel.net", then: "Minimal PvP", enabled: true },
@@ -68,9 +69,18 @@ export function HudStudioScreen({ onNotify }: Props) {
   }, [widgets]);
 
   const update = (id: string, patch: Partial<HudWidget>) => {
+    setHistory((current) => [...current.slice(-19), widgets]);
     setWidgets((current) =>
       current.map((widget) => (widget.id === id ? { ...widget, ...patch } : widget)),
     );
+  };
+
+  const undo = () => {
+    const previous = history[history.length - 1];
+    if (!previous) return;
+    setHistory((current) => current.slice(0, -1));
+    setWidgets(previous);
+    onNotify("Reverted last widget change");
   };
 
   const selected = widgets.find((widget) => widget.id === selectedId) ?? null;
@@ -114,7 +124,8 @@ export function HudStudioScreen({ onNotify }: Props) {
               <button
                 type="button"
                 className="btn btn--sm"
-                onClick={() => onNotify("Reverted last widget move")}
+                disabled={history.length === 0}
+                onClick={undo}
               >
                 <RotateCcw size={12} /> Undo
               </button>
