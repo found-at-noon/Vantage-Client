@@ -46,11 +46,9 @@ pub fn install_missing_for(
         if *name == "options.txt"
             && copied == 0
             && source.is_file()
-            && std::fs::read_to_string(&dest)
-                .map(|text| {
-                    normalize_newlines(&text) == normalize_newlines(LEGACY_OPTIONS_DEFAULTS)
-                })
-                .unwrap_or(false)
+            && std::fs::read_to_string(&dest).is_ok_and(|text| {
+                normalize_newlines(&text) == normalize_newlines(LEGACY_OPTIONS_DEFAULTS)
+            })
         {
             std::fs::copy(&source, &dest)?;
             written += 1;
