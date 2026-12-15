@@ -22,7 +22,7 @@ Fabric profiles can also switch to a one-click **Sodium performance preset**, an
 install through their official installers. Home reports the last session's measured FPS,
 1% low and peak from a local agent. The Versions catalogue comes from Mojang's
 Piston Meta manifest. Microsoft sign-in and the in-game HUD are **not built yet**;
-Time-Machine snapshots cover profile and HUD settings only. Bundles are file-based:
+Time-Machine snapshots cover profile, HUD, instance configs and mods. Bundles are file-based:
 the `VNT-XXXX` code identifies a `.vantage` manifest, which you share as a file.
 
 Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft.
@@ -43,13 +43,13 @@ Not an official Minecraft product. Not approved by or associated with Mojang or 
 | ![shipped](https://img.shields.io/badge/shipped-2E56FF?style=flat-square) | **Per-profile memory allocation** | RAM is persisted in SQLite and applied to the JVM -Xmx flag on launch. |
 | ![shipped](https://img.shields.io/badge/shipped-2E56FF?style=flat-square) | **Performance presets (Sodium and Polydium Vulkan)** | Fabric 1.16.5+ Sodium preset (Sodium, Lithium, FerriteCore, Krypton, Fabric API) and 1.21.11+ Sodium + Polydium Vulkan preset (Sodium, Polydium, C2ME, ModernFix, Fabric Language Kotlin, tuned Polydium/Sodium configs, performance-friendly options.txt defaults and Vantage Config instead of OneConfig/PolyCompose) on Temurin 25 with G1 JVM tuning. Jars are SHA-1 verified and tracked in mods/.vantage-preset.json; VulkanMod and the managed presets disable each other. Verified on 1.21.4 and 1.21.11. |
 | ![shipped](https://img.shields.io/badge/shipped-2E56FF?style=flat-square) | **Piston Meta version catalogue** | Release and snapshot list from Mojang's manifest with installed detection, pin state and an offline fallback. |
+| ![shipped](https://img.shields.io/badge/shipped-2E56FF?style=flat-square) | **Time-Machine snapshots** | SQLite snapshots of profile settings, HUD layout, instance config/options text files (512 KiB per file, 4 MiB total; binary files skipped) and mod jars in a content-addressed SHA-1 blob table, with rollback and 20-snapshot retention. Restore rewrites configs, restores or re-enables snapshot jars, and moves newer jars to mods-disabled. Restore round-trip is covered by tests. |
 | ![shipped](https://img.shields.io/badge/shipped-2E56FF?style=flat-square) | **Vanilla launch pipeline** | Piston Meta, SHA-1 assets, Temurin 8, JVM spawn and live logs. Verified on 1.8.9. |
 | ![shipped](https://img.shields.io/badge/shipped-2E56FF?style=flat-square) | **Vulkan renderer (VulkanMod)** | Auto installs and SHA-1 verifies VulkanMod for Fabric/Quilt 1.18.2+ when a Vulkan loader exists; 1.8.9 and 1.12.2 stay OpenGL. Verified on 1.21.4. |
 | ![partial](https://img.shields.io/badge/partial-FBBF24?style=flat-square) | **Crash Doctor** | Signatures and exit-code diagnosis are real. Repairs run on the crashed profile and snapshot first: heap OOM raises allocated RAM, mixin conflicts move a chosen mod to mods-disabled. Missing-dependency, Java and driver signatures stay guidance-only. |
 | ![partial](https://img.shields.io/badge/partial-FBBF24?style=flat-square) | **Forge and NeoForge installs** | Official installer pipeline for modern versions: SHA-1 verified installer, local version merge and launch. Verified on 1.21.4 with NeoForge 21.4.161 and Forge 54.1.22; NeoForge starts at 1.20.2 and legacy Forge installers are not enabled. |
 | ![partial](https://img.shields.io/badge/partial-FBBF24?style=flat-square) | **HUD Studio (desktop)** | 8px snap grid, 9-point anchors and local layout persistence exist in the launcher. Preset chips and auto-profile rules are not wired, and the in-game overlay is not built. |
 | ![partial](https://img.shields.io/badge/partial-FBBF24?style=flat-square) | **Preflight Guard** | Era-aware Java mapping and runtime/heap checks are real. Loader and mod conflict validation is not implemented. |
-| ![partial](https://img.shields.io/badge/partial-FBBF24?style=flat-square) | **Time-Machine snapshots** | SQLite snapshots of profile settings and HUD layout with rollback and 20-snapshot retention. Instance files and mods are not captured yet. |
 | ![partial](https://img.shields.io/badge/partial-FBBF24?style=flat-square) | **Vantage Bundles (VNT-XXXX)** | Exports and imports .vantage JSON with profile, HUD layout and mod hashes, never JARs. The VNT-XXXX code identifies the file; there is no server-side code lookup. Imported mods re-download on first launch. |
 | ![planned](https://img.shields.io/badge/planned-555D70?style=flat-square) | **Contextual auto-profiles** | Rule UI is a preview; server and version triggers are not wired. |
 | ![planned](https://img.shields.io/badge/planned-555D70?style=flat-square) | **In-game HUD (Right Shift)** | vantage-hud-core only carries generated token constants today. There is no renderer or JNI bridge. |
@@ -176,11 +176,11 @@ EnableHooking = 0
 - **M6 — Ornithe + Argentum profile (1.8.9)** ✅ *(Temurin 25, Pylon + OSL + Argentum)*
 - **M7 — Forge/NeoForge installs** ✅ *(modern versions through official installers; 1.21.4 verified)*
 - **M8 — Microsoft auth** ⏳ *(blocked on an Azure public client ID)*
-- **M9 — Time-Machine snapshots (profile + HUD)** ✅ *(partial: instance files/mods pending)*
+- **M9 — Time-Machine snapshots** ✅ *(profile, HUD, instance configs and mods with blob restore)*
 - **M10 — Vantage Bundles** ✅ *(partial: `.vantage` file sharing; code is a content ID, not a server lookup)*
 - **M11 — In-game HUD (JNI) + Right Shift overlay + auto-profiles** ⏳
 
-**Alpha → Beta** requires: Microsoft sign-in with keyring storage, full instance snapshots,
+**Alpha → Beta** requires: Microsoft sign-in with keyring storage,
 cross-machine bundle sharing, the remaining Crash Doctor repairs, and an in-game HUD that
 matches HUD Studio. Until then: alpha.
 

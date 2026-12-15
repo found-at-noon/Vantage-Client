@@ -362,6 +362,17 @@ pub struct SnapshotSummary {
     pub size_bytes: u32,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct SnapshotRestoreResult {
+    pub profile: ProfileSummary,
+    pub files_written: u32,
+    pub mods_enabled: u32,
+    pub mods_disabled: u32,
+    pub extra_mods_disabled: u32,
+    pub missing_mods: Vec<String>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, specta::Type, tauri_specta::Event)]
 #[tauri_specta(event_name = "download://progress")]
 #[serde(rename_all = "camelCase")]
@@ -856,10 +867,12 @@ fn capture_profile_snapshot(
         profile: serde_json::to_value(summary_from(profile))
             .map_err(|err| HostError::Storage(err.to_string()))?,
         hud,
+        instance: None,
     };
+    let instance_dir = services.paths.instances_dir().join(&profile.id);
     services
         .snapshots
-        .create(&profile.id, reason, &payload)
+        .create_with_instance(&profile.id, reason, &payload, &instance_dir)
         .map(|record| snapshot_summary(&record))
         .map_err(|err| HostError::Storage(err.to_string()).into())
 }
@@ -885,7 +898,7 @@ fn list_snapshots(profile_id: String) -> Result<Vec<SnapshotSummary>, UiError> {
 }
 
 #[tauri::command]
-fn restore_snapshot(snapshot_id: u32) -> Result<ProfileSummary, UiError> {
+fn restore_snapshot(snapshot_id: u32) -> Result<SnapshotRestoreResult, UiError> {
     let services = services()?;
     let payload = services
         .snapshots
@@ -913,11 +926,23 @@ fn restore_snapshot(snapshot_id: u32) -> Result<ProfileSummary, UiError> {
             serde_json::to_string(&hud).map_err(|err| HostError::Storage(err.to_string()))?;
         let _ = services.store.set_hud_layout(&encoded);
     }
+    let instance_dir = services.paths.instances_dir().join(&stored.id);
+    let report = services
+        .snapshots
+        .restore_instance(i64::from(snapshot_id), &instance_dir)
+        .map_err(|err| HostError::Storage(err.to_string()))?;
     let restored = services
         .store
         .profile(&stored.id)
         .map_err(|err| HostError::Storage(err.to_string()))?;
-    Ok(summary_from(&restored))
+    Ok(SnapshotRestoreResult {
+        profile: summary_from(&restored),
+        files_written: report.files_written,
+        mods_enabled: report.mods_enabled,
+        mods_disabled: report.mods_disabled,
+        extra_mods_disabled: report.extra_mods_disabled,
+        missing_mods: report.missing_mods,
+    })
 }
 
 #[tauri::command]
@@ -2399,6 +2424,40 @@ mod tests {
             ok_or_panic(services.store.latest_session_stats("p1")).map(|stats| stats.frames),
             Some(120_000)
         );
+
+        drop(services);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn snapshots_capture_instance_configs_and_mods() {
+        let root =
+            std::env::temp_dir().join(format!("vantage-snap-instance-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let services = test_services(&root);
+        let profile = test_profile("p1", 4);
+        ok_or_panic(services.store.insert_profile(&profile));
+        let instance = services.paths.instances_dir().join("p1");
+        ok_or_panic(std::fs::create_dir_all(instance.join("config")));
+        ok_or_panic(std::fs::create_dir_all(instance.join("mods")));
+        ok_or_panic(std::fs::write(instance.join("options.txt"), "fov:90\n"));
+        ok_or_panic(std::fs::write(
+            instance.join("config").join("sodium.json"),
+            "{}",
+        ));
+        ok_or_panic(std::fs::write(
+            instance.join("mods").join("a.jar"),
+            b"jar-a",
+        ));
+
+        let summary = ok_or_panic(capture_profile_snapshot(&services, &profile, "Manual"));
+        let payload = ok_or_panic(services.snapshots.payload(i64::from(summary.id)));
+        let instance_snapshot = payload
+            .instance
+            .unwrap_or_else(|| panic!("instance payload"));
+        assert_eq!(instance_snapshot.files.len(), 2);
+        assert_eq!(instance_snapshot.mods.len(), 1);
+        assert!(summary.size_bytes > 5);
 
         drop(services);
         let _ = std::fs::remove_dir_all(&root);

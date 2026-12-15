@@ -844,8 +844,20 @@ export function VersionsScreen({
                             onClick={() => {
                               void api
                                 .restoreSnapshot(snapshot.id)
-                                .then(() => {
-                                  onNotify(`Restored: ${snapshot.reason}`);
+                                .then((result) => {
+                                  const parts = [
+                                    `${result.filesWritten} config files`,
+                                    `${result.modsEnabled} enabled / ${result.modsDisabled} disabled mods`,
+                                  ];
+                                  if (result.extraModsDisabled > 0) {
+                                    parts.push(`${result.extraModsDisabled} newer mods moved to mods-disabled`);
+                                  }
+                                  if (result.missingMods.length > 0) {
+                                    parts.push(`${result.missingMods.length} mods missing on disk`);
+                                  }
+                                  onNotify(
+                                    `Restored: ${snapshot.reason} · ${parts.join(" · ")}`,
+                                  );
                                   onProfileRestored();
                                   loadSnapshots();
                                 })

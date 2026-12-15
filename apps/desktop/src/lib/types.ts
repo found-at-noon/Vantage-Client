@@ -214,3 +214,12 @@ export interface SnapshotSummary {
   createdAt: number;
   sizeBytes: number;
 }
+
+export interface SnapshotRestoreResult {
+  profile: ProfileSummary;
+  filesWritten: number;
+  modsEnabled: number;
+  modsDisabled: number;
+  extraModsDisabled: number;
+  missingMods: string[];
+}

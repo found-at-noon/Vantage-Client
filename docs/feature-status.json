@@ -177,8 +177,8 @@
     {
       "id": "time-machine",
       "name": "Time-Machine snapshots",
-      "status": "partial",
-      "note": "SQLite snapshots of profile settings and HUD layout with rollback and 20-snapshot retention. Instance files and mods are not captured yet.",
+      "status": "shipped",
+      "note": "SQLite snapshots of profile settings, HUD layout, instance config/options text files (512 KiB per file, 4 MiB total; binary files skipped) and mod jars in a content-addressed SHA-1 blob table, with rollback and 20-snapshot retention. Restore rewrites configs, restores or re-enables snapshot jars, and moves newer jars to mods-disabled. Restore round-trip is covered by tests.",
       "evidence": {
         "paths": ["crates/vantage-snapshots"],
         "bindings": ["createSnapshot", "listSnapshots", "restoreSnapshot"]

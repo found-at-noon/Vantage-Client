@@ -20,6 +20,7 @@ import type {
   RendererPreference,
   RendererStatus,
   SessionStats,
+  SnapshotRestoreResult,
   SnapshotSummary,
   VersionRow,
 } from "./types";
@@ -311,13 +312,20 @@ export const api = {
     ),
 
   restoreSnapshot: (snapshotId: number) =>
-    live<ProfileSummary>(
+    live<SnapshotRestoreResult>(
       () => commands.restoreSnapshot(snapshotId),
       () => {
         const snapshot = mockSnapshots.find((item) => item.id === snapshotId);
         const profile = fx.profiles.find((item) => item.id === snapshot?.profileId);
         if (!profile) throw new Error(`unknown snapshot ${snapshotId}`);
-        return profile;
+        return {
+          profile,
+          filesWritten: 0,
+          modsEnabled: 0,
+          modsDisabled: 0,
+          extraModsDisabled: 0,
+          missingMods: [],
+        };
       },
     ),
 

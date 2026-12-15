@@ -13,7 +13,7 @@
   - `vantage-auth` — Microsoft OAuth2 device-code, Xbox/XSTS/MC auth, OS keyring storage.
   - `vantage-downloader` — Bounded-concurrency `reqwest` (`rustls-tls`) downloader, SHA1/SHA512 verification, content-addressed cache.
   - `vantage-diagnostics` — Crash Doctor signature matching over JVM logs, exit-code diagnosis and the safe repair kinds (raise heap, disable a mod); guidance-only signatures never expose a fake button.
-  - `vantage-snapshots` — Time-Machine SQLite diffs + content-addressed hardlink blob store + rollback.
+  - `vantage-snapshots` — Time-Machine SQLite snapshots: profile + HUD JSON, instance config text files and content-addressed SHA-1 mod-JAR blobs with rollback.
   - `vantage-ipc` — Local Unix domain socket / Windows named pipe protocol with per-launch random nonce.
 - **Layer 2 (Domain Engines):**
   - `vantage-versions` (`core`, `downloader`) — Piston Meta v2, era classification, asset index & rules.
@@ -29,7 +29,7 @@
 ## 3. Signature Feature Data Flows
 1. **Preflight Guard:** `vantage-loaders` validates selected MC version era → required JRE (`vantage-java`) + loader/mod semver conflicts before launch; surfaces green `Ready` or amber inline fix.
 2. **Crash Doctor:** `vantage-desktop` pipes JVM stdout/stderr + exit code into `vantage-diagnostics` in real time and emits a structured root cause. `apply_crash_fix` repairs the profile that crashed after capturing a Time-Machine snapshot: heap OOM raises RAM (6 GB, then +2 GB up to 16 GB), mixin conflicts move a user-chosen mod to `mods-disabled`. Signatures without a safe mutation are guidance-only.
-3. **Time-Machine Snapshots:** `vantage-snapshots` records profile + HUD state before version installs and on manual capture; mod updates and bundle imports will hook in when those land.
+3. **Time-Machine Snapshots:** `vantage-snapshots` captures profile + HUD state, instance config text files (`options.txt`, `optionsof.txt`, `config/**`, legacy config folders, `mods/.vantage-preset.json`) and the enabled/disabled mod inventory with JAR blobs before presets, Crash Doctor repairs, bundle imports and manual captures.
 4. **Vantage Bundles:** `vantage-bundles` exports/imports profile settings, HUD layout and managed mod coordinates + SHA-1 hashes as `.vantage` JSON, without copyrighted JARs.
 5. **Live HUD Sync & Auto-Profiles:** Desktop HUD Studio sends `HudLayout` updates over authenticated `vantage-ipc`. The in-game renderer and server/version auto-switching are not built yet; the desktop grid and 9-point anchors are.
 
@@ -66,7 +66,7 @@
 | `last_session_stats` | Last measured FPS summary for a profile (local agent only). |
 | `redact_log` | One-click scrubbing before a log leaves the host. |
 | `hud_layout` / `sync_hud_layout` / `hud_sync_status` | HUD Studio ↔ in-game bridge contract. |
-| `create_snapshot` / `list_snapshots` / `restore_snapshot` | Time-Machine capture and rollback (profile + HUD). |
+| `create_snapshot` / `list_snapshots` / `restore_snapshot` | Time-Machine capture and rollback (profile, HUD, instance configs and mods). |
 | `launch_profile` | Installs if needed, provisions Java, spawns the JVM and streams logs. |
 
 Events: `download://progress`, `game://log`, `game://state`, `game://diagnosis` (the diagnosis carries the crashed `profile_id`).
@@ -112,16 +112,17 @@ Events: `download://progress`, `game://log`, `game://state`, `game://diagnosis` 
 - Removing a preset deletes its jars and returns the profile to `Auto`; Ornithe profiles resolve back to OpenGL.
 - A Time-Machine snapshot is captured before installing or removing a preset.
 - Argentum is **All Rights Reserved**: it is downloaded on demand from Modrinth, never bundled or copied into Vantage manifests.
-- Mods are not yet part of the snapshot payload; the UI keeps that limitation explicit.
 
 ## 7. Time-Machine Snapshots
 
-- `vantage-snapshots` keeps a SQLite index at `%APPDATA%\Vantage\snapshots.db`.
-- A snapshot stores the profile summary and the persisted HUD layout as JSON.
-- `install_version` captures a snapshot for every profile using that version before touching files.
-- Restore rewrites the profile row and HUD layout, then the UI refreshes.
-- Retention is 20 snapshots per profile; prune runs after each capture.
-- Not captured yet: instance files, mods, worlds. The UI labels this explicitly.
+- `vantage-snapshots` keeps a SQLite store at `%APPDATA%\Vantage\snapshots.db` with a `snapshots` table and a content-addressed `snapshot_blobs(sha1, bytes)` table.
+- A snapshot stores the profile summary, persisted HUD layout and an `instance` payload:
+  - text config files (`options.txt`, `optionsof.txt`, recursive `config/`, legacy `.oneconfig/` + `oneconfig/`, `mods/.vantage-preset.json`), capped at 512 KiB per file and 4 MiB total; binary/oversized files are counted in `skippedFiles`;
+  - every `.jar` in `mods/` and `mods-disabled/` with filename, enabled flag, size and SHA-1. JAR bytes are deduplicated by SHA-1 in `snapshot_blobs`.
+- `install_version`, preset install/removal, Crash Doctor repairs, bundle imports and manual captures go through `capture_profile_snapshot`.
+- Restore rewrites the profile row and HUD layout, restores captured config files, writes or re-enables every snapshot mod from the blob store (falling back to moving an existing file), and moves newer enabled jars into `mods-disabled` instead of deleting them. A `SnapshotRestoreResult` reports files written, mods restored and any missing jars.
+- Retention is 20 snapshots per profile; prune runs after each capture and unreferenced blobs are garbage-collected.
+- Worlds/saves and binary config files are not captured; restoring leaves config files created after the snapshot in place (non-destructive).
 
 ## 8. Vantage Bundles
 

@@ -17,7 +17,7 @@ export const commands = {
 	recentLogs: (options?: InvokeOptions) => __TAURI_INVOKE<GameLogLine[]>("recent_logs", undefined, options),
 	createSnapshot: (profileId: string, reason: string, options?: InvokeOptions) => __TAURI_INVOKE<SnapshotSummary>("create_snapshot", { profileId, reason }, options),
 	listSnapshots: (profileId: string, options?: InvokeOptions) => __TAURI_INVOKE<SnapshotSummary[]>("list_snapshots", { profileId }, options),
-	restoreSnapshot: (snapshotId: number, options?: InvokeOptions) => __TAURI_INVOKE<ProfileSummary_Serialize>("restore_snapshot", { snapshotId }, options),
+	restoreSnapshot: (snapshotId: number, options?: InvokeOptions) => __TAURI_INVOKE<SnapshotRestoreResult_Serialize>("restore_snapshot", { snapshotId }, options),
 	setProfileRam: (profileId: string, ramGb: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_profile_ram", { profileId, ramGb }, options),
 	setProfileRenderer: (profileId: string, renderer: RendererPreference, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_profile_renderer", { profileId, renderer }, options),
 	/** Applies a Crash Doctor repair to the crashed profile, snapshotting first. */
@@ -321,6 +321,26 @@ export type SessionStatsSummary = {
 	p1LowFps: number | null,
 	peakFps: number | null,
 	exitCode: number,
+};
+
+export type SnapshotRestoreResult = SnapshotRestoreResult_Serialize | SnapshotRestoreResult_Deserialize;
+
+export type SnapshotRestoreResult_Deserialize = {
+	profile: ProfileSummary_Deserialize,
+	filesWritten: number,
+	modsEnabled: number,
+	modsDisabled: number,
+	extraModsDisabled: number,
+	missingMods: string[],
+};
+
+export type SnapshotRestoreResult_Serialize = {
+	profile: ProfileSummary_Serialize,
+	filesWritten: number,
+	modsEnabled: number,
+	modsDisabled: number,
+	extraModsDisabled: number,
+	missingMods: string[],
 };
 
 export type SnapshotSummary = {
