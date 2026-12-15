@@ -1,22 +1,19 @@
-import { Bell, Download, Settings } from "lucide-react";
-import { formatPhase } from "../lib/labels";
+import { Settings } from "lucide-react";
+import type { AppNotification } from "../lib/notifications";
 import type { AccountSummary } from "../lib/types";
 import type { Screen } from "../lib/screens";
 import { AccountsMenu } from "./AccountsMenu";
 import { BrandMark } from "./BrandMark";
+import { NotificationsMenu } from "./NotificationsMenu";
 import { WindowControls } from "./WindowControls";
-
-interface Task {
-  phase: string | null;
-  message: string;
-  percent: number;
-}
 
 interface Props {
   screen: Screen;
   onNavigate: (screen: Screen) => void;
-  task: Task | null;
   consoleAlert: boolean;
+  notifications: AppNotification[];
+  onMarkNotificationsRead: () => void;
+  onClearNotifications: () => void;
   accounts: AccountSummary[];
   onSelectAccount: (uuid: string) => void;
   onAddAccount: () => void;
@@ -34,8 +31,10 @@ const navItems: Array<{ id: Screen; label: string }> = [
 export function TopHeader({
   screen,
   onNavigate,
-  task,
   consoleAlert,
+  notifications,
+  onMarkNotificationsRead,
+  onClearNotifications,
   accounts,
   onSelectAccount,
   onAddAccount,
@@ -76,39 +75,13 @@ export function TopHeader({
       </nav>
 
       <div className="header-right">
-        {task ? (
-          <button
-            type="button"
-            className="task-chip"
-            role="status"
-            aria-live="polite"
-            title={`${task.message} (${task.percent}%)`}
-            aria-label={`${formatPhase(task.phase)} ${task.percent}% — open Console`}
-            onClick={() => onNavigate("console")}
-          >
-            <Download size={13} className="task-chip-icon" aria-hidden="true" />
-            <span className="task-chip-phase">{formatPhase(task.phase)}</span>
-            <span className="task-chip-pct num">{task.percent}%</span>
-            <span className="task-chip-meter" aria-hidden="true">
-              <span
-                className="task-chip-fill"
-                style={{
-                  transform: `scaleX(${Math.max(0, Math.min(100, task.percent)) / 100})`,
-                }}
-              />
-            </span>
-          </button>
-        ) : null}
-
-        <button
-          type="button"
-          className="chrome-btn"
-          aria-label="Console & Crash Doctor"
-          onClick={() => onNavigate("console")}
-        >
-          <Bell size={16} />
-          {consoleAlert ? <span className="chrome-dot" /> : null}
-        </button>
+        <NotificationsMenu
+          notifications={notifications}
+          consoleAlert={consoleAlert}
+          onMarkAllRead={onMarkNotificationsRead}
+          onClear={onClearNotifications}
+          onOpenConsole={() => onNavigate("console")}
+        />
 
         <button
           type="button"

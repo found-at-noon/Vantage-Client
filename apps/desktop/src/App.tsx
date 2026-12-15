@@ -1,4 +1,4 @@
-import { Check } from "lucide-react";
+import { AlertTriangle, Check, Download } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useState } from "react";
 import { BrandMark } from "./components/BrandMark";
@@ -10,6 +10,8 @@ import {
   onGameDiagnosis,
   onGameState,
 } from "./lib/ipc";
+import { formatPhase } from "./lib/labels";
+import type { AppNotification, NotificationTone } from "./lib/notifications";
 import type { Screen } from "./lib/screens";
 import type {
   AccountSummary,
@@ -31,6 +33,7 @@ import { VersionsScreen } from "./screens/VersionsScreen";
 interface Toast {
   id: number;
   message: string;
+  tone: NotificationTone;
 }
 
 interface TaskState {
@@ -54,14 +57,28 @@ export default function App() {
   const [runningProfileId, setRunningProfileId] = useState<string | null>(null);
   const [reduceMotion, setReduceMotion] = useState(false);
   const [toasts, setToasts] = useState<Toast[]>([]);
+  const [notifications, setNotifications] = useState<AppNotification[]>([]);
 
-  const notify = (message: string) => {
+  const notify = (message: string, tone: NotificationTone = "info") => {
     const id = Date.now() + Math.random();
-    setToasts((current) => [...current, { id, message }]);
+    setNotifications((current) =>
+      [{ id, message, tone, createdAt: Date.now(), read: false }, ...current].slice(0, 50),
+    );
+    setToasts((current) => [...current, { id, message, tone }]);
     window.setTimeout(() => {
       setToasts((current) => current.filter((toast) => toast.id !== id));
     }, 3600);
   };
+
+  const markNotificationsRead = () => {
+    setNotifications((current) =>
+      current.every((notification) => notification.read)
+        ? current
+        : current.map((notification) => ({ ...notification, read: true })),
+    );
+  };
+
+  const clearNotifications = () => setNotifications([]);
 
   useEffect(() => {
     void Promise.all([api.profiles(), api.accounts(), api.appInfo()]).then(
@@ -118,7 +135,7 @@ export default function App() {
       setTask({
         percent,
         phase: progress.phase,
-        message: `${progress.phase} · ${progress.label}`,
+        message: progress.label,
       });
     }).then((fn) => {
       unlisten = fn;
@@ -160,7 +177,7 @@ export default function App() {
   }, []);
 
   const handleLaunch = async (profile: ProfileSummary) => {
-    setTask({ percent: 0, phase: "preparing", message: `Preparing ${profile.mcVersion}` });
+    setTask({ percent: 0, phase: "preparing", message: `Minecraft ${profile.mcVersion}` });
     try {
       await api.launch(profile.id);
       if (!IS_TAURI) {
@@ -170,21 +187,24 @@ export default function App() {
       }
     } catch (error) {
       setTask(null);
-      notify(error instanceof Error ? error.message : "Launch failed — open Console for details");
+      notify(
+        error instanceof Error ? error.message : "Launch failed — open Console for details",
+        "error",
+      );
     }
   };
 
   const handleInstall = async (version: string) => {
-    setTask({ percent: 0, phase: "preparing", message: `Installing ${version}` });
+    setTask({ percent: 0, phase: "preparing", message: `Minecraft ${version}` });
     try {
       const files = await api.installVersion(version, (progress) => {
         const percent =
           progress.total > 0 ? Math.round((progress.done / progress.total) * 100) : 0;
-        setTask({ percent, phase: progress.phase, message: `${progress.phase} · ${progress.label}` });
+        setTask({ percent, phase: progress.phase, message: progress.label });
       });
       notify(`${version} installed · ${files} files verified`);
     } catch (error) {
-      notify(error instanceof Error ? error.message : `Install of ${version} failed`);
+      notify(error instanceof Error ? error.message : `Install of ${version} failed`, "error");
     } finally {
       window.setTimeout(() => setTask(null), 600);
     }
@@ -352,8 +372,10 @@ export default function App() {
       <TopHeader
         screen={screen}
         onNavigate={setScreen}
-        task={task ? { phase: task.phase, message: task.message, percent: task.percent } : null}
         consoleAlert={consoleAlert}
+        notifications={notifications}
+        onMarkNotificationsRead={markNotificationsRead}
+        onClearNotifications={clearNotifications}
         accounts={accounts}
         onSelectAccount={selectAccount}
         onAddAccount={addAccount}
@@ -384,9 +406,45 @@ export default function App() {
       )}
 
       <div className="toast-host" aria-live="polite">
+        {task ? (
+          <button
+            type="button"
+            className="toast toast--task"
+            role="status"
+            title={`${task.message} (${task.percent}%)`}
+            aria-label={`${formatPhase(task.phase)} ${task.percent}% — open Console`}
+            onClick={() => setScreen("console")}
+          >
+            <span className="toast-task-row">
+              <span className="toast-task-icon" aria-hidden="true">
+                <Download size={14} />
+              </span>
+              <span className="min-w-0 flex-1 text-left">
+                <span className="toast-task-title block">{formatPhase(task.phase)}</span>
+                <span className="toast-task-sub block truncate">{task.message}</span>
+              </span>
+              <span className="toast-task-pct mono num">{task.percent}%</span>
+            </span>
+            <span className="toast-task-meter" aria-hidden="true">
+              <span
+                className="toast-task-fill"
+                style={{
+                  transform: `scaleX(${Math.max(0, Math.min(100, task.percent)) / 100})`,
+                }}
+              />
+            </span>
+          </button>
+        ) : null}
         {toasts.map((toast) => (
-          <div key={toast.id} className="toast">
-            <Check size={14} className="text-[var(--state-ready-fg)]" />
+          <div
+            key={toast.id}
+            className={toast.tone === "error" ? "toast toast--error" : "toast"}
+          >
+            {toast.tone === "error" ? (
+              <AlertTriangle size={14} className="toast-icon toast-icon--error" />
+            ) : (
+              <Check size={14} className="toast-icon" />
+            )}
             <span>{toast.message}</span>
           </div>
         ))}

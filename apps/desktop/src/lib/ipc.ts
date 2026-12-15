@@ -38,17 +38,22 @@ function live<T>(run: () => Promise<unknown>, mock: () => T | Promise<T>): Promi
   return run() as Promise<T>;
 }
 
-function simulateInstall(onProgress?: (progress: DownloadProgress) => void): void {
-  if (!onProgress) return;
-  const phases = ["manifest", "client", "libraries", "assets", "java", "launch"];
-  let step = 0;
-  const timer = window.setInterval(() => {
-    const phase = phases[Math.min(step, phases.length - 1)];
-    const done = Math.min(step + 1, phases.length);
-    onProgress({ phase, done, total: phases.length, label: `preview · ${phase}` });
-    step += 1;
-    if (step >= phases.length) window.clearInterval(timer);
-  }, 280);
+function simulateInstall(onProgress?: (progress: DownloadProgress) => void): Promise<number> {
+  if (!onProgress) return Promise.resolve(766);
+  return new Promise((resolve) => {
+    const phases = ["manifest", "client", "libraries", "assets", "java", "launch"];
+    let step = 0;
+    const timer = window.setInterval(() => {
+      const phase = phases[Math.min(step, phases.length - 1)];
+      const done = Math.min(step + 1, phases.length);
+      onProgress({ phase, done, total: phases.length, label: `preview · ${phase}` });
+      step += 1;
+      if (step >= phases.length) {
+        window.clearInterval(timer);
+        window.setTimeout(() => resolve(766), 180);
+      }
+    }, 280);
+  });
 }
 
 let mockSnapshots: SnapshotSummary[] = [
@@ -173,11 +178,8 @@ export const api = {
     ),
 
   installVersion: (version: string, onProgress?: (progress: DownloadProgress) => void) => {
-    if (!IS_TAURI) simulateInstall(onProgress);
-    return live<number>(
-      () => commands.installVersion(version),
-      () => (onProgress ? 766 : 0),
-    );
+    if (!IS_TAURI) return simulateInstall(onProgress);
+    return live<number>(() => commands.installVersion(version), () => 0);
   },
 
   setProfileRam: (profileId: string, ramGb: number) =>
