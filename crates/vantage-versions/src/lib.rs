@@ -538,6 +538,9 @@ pub fn build_launch(version: &VersionJson, ctx: &LaunchContext<'_>) -> LaunchSpe
 
     let mut args = vec![format!("-Xmx{}G", ctx.ram_gb.max(1))];
     args.push("-Dminecraft.launcher.brand=Vantage".to_owned());
+    // Fabric Loader normally opens a native crash window on startup errors. Keep
+    // those errors on stderr so they stream into Vantage's Console instead.
+    args.push("-Dfabric.noGui=true".to_owned());
     if let Some(agent) = ctx.stats_agent {
         args.push(format!("-javaagent:{}", agent.display()));
     }

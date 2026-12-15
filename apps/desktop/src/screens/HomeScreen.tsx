@@ -24,6 +24,7 @@ interface Props {
   diagnosis: GameDiagnosis | null;
   session: SessionStats | null;
   launching: boolean;
+  running: boolean;
   launchPercent: number;
   launchPhase: string | null;
   onLaunch: () => void;
@@ -56,6 +57,7 @@ export function HomeScreen({
   diagnosis,
   session,
   launching,
+  running,
   launchPercent,
   launchPhase,
   onLaunch,
@@ -66,7 +68,7 @@ export function HomeScreen({
   onNotify,
 }: Props) {
   const [fixing, setFixing] = useState(false);
-  const recent = profiles.slice(0, 3);
+  const recent = [activeProfile, ...profiles.filter((profile) => profile.id !== activeProfile.id)].slice(0, 3);
   const warnings = preflight ? preflight.checks.filter((check) => check.state !== "ok").length : 0;
   const preflightState = !preflight
     ? "ok"
@@ -137,6 +139,7 @@ export function HomeScreen({
             <LaunchButton
               mcVersion={activeProfile.mcVersion}
               launching={launching}
+              running={running}
               progress={launchPercent}
               phase={launchPhase}
               disabled={preflight ? !preflight.canLaunch : false}

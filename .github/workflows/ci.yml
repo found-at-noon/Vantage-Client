@@ -31,6 +31,9 @@ jobs:
       - name: Build local FPS agent
         run: cargo run -p xtask -- agent
 
+      - name: Build local Vantage Config mod
+        run: cargo run -p xtask -- config
+
       - name: Format check
         run: cargo fmt --all -- --check
 

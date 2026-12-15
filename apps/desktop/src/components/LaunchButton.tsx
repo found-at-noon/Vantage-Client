@@ -4,6 +4,7 @@ import { formatPhase } from "../lib/labels";
 interface Props {
   mcVersion: string;
   launching: boolean;
+  running?: boolean;
   progress: number;
   phase: string | null;
   disabled?: boolean;
@@ -14,6 +15,7 @@ interface Props {
 export function LaunchButton({
   mcVersion,
   launching,
+  running = false,
   progress,
   phase,
   disabled,
@@ -21,19 +23,29 @@ export function LaunchButton({
   onChoose,
 }: Props) {
   return (
-    <div className="launch-split" data-disabled={Boolean(disabled || launching)}>
+    <div
+      className="launch-split"
+      data-disabled={Boolean(disabled || launching || running)}
+      data-running={running ? "true" : "false"}
+    >
       <span className="launch-fill" style={{ width: `${launching ? progress : 0}%` }} />
       <button
         type="button"
         className="launch-main"
         onClick={onLaunch}
-        disabled={disabled || launching}
+        disabled={disabled || launching || running}
         aria-label={
-          launching ? `Launching Minecraft ${mcVersion}` : `Launch Minecraft ${mcVersion}`
+          running
+            ? `Minecraft ${mcVersion} is running`
+            : launching
+              ? `Launching Minecraft ${mcVersion}`
+              : `Launch Minecraft ${mcVersion}`
         }
       >
         <Play size={14} fill="currentColor" strokeWidth={0} />
-        {launching ? (
+        {running ? (
+          <span>Running</span>
+        ) : launching ? (
           <span className="num">
             {formatPhase(phase)} · {progress}%
           </span>

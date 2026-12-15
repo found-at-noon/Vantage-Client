@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 use thiserror::Error;
-use vantage_core::{McEra, UiError};
+use vantage_core::{LoaderKind, McEra, UiError};
 
 const ADOPTIUM: &str = "https://api.adoptium.net/v3";
 
@@ -42,6 +42,34 @@ pub const fn required_java_major(era: McEra) -> u8 {
         McEra::Classic => 17,
         McEra::Modern | McEra::Snapshot => 21,
     }
+}
+
+/// Returns the preferred Java major for a version and loader.
+///
+/// Modern Fabric/Quilt profiles on 1.21.11+ use Temurin 25 so compact object
+/// headers and G1 tuning are available. Ornithe stays on 25 for Argentum's
+/// `JAVA_25` Mixin config. Other loaders follow the era requirement and any
+/// newer `javaVersion` from the version profile.
+#[must_use]
+pub fn preferred_java_major(era: McEra, mc_version: &str, loader: LoaderKind) -> u8 {
+    if loader == LoaderKind::Ornithe {
+        return 25;
+    }
+    if matches!(loader, LoaderKind::Fabric | LoaderKind::Quilt)
+        && release_tuple(mc_version).is_some_and(|version| version >= (1, 21, 11))
+    {
+        return 25;
+    }
+    required_java_major(era)
+}
+
+fn release_tuple(version: &str) -> Option<(u32, u32, u32)> {
+    let core = version.split(['-', '+']).next()?.trim();
+    let mut parts = core.split('.');
+    let major = parts.next()?.parse().ok()?;
+    let minor = parts.next()?.parse().ok()?;
+    let patch = parts.next().and_then(|part| part.parse().ok()).unwrap_or(0);
+    Some((major, minor, patch))
 }
 
 /// Marketing-friendly runtime label used in the Preflight pill and inspector.
@@ -188,5 +216,37 @@ mod tests {
         assert_eq!(required_java_major(McEra::Classic), 17);
         assert_eq!(required_java_major(McEra::Modern), 21);
         assert_eq!(runtime_label(McEra::Modern), "Temurin 21");
+    }
+
+    #[test]
+    fn modern_fabric_uses_java_25_from_1_21_11() {
+        assert_eq!(
+            preferred_java_major(McEra::Modern, "1.21.11", LoaderKind::Fabric),
+            25
+        );
+        assert_eq!(
+            preferred_java_major(McEra::Modern, "1.21.10", LoaderKind::Fabric),
+            21
+        );
+        assert_eq!(
+            preferred_java_major(McEra::Modern, "1.21.11", LoaderKind::Quilt),
+            25
+        );
+        assert_eq!(
+            preferred_java_major(McEra::Modern, "1.21.11", LoaderKind::Vanilla),
+            21
+        );
+        assert_eq!(
+            preferred_java_major(McEra::Modern, "26.1", LoaderKind::Fabric),
+            25
+        );
+        assert_eq!(
+            preferred_java_major(McEra::LegacyPvp, "1.8.9", LoaderKind::Ornithe),
+            25
+        );
+        assert_eq!(
+            preferred_java_major(McEra::LegacyPvp, "1.8.9", LoaderKind::Fabric),
+            8
+        );
     }
 }

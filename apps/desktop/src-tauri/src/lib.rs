@@ -15,6 +15,10 @@ use serde::{Deserialize, Serialize};
 use tauri::{Emitter, Manager};
 use vantage_core::{Anchor9, LoaderKind, McEra, RendererPreference, UiError};
 
+mod gpu_pref;
+mod preset_config;
+mod rtss;
+
 /// Global app handle, captured once during setup so commands never need
 /// `AppHandle` parameters (keeps specta annotations simple and macro-safe).
 static APP: OnceLock<tauri::AppHandle> = OnceLock::new();
@@ -568,17 +572,13 @@ fn seed_widgets() -> Vec<HudWidgetDto> {
 // Commands
 // ---------------------------------------------------------------------------
 
-fn profile_java_major(loader: LoaderKind, era: McEra) -> u8 {
-    if loader == LoaderKind::Ornithe {
-        25
-    } else {
-        vantage_java::required_java_major(era)
-    }
+fn profile_java_major(loader: LoaderKind, mc_version: &str, era: McEra) -> u8 {
+    vantage_java::preferred_java_major(era, mc_version, loader)
 }
 
 fn summary_from(profile: &vantage_store::StoredProfile) -> ProfileSummary {
     let era = ease_era(&profile.mc_version);
-    let major = profile_java_major(profile.loader, era);
+    let major = profile_java_major(profile.loader, &profile.mc_version, era);
     let mod_count = SERVICES.get().map_or(0, |services| {
         let mods = services
             .paths
@@ -642,6 +642,52 @@ fn stats_agent_path() -> Option<std::path::PathBuf> {
         .join("resources")
         .join("vantage-agent.jar");
     source.is_file().then_some(source)
+}
+
+/// Locates the local Vantage Config Fabric mod shipped with the app.
+fn config_mod_path() -> Option<std::path::PathBuf> {
+    let packaged = APP.get().and_then(|app| {
+        let dir = app.path().resource_dir().ok()?;
+        [
+            dir.join("resources").join("vantage-config.jar"),
+            dir.join("vantage-config.jar"),
+        ]
+        .into_iter()
+        .find(|path| path.is_file())
+    });
+    if let Some(path) = packaged {
+        return Some(path);
+    }
+    let source = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("resources")
+        .join("vantage-config.jar");
+    source.is_file().then_some(source)
+}
+
+/// Locates the bundled Polydium/Sodium preset defaults directory.
+fn preset_configs_dir() -> Option<std::path::PathBuf> {
+    let packaged = APP.get().and_then(|app| {
+        let dir = app.path().resource_dir().ok()?;
+        [
+            dir.join("resources").join("preset-configs"),
+            dir.join("preset-configs"),
+        ]
+        .into_iter()
+        .find(|path| path.is_dir())
+    });
+    if let Some(path) = packaged {
+        return Some(path);
+    }
+    let source = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("resources")
+        .join("preset-configs");
+    source.is_dir().then_some(source)
+}
+
+fn install_preset_configs(game_dir: &std::path::Path) {
+    if let Some(source) = preset_configs_dir() {
+        let _ = preset_config::install_missing(&source, game_dir);
+    }
 }
 
 /// Static build + environment metadata for the About and Settings screens.
@@ -887,6 +933,25 @@ fn set_profile_ram(profile_id: String, ram_gb: u32) -> Result<(), UiError> {
 #[tauri::command]
 fn set_profile_renderer(profile_id: String, renderer: RendererPreference) -> Result<(), UiError> {
     let services = services()?;
+    if renderer != RendererPreference::Opengl {
+        let profile = services
+            .store
+            .profile(&profile_id)
+            .map_err(|err| HostError::Storage(err.to_string()))?;
+        let mods_dir = mods_dir_for(services, &profile);
+        let preset_locks_renderer = vantage_mods::preset_status(&mods_dir)
+            .ok()
+            .flatten()
+            .is_some_and(|preset| {
+                preset.active && vantage_mods::preset_manages_rendering(&preset.preset)
+            });
+        if preset_locks_renderer {
+            return Err(HostError::InvalidInput(
+                "Disable the performance preset before changing the renderer".to_owned(),
+            )
+            .into());
+        }
+    }
     services
         .store
         .set_renderer(&profile_id, renderer)
@@ -1093,6 +1158,47 @@ async fn install_performance_preset(
         vantage_mods::ensure_performance(&services.downloader, &mods, &profile.mc_version)
             .await
             .map_err(UiError::from)?;
+    services
+        .store
+        .set_renderer(&profile.id, RendererPreference::Opengl)
+        .map_err(|err| HostError::Storage(err.to_string()))?;
+    Ok(PerformancePresetStatus {
+        preset: manifest.preset,
+        active: true,
+        mods: manifest
+            .mods
+            .into_iter()
+            .map(|item| PerformancePresetMod {
+                slug: item.slug,
+                version: item.version,
+                filename: item.filename,
+                sha1: item.sha1,
+            })
+            .collect(),
+    })
+}
+
+#[tauri::command]
+async fn install_performance_vulkan_preset(
+    profile_id: String,
+) -> Result<PerformancePresetStatus, UiError> {
+    let services = services()?;
+    let profile = services
+        .store
+        .profile(&profile_id)
+        .map_err(|err| HostError::Storage(err.to_string()))?;
+    let _ = capture_profile_snapshot(services, &profile, "Before Vulkan performance preset");
+    let mods = mods_dir_for(services, &profile);
+    let config_mod = config_mod_path();
+    let manifest = vantage_mods::ensure_performance_vulkan(
+        &services.downloader,
+        &mods,
+        &profile.mc_version,
+        config_mod.as_deref(),
+    )
+    .await
+    .map_err(UiError::from)?;
+    install_preset_configs(&services.paths.instances_dir().join(&profile.id));
     services
         .store
         .set_renderer(&profile.id, RendererPreference::Opengl)
@@ -1483,7 +1589,7 @@ fn preflight(
     loader: LoaderKind,
 ) -> PreflightReport {
     let era = ease_era(&mc_version);
-    let major = profile_java_major(loader, era);
+    let major = profile_java_major(loader, &mc_version, era);
     let runtime = vantage_java::runtime_label_for_major(major).to_owned();
 
     let mut checks = Vec::new();
@@ -1563,11 +1669,16 @@ fn preflight(
         detail: loader_detail,
     });
 
+    let jvm_detail = if major >= 25 {
+        "Java 25 G1GC, compact object headers and Vector API tuning enabled.".to_owned()
+    } else {
+        "Era runtime defaults; Java 25 tuning applies to modern Fabric and Ornithe.".to_owned()
+    };
     checks.push(PreflightCheck {
         id: "jvm".to_owned(),
         label: "JVM flags".to_owned(),
         state: CheckState::Ok,
-        detail: "G1GC tuned preset (Aikar-style) enabled.".to_owned(),
+        detail: jvm_detail,
     });
 
     let ok = checks.iter().filter(|c| c.state == CheckState::Ok).count();
@@ -1672,10 +1783,23 @@ async fn launch_profile(profile_id: String) -> Result<ProfileSummary, UiError> {
 async fn launch_inner(profile_id: String) -> Result<ProfileSummary, UiError> {
     let services = services()?;
     let app = app_handle()?;
-    let profile = services
+    let mut profile = services
         .store
         .profile(&profile_id)
         .map_err(|err| HostError::Storage(err.to_string()))?;
+
+    let mods_dir = mods_dir_for(services, &profile);
+    if profile.renderer == RendererPreference::Auto
+        && vantage_mods::preset_status(&mods_dir)
+            .ok()
+            .flatten()
+            .is_some_and(|preset| vantage_mods::preset_manages_rendering(&preset.preset))
+    {
+        let _ = services
+            .store
+            .set_renderer(&profile.id, RendererPreference::Opengl);
+        profile.renderer = RendererPreference::Opengl;
+    }
 
     if !matches!(
         profile.loader,
@@ -1702,7 +1826,17 @@ async fn launch_inner(profile_id: String) -> Result<ProfileSummary, UiError> {
         });
 
     let progress_app = app.clone();
-    let stats_agent = stats_agent_path();
+    // The frame-stats agent bundles ASM; Fabric/Forge/NeoForge/Ornithe loaders
+    // ship their own ASM on the classpath and Fabric refuses duplicate ASM
+    // classes when the agent jar is appended to the system classpath. Keep the
+    // agent for vanilla-style launches only.
+    let stats_agent = matches!(
+        profile.loader,
+        LoaderKind::Vanilla | LoaderKind::VantageCore
+    )
+    .then(stats_agent_path)
+    .flatten();
+    let config_mod = config_mod_path();
     let prepared = vantage_launch::prepare(
         &services.downloader,
         &services.paths,
@@ -1718,6 +1852,7 @@ async fn launch_inner(profile_id: String) -> Result<ProfileSummary, UiError> {
             },
             launcher_version: env!("CARGO_PKG_VERSION"),
             stats_agent: stats_agent.as_deref(),
+            config_mod: config_mod.as_deref(),
         },
         &move |progress: vantage_launch::Progress| {
             let _ = progress_app.emit(
@@ -1733,6 +1868,14 @@ async fn launch_inner(profile_id: String) -> Result<ProfileSummary, UiError> {
     )
     .await
     .map_err(UiError::from)?;
+
+    if vantage_mods::preset_status(&mods_dir)
+        .ok()
+        .flatten()
+        .is_some_and(|status| status.active && status.preset == "performance-vulkan")
+    {
+        install_preset_configs(&services.paths.instances_dir().join(&profile.id));
+    }
 
     spawn_game(&app, &profile, prepared)?;
     Ok(summary_from(&profile))
@@ -1789,6 +1932,7 @@ fn spawn_game(
     profile: &vantage_store::StoredProfile,
     prepared: vantage_launch::PreparedLaunch,
 ) -> Result<(), UiError> {
+    gpu_pref::ensure_high_performance(&prepared.spec.java);
     let mut command = Command::new(&prepared.spec.java);
     command
         .args(&prepared.spec.args)
@@ -1925,6 +2069,24 @@ fn classify_log_line(line: &str) -> &'static str {
     if lower.contains("couldn't initialize twitch stream") {
         return "info";
     }
+    // Fabric Loader error reports print suggested fixes; surface them with their
+    // own neutral-positive level instead of letting them read as plain errors.
+    if lower.contains("potential solution") || lower.contains("may resolve your problem") {
+        return "fix";
+    }
+    let suggestion = lower.trim_start_matches(|c: char| {
+        c.is_whitespace()
+            || matches!(
+                c,
+                '-' | '•' | '|' | '\u{2502}' | '\u{251c}' | '\u{2514}' | '\u{2510}'
+            )
+    });
+    if ["install ", "remove ", "disable ", "update ", "replace "]
+        .iter()
+        .any(|prefix| suggestion.starts_with(prefix))
+    {
+        return "fix";
+    }
     if lower.contains("error") || lower.contains("exception") || lower.contains("severe") {
         "error"
     } else if lower.contains("warn") {
@@ -1962,6 +2124,7 @@ pub fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             renderer_status,
             performance_preset_status,
             install_performance_preset,
+            install_performance_vulkan_preset,
             remove_performance_preset,
             create_ornithe_profile,
             install_argentum_preset,
@@ -2002,6 +2165,10 @@ pub fn export_bindings(path: &str) -> Result<(), String> {
 }
 
 pub fn run() {
+    if !rtss::guard_before_webview() {
+        return;
+    }
+
     let builder = specta_builder();
 
     tauri::Builder::default()
@@ -2057,6 +2224,28 @@ mod tests {
     }
 
     #[test]
+    fn fabric_solution_lines_are_classified_as_fix() {
+        assert_eq!(
+            classify_log_line(
+                "A potential solution has been determined, this may resolve your problem:"
+            ),
+            "fix"
+        );
+        assert_eq!(
+            classify_log_line(" - Install cloth-config version 16.0.0 or later."),
+            "fix"
+        );
+        assert_eq!(
+            classify_log_line("\t - Install cloth-config, version 16.0.0 or later."),
+            "fix"
+        );
+        assert_eq!(
+            classify_log_line("More details: Mod 'More Culling' requires cloth-config"),
+            "info"
+        );
+    }
+
+    #[test]
     fn preflight_matches_era_rules() {
         let legacy = preflight("1.8.9".to_owned(), 2, 0, LoaderKind::VantageCore);
         assert_eq!(legacy.java_major, 8);
@@ -2067,6 +2256,10 @@ mod tests {
 
         let modern = preflight("1.21.4".to_owned(), 6, 34, LoaderKind::Fabric);
         assert_eq!(modern.java_major, 21);
+
+        let modern_25 = preflight("1.21.11".to_owned(), 6, 34, LoaderKind::Fabric);
+        assert_eq!(modern_25.java_major, 25);
+        assert_eq!(modern_25.runtime, "Temurin 25");
 
         let no_ram = preflight("1.21.4".to_owned(), 0, 0, LoaderKind::Fabric);
         assert!(!no_ram.can_launch);

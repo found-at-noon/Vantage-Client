@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "id": "oneconfigv1",
+  "version": "1.11.3",
+  "name": "Vantage Config",
+  "description": "Vantage-owned lightweight configuration layer compatible with Polydium.",
+  "authors": [
+    "Vantage Client"
+  ],
+  "license": "MIT",
+  "environment": "client",
+  "depends": {
+    "fabricloader": ">=0.16.0"
+  }
+}

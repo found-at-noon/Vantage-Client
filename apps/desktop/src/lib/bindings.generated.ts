@@ -28,6 +28,7 @@ export const commands = {
 	rendererStatus: (mcVersion: string, loader: LoaderKind, preference: RendererPreference, options?: InvokeOptions) => __TAURI_INVOKE<RendererStatus>("renderer_status", { mcVersion, loader, preference }, options),
 	performancePresetStatus: (profileId: string, options?: InvokeOptions) => __TAURI_INVOKE<PerformancePresetStatus | null>("performance_preset_status", { profileId }, options),
 	installPerformancePreset: (profileId: string, options?: InvokeOptions) => __TAURI_INVOKE<PerformancePresetStatus>("install_performance_preset", { profileId }, options),
+	installPerformanceVulkanPreset: (profileId: string, options?: InvokeOptions) => __TAURI_INVOKE<PerformancePresetStatus>("install_performance_vulkan_preset", { profileId }, options),
 	removePerformancePreset: (profileId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("remove_performance_preset", { profileId }, options),
 	createOrnitheProfile: (options?: InvokeOptions) => __TAURI_INVOKE<ProfileSummary_Serialize>("create_ornithe_profile", undefined, options),
 	installArgentumPreset: (profileId: string, options?: InvokeOptions) => __TAURI_INVOKE<PerformancePresetStatus>("install_argentum_preset", { profileId }, options),

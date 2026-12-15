@@ -41,7 +41,7 @@ Not an official Minecraft product. Not approved by or associated with Mojang or 
 | ![shipped](https://img.shields.io/badge/shipped-2E56FF?style=flat-square) | **Local profiles and accounts** | SQLite profiles and offline accounts in %APPDATA%\Vantage. No account required to launch. |
 | ![shipped](https://img.shields.io/badge/shipped-2E56FF?style=flat-square) | **Ornithe + Argentum (1.8.9)** | Separate Ornithe Gen 2 1.8.9 profile with OSL, Argentum and Pylon (LWJGL 3), running on Temurin 25. Jars are SHA-1 verified; Argentum is All Rights Reserved and downloaded on demand. Verified on 1.8.9. |
 | ![shipped](https://img.shields.io/badge/shipped-2E56FF?style=flat-square) | **Per-profile memory allocation** | RAM is persisted in SQLite and applied to the JVM -Xmx flag on launch. |
-| ![shipped](https://img.shields.io/badge/shipped-2E56FF?style=flat-square) | **Performance preset (Sodium)** | Fabric 1.16.5+ preset with Sodium, Lithium, FerriteCore, Krypton and Fabric API. Jars are SHA-1 verified and tracked in mods/.vantage-preset.json; Vulkan and the preset disable each other. Verified on 1.21.4. |
+| ![shipped](https://img.shields.io/badge/shipped-2E56FF?style=flat-square) | **Performance presets (Sodium and Polydium Vulkan)** | Fabric 1.16.5+ Sodium preset (Sodium, Lithium, FerriteCore, Krypton, Fabric API) and 1.21.11+ Sodium + Polydium Vulkan preset (Sodium, Polydium, C2ME, ModernFix, Fabric Language Kotlin, tuned configs and Vantage Config instead of OneConfig/PolyCompose) on Temurin 25 with G1 JVM tuning. Jars are SHA-1 verified and tracked in mods/.vantage-preset.json; VulkanMod and the managed presets disable each other. Verified on 1.21.4 and 1.21.11. |
 | ![shipped](https://img.shields.io/badge/shipped-2E56FF?style=flat-square) | **Piston Meta version catalogue** | Release and snapshot list from Mojang's manifest with installed detection, pin state and an offline fallback. |
 | ![shipped](https://img.shields.io/badge/shipped-2E56FF?style=flat-square) | **Vanilla launch pipeline** | Piston Meta, SHA-1 assets, Temurin 8, JVM spawn and live logs. Verified on 1.8.9. |
 | ![shipped](https://img.shields.io/badge/shipped-2E56FF?style=flat-square) | **Vulkan renderer (VulkanMod)** | Auto installs and SHA-1 verifies VulkanMod for Fabric/Quilt 1.18.2+ when a Vulkan loader exists; 1.8.9 and 1.12.2 stay OpenGL. Verified on 1.21.4. |
@@ -117,6 +117,23 @@ pnpm --filter @vantage/desktop build
 pnpm readme:check                 # feature table matches the code
 ```
 
+## Troubleshooting
+
+### Black window when RTSS is running
+
+Some RivaTuner Statistics Server (RTSS) versions inject `RTSSHooks64.dll` into
+Microsoft Edge WebView2 (`msedgewebview2.exe`) and crash it on startup, leaving Vantage's
+window black. Vantage detects this before creating the window and offers to add the
+WebView2 exclusion to RTSS (Windows asks for administrator permission, and your in-game
+FPS overlay keeps working). To do it manually, exit RTSS and create
+`Profiles\msedgewebview2.exe.cfg` and `ProfileTemplates\msedgewebview2.exe.cfg` in the
+RTSS folder with:
+
+```ini
+[Hooking]
+EnableHooking = 0
+```
+
 ## Project layout
 
 | Path | Owns |
@@ -136,8 +153,9 @@ pnpm readme:check                 # feature table matches the code
 | `apps/desktop/src-tauri` | Thin Tauri v2 host and typed `tauri-specta` commands. |
 | `apps/desktop/src` | React 19 UI, Cinematic Surface design system. |
 | `tools/vantage-agent` | Local LWJGL frame sampler (built by `cargo xtask agent`). |
+| `tools/vantage-config` | Vantage Config Fabric compatibility mod for Polydium (built by `cargo xtask config`). |
 | `shared/design-tokens` | Single source of truth for every visual token. |
-| `xtask` | Pure-Rust codegen, invariant checks and the agent build. |
+| `xtask` | Pure-Rust codegen, invariant checks and the agent/config builds. |
 | `docs` | Design system, architecture, direction and feature status. |
 
 ## Documentation

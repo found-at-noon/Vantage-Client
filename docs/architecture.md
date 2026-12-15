@@ -78,9 +78,9 @@ Events: `download://progress`, `game://log`, `game://state`, `game://diagnosis` 
 3. **Resolve** `version_manifest_v2.json` → version JSON (Piston Meta).
 4. **Download** client jar, library artifacts, native classifiers and the asset index, verifying SHA-1 and reusing verified files.
 5. **Loader merge (Fabric/Ornithe/Forge/NeoForge):** fetch the loader profile (Fabric Meta, Ornithe Meta v3, or run the official Forge/NeoForge installer), flatten it onto the vanilla parent (child `mainClass` wins, arguments append, libraries dedupe by `group:artifact`, including classifier variants), and resolve Maven libraries with `.sha1` sidecars when the profile omits a hash. Ornithe Gen 2 additionally appends the `/v3/versions/gen2/libraries/<mc>` logging/Math upgrades and uses Fabric Loader with Calamus mappings. Forge/NeoForge installer profiles are read back from `versions/<id>/<id>.json` and launched without the vanilla jar on the classpath.
-6. **Provision** Temurin per era via Adoptium (SHA-256 verified zip, extracted under `java/temurin-<major>`). Ornithe profiles use Temurin 25 so Argentum's `JAVA_25` Mixin config can load.
+6. **Provision** Temurin per era via Adoptium (SHA-256 verified zip, extracted under `java/temurin-<major>`). Ornithe profiles use Temurin 25 so Argentum's `JAVA_25` Mixin config can load. Modern Fabric/Quilt profiles on 1.21.11+ also use Temurin 25 and get `-Xms512M`, G1GC tuning, compact object headers and the incubator vector module; other Java versions keep their era/profile flags.
 7. **Apply the renderer** (see section 6), then prepare the instance dir, extract natives and build argv (legacy `minecraftArguments` or modern `arguments`). JVM profiles that supply only partial `arguments.jvm` still get `-cp` and `-Djava.library.path` injected. When the local stats agent is present, `-javaagent:<jar>` and `-Dvantage.stats.file=<instance>/.vantage/session.json` are added first.
-8. **Spawn** with `CREATE_NO_WINDOW`, pipe stdout/stderr into `game://log`, then emit `game://state` and `game://diagnosis` (Crash Doctor signature on non-zero exit). After the JVM exits, the launcher reads the agent's session summary into SQLite.
+8. **Spawn** with `CREATE_NO_WINDOW` after registering the managed Java executable for the Windows high-performance GPU (`HKCU\Software\Microsoft\DirectX\UserGpuPreferences`), pipe stdout/stderr into `game://log`, then emit `game://state` and `game://diagnosis` (Crash Doctor signature on non-zero exit). After the JVM exits, the launcher reads the agent's session summary into SQLite.
 9. **Contributor smoke tool:** `cargo run -p vantage-launch --bin vantage-install -- 1.8.9 --run` installs and launches vanilla 1.8.9 headlessly. Add `--fabric`, `--vulkan` or `--opengl` for the modern path, and `--stats-agent <jar>` to exercise FPS recording.
 
 ### Local session statistics (`vantage-agent`)
@@ -103,7 +103,9 @@ Events: `download://progress`, `game://log`, `game://state`, `game://diagnosis` 
 
 ### Performance presets
 
-- The Fabric preset installs Fabric API, Sodium, Lithium, FerriteCore and Krypton from Modrinth for the exact game version, SHA-1 verified.
+- The Fabric **Sodium** preset installs Fabric API, Sodium, Lithium, FerriteCore and Krypton from Modrinth for the exact game version, SHA-1 verified, plus optional extras that publish a matching build.
+- The **Sodium + Vulkan** preset (Fabric 1.21.11+) installs Fabric API, Sodium, Polydium, Fabric Language Kotlin, C2ME, ModernFix and verified optional extras, then copies Vantage's local `vantage-config.jar` (`oneconfigv1`). It replaces OneConfig and PolyCompose with that small compatibility layer, which reads/writes `config/polydium.json`, and seeds tuned Polydium/Sodium defaults only when the instance has no config yet. On Windows it also installs Windows Priority Boost when available.
+- `cargo xtask config` builds `tools/vantage-config` into `apps/desktop/src-tauri/resources/vantage-config.jar`; like the FPS agent, the JAR is a build artifact and is git-ignored.
 - The 1.8.9 preset creates a separate Ornithe Gen 2 profile and installs Ornithe Standard Libraries, **Argentum** and **Pylon** (LWJGL 3), SHA-1 verified.
 - Ownership is recorded in `mods/.vantage-preset.json`; Vantage only removes jars it owns.
 - Installing the Fabric preset forces OpenGL and moves `VulkanMod` out of `mods`; selecting Vulkan moves the managed preset jars to `mods-disabled`. The two renderers never run together.

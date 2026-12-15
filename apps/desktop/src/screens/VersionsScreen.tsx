@@ -130,7 +130,7 @@ export function VersionsScreen({
   const selectedRenderer = selectedProfile?.renderer ?? "auto";
   const selectedLoader = selectedProfile?.loader ?? "vanilla";
   const selectedRuntime =
-    selectedProfile?.loader === "ornithe" ? "Temurin 25" : (selected?.runtime ?? "Temurin");
+    selectedProfile?.runtime ?? selected?.runtime ?? "Temurin";
   const ornitheProfile =
     profiles.find(
       (profile) => profile.mcVersion === "1.8.9" && profile.loader === "ornithe",
@@ -254,29 +254,40 @@ export function VersionsScreen({
       .finally(() => setArgentumBusy(false));
   };
 
-  const applyPreset = (next: "none" | "performance") => {
+  type PresetChoice = "none" | "performance" | "performance-vulkan";
+  const currentPreset: PresetChoice =
+    presetStatus?.active !== true
+      ? "none"
+      : presetStatus.preset === "performance-vulkan"
+        ? "performance-vulkan"
+        : "performance";
+
+  const applyPreset = (next: PresetChoice) => {
     if (!selectedProfile) {
       onNotify("No profile exists for this version yet");
       return;
     }
     if (presetBusy) return;
-    const current = presetStatus?.preset === "performance" && presetStatus.active ? "performance" : "none";
-    if (next === current) return;
+    if (next === currentPreset) return;
 
     setPresetBusy(true);
     const action =
       next === "performance"
         ? api.installPerformancePreset(selectedProfile.id)
-        : api.removePerformancePreset(selectedProfile.id);
+        : next === "performance-vulkan"
+          ? api.installPerformanceVulkanPreset(selectedProfile.id)
+          : api.removePerformancePreset(selectedProfile.id);
     void action
       .then((result) => {
-        setPresetStatus(next === "performance" ? (result as PerformancePresetStatus) : null);
+        setPresetStatus(next === "none" ? null : (result as PerformancePresetStatus));
         refreshMods();
         onProfileRestored();
         onNotify(
           next === "performance"
-            ? "Performance preset installed · Sodium + Lithium + FerriteCore + Krypton"
-            : "Performance preset removed",
+            ? "Performance preset installed — Sodium performance stack"
+            : next === "performance-vulkan"
+              ? "Vulkan performance preset installed — Sodium + Polydium"
+              : "Performance preset removed",
         );
       })
       .catch((err: unknown) =>
@@ -611,14 +622,44 @@ export function VersionsScreen({
                     </div>
                     <Segmented<RendererPreference>
                       options={[
-                        { value: "auto", label: "Auto" },
-                        { value: "vulkan", label: "Vulkan" },
+                        {
+                          value: "auto",
+                          label: "Auto",
+                          disabled:
+                            presetBusy ||
+                            (presetStatus?.active === true),
+                          title:
+                            presetStatus?.active === true
+                              ? "Performance preset manages rendering — set Performance preset to None to change renderer"
+                              : undefined,
+                        },
+                        {
+                          value: "vulkan",
+                          label: "Vulkan",
+                          disabled:
+                            presetBusy ||
+                            (presetStatus?.active === true),
+                          title:
+                            presetStatus?.active === true
+                              ? "Performance preset manages rendering — set Performance preset to None to change renderer"
+                              : undefined,
+                        },
                         { value: "opengl", label: "OpenGL" },
                       ]}
                       value={selectedRenderer}
                       onChange={(next) => {
                         if (!selectedProfile) {
                           onNotify("No profile exists for this version yet");
+                          return;
+                        }
+                        if (
+                          next !== "opengl" &&
+                          (presetBusy ||
+                            (presetStatus?.active === true))
+                        ) {
+                          onNotify(
+                            "Performance preset manages rendering — set it to None to change renderer",
+                          );
                           return;
                         }
                         void api
@@ -658,18 +699,22 @@ export function VersionsScreen({
                           <Pill>Optional</Pill>
                         )}
                       </div>
-                      <Segmented<"none" | "performance">
+                      <Segmented<PresetChoice>
                         options={[
                           { value: "none", label: "None" },
                           { value: "performance", label: "Sodium" },
+                          { value: "performance-vulkan", label: "Sodium + Vulkan" },
                         ]}
-                        value={presetStatus ? "performance" : "none"}
+                        value={currentPreset}
                         onChange={applyPreset}
                       />
                       <div className="row-sub mt-1">
-                        Sodium + Lithium + FerriteCore + Krypton for Fabric. Uses OpenGL, so it
-                        replaces VulkanMod while active.
-                        {presetStatus && !presetStatus.active
+                        {presetBusy
+                          ? "Installing preset — resolving, downloading and verifying mods…"
+                          : currentPreset === "performance-vulkan"
+                            ? "Sodium + Polydium Vulkan stack for Fabric 1.21.11 on Temurin 25 with C2ME, ModernFix and Vantage Config. Polydium owns rendering, so VulkanMod stays disabled while active."
+                            : "Sodium performance stack for Fabric. Uses OpenGL, so it replaces VulkanMod while active."}
+                        {presetStatus && !presetStatus.active && !presetBusy
                           ? " Currently inactive because Vulkan is selected."
                           : ""}
                       </div>

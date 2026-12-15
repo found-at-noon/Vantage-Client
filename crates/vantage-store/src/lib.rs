@@ -213,7 +213,7 @@ impl Store {
         let conn = self.conn()?;
         let mut stmt = conn.prepare(
             "SELECT id, name, mc_version, loader, ram_gb, hud_preset, renderer, last_played, pinned
-             FROM profiles ORDER BY pinned DESC, created_at ASC",
+             FROM profiles ORDER BY pinned DESC, created_at DESC",
         )?;
         let rows = stmt.query_map([], |row| {
             Ok(StoredProfile {

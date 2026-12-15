@@ -174,6 +174,16 @@ export const api = {
       }),
     ),
 
+  installPerformanceVulkanPreset: (profileId: string) =>
+    live<PerformancePresetStatus>(
+      () => commands.installPerformanceVulkanPreset(profileId),
+      () => ({
+        preset: "performance-vulkan",
+        active: true,
+        mods: [],
+      }),
+    ),
+
   removePerformancePreset: (profileId: string) =>
     live<null>(
       () => commands.removePerformancePreset(profileId),

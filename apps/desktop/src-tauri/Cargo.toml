@@ -38,3 +38,6 @@ vantage-mods.workspace = true
 vantage-snapshots.workspace = true
 vantage-store.workspace = true
 vantage-versions.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+rfd.workspace = true

@@ -10,6 +10,7 @@
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
+use sha1::{Digest, Sha1};
 use thiserror::Error;
 use vantage_core::{LoaderKind, RendererPreference, UiError};
 
@@ -20,9 +21,42 @@ const VULKANMOD_MIN: (u32, u32, u32) = (1, 18, 2);
 const PERFORMANCE_MIN: (u32, u32, u32) = (1, 16, 5);
 const PRESET_MANIFEST: &str = ".vantage-preset.json";
 
-/// Modrinth projects installed by the Fabric performance preset.
+/// Modrinth projects required by the Fabric performance preset.
 pub const PERFORMANCE_SLUGS: &[&str] =
     &["fabric-api", "sodium", "lithium", "ferrite-core", "krypton"];
+
+/// Modrinth projects required by the Sodium + Vulkan (Polydium) preset.
+///
+/// `OneConfig` and `PolyCompose` are intentionally absent: Vantage ships its own
+/// small `oneconfigv1` compatibility mod (`vantage-config.jar`) instead.
+pub const PERFORMANCE_VULKAN_SLUGS: &[&str] = &[
+    "fabric-api",
+    "sodium",
+    "lithium",
+    "ferrite-core",
+    "polydium",
+    "fabric-language-kotlin",
+    "c2me-fabric",
+    "modernfix-mvus",
+];
+
+/// Minimum Minecraft version for the Polydium Vulkan backend.
+const PERFORMANCE_VULKAN_MIN: (u32, u32, u32) = (1, 21, 11);
+
+/// Additional performance mods installed when a build exists for the target
+/// Minecraft version. Missing builds are skipped so older versions still work.
+pub const PERFORMANCE_EXTRA_SLUGS: &[&str] = &[
+    "cloth-config",
+    "sodium-extra",
+    "immediatelyfast",
+    "entityculling",
+];
+
+/// Local Vantage-owned compatibility mod managed as part of the Vulkan preset.
+pub const VANTAGE_CONFIG_SLUG: &str = "vantage-config";
+pub const VANTAGE_CONFIG_FILENAME: &str = "vantage-config.jar";
+const VANTAGE_CONFIG_VERSION: &str = "1.11.3";
+const WINDOWS_PRIORITY_SLUG: &str = "windows-priority-boost";
 
 /// Modrinth projects installed by the Ornithe/Argentum preset.
 pub const ARGENTUM_SLUGS: &[&str] = &["osl", "argentum", "pylon"];
@@ -48,6 +82,8 @@ pub enum Error {
     Unsupported,
     #[error("the requested preset is not available for this version or loader")]
     PresetUnsupported,
+    #[error("Vantage Config mod is missing at {0}")]
+    LocalModMissing(String),
     #[error("Vulkan is not available on this system (no Vulkan loader found)")]
     NoRuntime,
     #[error("refusing unsafe mod filename: {0}")]
@@ -153,10 +189,43 @@ pub fn performance_supported(mc_version: &str, loader: LoaderKind) -> bool {
         && release_tuple(mc_version).is_some_and(|version| version >= PERFORMANCE_MIN)
 }
 
+/// True when a managed preset owns rendering and must stay on OpenGL.
+#[must_use]
+pub fn preset_manages_rendering(preset: &str) -> bool {
+    matches!(preset, "performance" | "performance-vulkan" | "argentum")
+}
+
+/// True when the Sodium + Polydium Vulkan preset is available.
+#[must_use]
+pub fn performance_vulkan_supported(mc_version: &str, loader: LoaderKind) -> bool {
+    loader == LoaderKind::Fabric
+        && release_tuple(mc_version).is_some_and(|version| version >= PERFORMANCE_VULKAN_MIN)
+}
+
 /// True when the Ornithe/Argentum preset is available.
 #[must_use]
 pub fn argentum_supported(mc_version: &str, loader: LoaderKind) -> bool {
     loader == LoaderKind::Ornithe && mc_version == "1.8.9"
+}
+
+/// True when a stored Vulkan preset manifest predates the trimmed mod stack or
+/// the Vantage-owned config mod and should be refreshed on launch.
+#[must_use]
+pub fn performance_vulkan_needs_refresh(status: &PresetStatus) -> bool {
+    if status.preset != "performance-vulkan" {
+        return false;
+    }
+    let has = |slug: &str| status.mods.iter().any(|item| item.slug == slug);
+    if !PERFORMANCE_VULKAN_SLUGS.iter().all(|slug| has(slug)) || !has(VANTAGE_CONFIG_SLUG) {
+        return true;
+    }
+    let allowed = |slug: &str| {
+        slug == VANTAGE_CONFIG_SLUG
+            || slug == WINDOWS_PRIORITY_SLUG
+            || PERFORMANCE_VULKAN_SLUGS.contains(&slug)
+            || PERFORMANCE_EXTRA_SLUGS.contains(&slug)
+    };
+    status.mods.iter().any(|item| !allowed(&item.slug))
 }
 
 /// True when the operating system exposes a Vulkan loader.
@@ -351,8 +420,37 @@ pub async fn ensure_performance(
         mods_dir,
         "performance",
         PERFORMANCE_SLUGS,
+        PERFORMANCE_EXTRA_SLUGS,
         mc_version,
         LoaderKind::Fabric,
+        None,
+    )
+    .await
+}
+
+/// Downloads the Sodium + Polydium Vulkan performance preset and records ownership.
+pub async fn ensure_performance_vulkan(
+    downloader: &vantage_downloader::Downloader,
+    mods_dir: &Path,
+    mc_version: &str,
+    local_config: Option<&Path>,
+) -> Result<PresetManifest, Error> {
+    if !performance_vulkan_supported(mc_version, LoaderKind::Fabric) {
+        return Err(Error::PresetUnsupported);
+    }
+    let mut optional: Vec<&str> = PERFORMANCE_EXTRA_SLUGS.to_vec();
+    if cfg!(windows) {
+        optional.push(WINDOWS_PRIORITY_SLUG);
+    }
+    ensure_preset(
+        downloader,
+        mods_dir,
+        "performance-vulkan",
+        PERFORMANCE_VULKAN_SLUGS,
+        &optional,
+        mc_version,
+        LoaderKind::Fabric,
+        local_config,
     )
     .await
 }
@@ -371,26 +469,31 @@ pub async fn ensure_argentum(
         mods_dir,
         "argentum",
         ARGENTUM_SLUGS,
+        &[],
         mc_version,
         LoaderKind::Ornithe,
+        None,
     )
     .await
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn ensure_preset(
     downloader: &vantage_downloader::Downloader,
     mods_dir: &Path,
     preset: &str,
     slugs: &[&str],
+    optional_slugs: &[&str],
     mc_version: &str,
     loader: LoaderKind,
+    local_config: Option<&Path>,
 ) -> Result<PresetManifest, Error> {
     std::fs::create_dir_all(mods_dir).map_err(|source| Error::Io {
         path: mods_dir.display().to_string(),
         source,
     })?;
 
-    let mut preset_mods = Vec::with_capacity(slugs.len());
+    let mut preset_mods = Vec::with_capacity(slugs.len() + optional_slugs.len());
     for slug in slugs {
         let build = latest_project(downloader, slug, mc_version, loader).await?;
         install(downloader, mods_dir, &build).await?;
@@ -400,6 +503,27 @@ async fn ensure_preset(
             filename: build.filename,
             sha1: build.sha1,
         });
+    }
+    for slug in optional_slugs {
+        let build = match latest_project(downloader, slug, mc_version, loader).await {
+            Ok(build) => build,
+            // No build for this Minecraft version: keep the preset usable and
+            // install this mod on versions that do have one.
+            Err(Error::NoBuild { .. }) => continue,
+            Err(err) => return Err(err),
+        };
+        install(downloader, mods_dir, &build).await?;
+        preset_mods.push(PresetMod {
+            slug: build.slug,
+            version: build.version,
+            filename: build.filename,
+            sha1: build.sha1,
+        });
+    }
+    if let Some(source) = local_config {
+        preset_mods.push(install_local_config(mods_dir, source)?);
+    } else if preset == "performance-vulkan" {
+        return Err(Error::LocalModMissing(VANTAGE_CONFIG_FILENAME.to_owned()));
     }
 
     let manifest = PresetManifest {
@@ -444,6 +568,7 @@ pub async fn ensure_owned(
     mods_dir: &Path,
     mc_version: &str,
     loader: LoaderKind,
+    local_config: Option<&Path>,
 ) -> Result<PresetManifest, Error> {
     let Some(manifest) = read_manifest(mods_dir)? else {
         return Err(Error::EmptyPreset);
@@ -456,6 +581,23 @@ pub async fn ensure_owned(
         source,
     })?;
     for item in &manifest.mods {
+        if item.slug == VANTAGE_CONFIG_SLUG {
+            if !is_safe_jar_name(&item.filename) {
+                return Err(Error::UnsafeFilename(item.filename.clone()));
+            }
+            let source = local_config
+                .ok_or_else(|| Error::LocalModMissing(VANTAGE_CONFIG_FILENAME.to_owned()))?;
+            if !source.is_file() {
+                return Err(Error::LocalModMissing(source.display().to_string()));
+            }
+            let dest = mods_dir.join(&item.filename);
+            std::fs::copy(source, &dest).map_err(|source_error| Error::Io {
+                path: dest.display().to_string(),
+                source: source_error,
+            })?;
+            remove_if_exists(&disabled_dir(mods_dir).join(&item.filename))?;
+            continue;
+        }
         let mut build = exact_project(
             downloader,
             &item.slug,
@@ -472,6 +614,28 @@ pub async fn ensure_owned(
     }
     write_manifest(mods_dir, &manifest)?;
     Ok(manifest)
+}
+
+fn install_local_config(mods_dir: &Path, source: &Path) -> Result<PresetMod, Error> {
+    if !source.is_file() {
+        return Err(Error::LocalModMissing(source.display().to_string()));
+    }
+    let bytes = std::fs::read(source).map_err(|source_error| Error::Io {
+        path: source.display().to_string(),
+        source: source_error,
+    })?;
+    let dest = mods_dir.join(VANTAGE_CONFIG_FILENAME);
+    std::fs::write(&dest, &bytes).map_err(|source_error| Error::Io {
+        path: dest.display().to_string(),
+        source: source_error,
+    })?;
+    let digest = Sha1::digest(&bytes);
+    Ok(PresetMod {
+        slug: VANTAGE_CONFIG_SLUG.to_owned(),
+        version: VANTAGE_CONFIG_VERSION.to_owned(),
+        filename: VANTAGE_CONFIG_FILENAME.to_owned(),
+        sha1: hex::encode(digest),
+    })
 }
 
 /// Reports the managed preset without touching the network.
@@ -746,6 +910,92 @@ mod tests {
         assert!(!performance_supported("1.16.4", LoaderKind::Fabric));
         assert!(!performance_supported("1.21.4", LoaderKind::Quilt));
         assert!(!performance_supported("1.8.9", LoaderKind::VantageCore));
+    }
+
+    #[test]
+    fn vulkan_preset_uses_vantage_config_and_trimmed_stack() {
+        for slug in [
+            "fabric-api",
+            "sodium",
+            "lithium",
+            "ferrite-core",
+            "polydium",
+            "fabric-language-kotlin",
+            "c2me-fabric",
+            "modernfix-mvus",
+        ] {
+            assert!(
+                PERFORMANCE_VULKAN_SLUGS.contains(&slug),
+                "missing required slug {slug}"
+            );
+        }
+        for legacy in [
+            "oneconfig",
+            "polycompose",
+            "krypton",
+            "moreculling",
+            "badoptimizations",
+            "threadtweak",
+            "asyncparticles",
+        ] {
+            assert!(!PERFORMANCE_VULKAN_SLUGS.contains(&legacy));
+            assert!(!PERFORMANCE_EXTRA_SLUGS.contains(&legacy));
+        }
+    }
+
+    #[test]
+    fn local_vantage_config_is_recorded_and_safe() {
+        let root = std::env::temp_dir().join(format!(
+            "vantage-config-mod-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_nanos())
+        ));
+        let mods = root.join("mods");
+        std::fs::create_dir_all(&mods).unwrap_or_else(|err| panic!("mkdir: {err}"));
+        let source = root.join("vantage-config.jar");
+        std::fs::write(&source, b"vantage-config-bytes")
+            .unwrap_or_else(|err| panic!("write source: {err}"));
+        let entry = install_local_config(&mods, &source)
+            .unwrap_or_else(|err| panic!("install local: {err}"));
+        assert_eq!(entry.slug, VANTAGE_CONFIG_SLUG);
+        assert_eq!(entry.filename, VANTAGE_CONFIG_FILENAME);
+        assert_eq!(entry.version, "1.11.3");
+        assert_eq!(entry.sha1.len(), 40);
+        assert!(mods.join(VANTAGE_CONFIG_FILENAME).is_file());
+        let missing = root.join("missing.jar");
+        assert!(matches!(
+            install_local_config(&mods, &missing),
+            Err(Error::LocalModMissing(_))
+        ));
+    }
+
+    #[test]
+    fn stale_vulkan_manifest_requests_refresh() {
+        let entry = |slug: &str| PresetMod {
+            slug: slug.to_owned(),
+            version: "1".to_owned(),
+            filename: format!("{slug}.jar"),
+            sha1: "a".to_owned(),
+        };
+        let old = PresetStatus {
+            preset: "performance-vulkan".to_owned(),
+            active: true,
+            mods: vec![entry("polydium"), entry("oneconfig"), entry("polycompose")],
+        };
+        assert!(performance_vulkan_needs_refresh(&old));
+        let mut current_mods: Vec<PresetMod> = PERFORMANCE_VULKAN_SLUGS
+            .iter()
+            .map(|slug| entry(slug))
+            .collect();
+        current_mods.push(entry(VANTAGE_CONFIG_SLUG));
+        let current = PresetStatus {
+            preset: "performance-vulkan".to_owned(),
+            active: true,
+            mods: current_mods,
+        };
+        assert!(!performance_vulkan_needs_refresh(&current));
     }
 
     #[test]

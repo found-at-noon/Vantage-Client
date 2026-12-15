@@ -1,5 +1,6 @@
 mod agent;
 mod check_deps;
+mod config_mod;
 mod tokens;
 
 use std::path::{Path, PathBuf};
@@ -28,6 +29,8 @@ enum Task {
     },
     /// Build the local FPS-sampling Java agent into Tauri resources.
     Agent,
+    /// Build the local Vantage Config Fabric mod into Tauri resources.
+    Config,
     /// Export TypeScript IPC bindings from vantage-desktop (tauri-specta).
     Bindings,
     /// Verify workspace acyclic crate boundaries and lean vantage-hud-core invariants.
@@ -72,6 +75,7 @@ fn main() -> Result<()> {
     match cli.command {
         Task::Tokens { check } => tokens::run(&root, check),
         Task::Agent => agent::run(&root),
+        Task::Config => config_mod::run(&root),
         Task::Bindings => run_bindings(&root),
         Task::CheckDeps => check_deps::run(&root),
         Task::VerifyCodegen => {

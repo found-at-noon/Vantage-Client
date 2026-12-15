@@ -14,6 +14,7 @@ use vantage_launch::Paths;
 ///   cargo run -p vantage-launch --bin vantage-install -- 1.21.4 --neoforge --run
 ///   cargo run -p vantage-launch --bin vantage-install -- 1.8.9 --run --stats-agent target/agent/vantage-agent.jar
 #[tokio::main]
+#[allow(clippy::too_many_lines)]
 async fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().collect();
     let version = args.get(1).cloned().unwrap_or_else(|| "1.8.9".to_owned());
@@ -91,6 +92,7 @@ async fn main() -> Result<()> {
             account: &account,
             launcher_version: "0.1.0",
             stats_agent: stats_agent.as_deref(),
+            config_mod: None,
         },
         &|progress| {
             println!("  [{}] {}", progress.phase, progress.label);

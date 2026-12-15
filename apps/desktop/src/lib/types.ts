@@ -203,7 +203,7 @@ export interface GameDiagnosis {
 
 export interface LogLine {
   time: string;
-  level: "info" | "warn" | "error" | "vantage";
+  level: "info" | "warn" | "error" | "vantage" | "fix";
   message: string;
 }
 

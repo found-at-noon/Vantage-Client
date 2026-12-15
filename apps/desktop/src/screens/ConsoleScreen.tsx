@@ -12,18 +12,19 @@ interface Props {
   onNotify: (message: string) => void;
 }
 
-type Level = "all" | "info" | "warn" | "error" | "vantage";
+type Level = "all" | "info" | "warn" | "error" | "vantage" | "fix";
 
 const levels: Array<{ value: Level; label: string }> = [
   { value: "all", label: "All" },
   { value: "info", label: "Info" },
   { value: "warn", label: "Warnings" },
   { value: "error", label: "Errors" },
+  { value: "fix", label: "Solutions" },
   { value: "vantage", label: "Vantage" },
 ];
 
 function normalizeLevel(level: string): LogLine["level"] {
-  if (level === "warn" || level === "error" || level === "vantage") return level;
+  if (level === "warn" || level === "error" || level === "vantage" || level === "fix") return level;
   return "info";
 }
 
@@ -123,12 +124,18 @@ export function ConsoleScreen({ diagnosis, profileId, onProfileFixed, onNotify }
     };
   }, []);
 
-  const filtered = lines.filter((line) => {
+  const matched = lines.filter((line) => {
     const matchesLevel = level === "all" || line.level === level;
     const needle = query.trim().toLowerCase();
     const matchesQuery = needle.length === 0 || line.message.toLowerCase().includes(needle);
     return matchesLevel && matchesQuery;
   });
+  // Keep potential-solution lines at the newest end of the console so they sit
+  // in view with auto-scroll instead of being buried inside the error block.
+  const filtered = [
+    ...matched.filter((line) => line.level !== "fix"),
+    ...matched.filter((line) => line.level === "fix"),
+  ];
 
   useEffect(() => {
     if (!autoScroll) return;
@@ -294,7 +301,11 @@ export function ConsoleScreen({ diagnosis, profileId, onProfileFixed, onNotify }
             <div key={`${line.time}-${index}`} className="log-line" data-level={line.level}>
               <span className="log-t">{line.time}</span>
               <span className="log-lv">
-                {line.level === "vantage" ? "VNTG" : line.level.toUpperCase()}
+                {line.level === "vantage"
+                  ? "VNTG"
+                  : line.level === "fix"
+                    ? "FIX"
+                    : line.level.toUpperCase()}
               </span>
               <span className="log-msg">{line.message}</span>
             </div>

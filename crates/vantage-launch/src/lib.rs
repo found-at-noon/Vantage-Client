@@ -397,6 +397,32 @@ pub struct LaunchRequest<'a> {
     pub launcher_version: &'a str,
     /// Optional local FPS agent; when absent, no session stats are recorded.
     pub stats_agent: Option<&'a Path>,
+    /// Local Vantage Config JAR used by the Polydium Vulkan preset.
+    pub config_mod: Option<&'a Path>,
+}
+
+const JAVA_25_TUNING: &[&str] = &[
+    "-Xms512M",
+    "-XX:+UseG1GC",
+    "-XX:+ParallelRefProcEnabled",
+    "-XX:MaxGCPauseMillis=50",
+    "-XX:+ExplicitGCInvokesConcurrent",
+    "-XX:+UseCompactObjectHeaders",
+    "--add-modules=jdk.incubator.vector",
+];
+
+fn apply_java_tuning(args: &mut Vec<String>, major: u32) {
+    if major < 25 {
+        return;
+    }
+    let mut tuned = Vec::with_capacity(JAVA_25_TUNING.len() + args.len());
+    for flag in JAVA_25_TUNING {
+        if !args.iter().any(|arg| arg == flag) {
+            tuned.push((*flag).to_owned());
+        }
+    }
+    tuned.append(args);
+    *args = tuned;
 }
 
 /// Resolves the requested loader into a launchable version profile.
@@ -451,6 +477,20 @@ where
     Ok(merged)
 }
 
+/// Removes the Windows verbatim `\\?\` prefix that `std::path::absolute`
+/// produces. The JVM rejects verbatim paths in `-javaagent:` arguments
+/// ("Unexpected error (103) returned by `AddToSystemClassLoaderSearch`").
+fn normalize_launch_path(path: PathBuf) -> PathBuf {
+    let text = path.to_string_lossy();
+    if let Some(rest) = text.strip_prefix(r"\\?\UNC\") {
+        return PathBuf::from(format!(r"\\{rest}"));
+    }
+    if let Some(rest) = text.strip_prefix(r"\\?\") {
+        return PathBuf::from(rest);
+    }
+    path
+}
+
 /// Ensures the instance's stats directory exists and drops stale reports.
 fn prepare_stats_file(game_dir: &Path, enabled: bool) -> Result<Option<PathBuf>, Error> {
     if !enabled {
@@ -492,15 +532,15 @@ where
     )
     .await?;
     let era = vantage_versions::classify_era(version_id);
-    let major = if request.loader == LoaderKind::Ornithe {
-        // Argentum's Mixin config targets JAVA_25 even on 1.8.9.
-        25
-    } else {
-        version.java_version.as_ref().map_or_else(
-            || u32::from(vantage_java::required_java_major(era)),
-            |java| java.major_version,
-        )
-    };
+    let preferred = u32::from(vantage_java::preferred_java_major(
+        era,
+        version_id,
+        request.loader,
+    ));
+    let major = version
+        .java_version
+        .as_ref()
+        .map_or(preferred, |java| java.major_version.max(preferred));
 
     on_progress(Progress {
         phase: "java",
@@ -529,6 +569,7 @@ where
         version_id,
         request.loader,
         request.renderer,
+        request.config_mod,
         on_progress,
     )
     .await?;
@@ -537,10 +578,11 @@ where
         if !agent.is_file() {
             return Err(Error::StatsAgent(agent.display().to_string()));
         }
-        Some(std::path::absolute(agent).map_err(|source| Error::Io {
+        let absolute = std::path::absolute(agent).map_err(|source| Error::Io {
             path: agent.display().to_string(),
             source,
-        })?)
+        })?;
+        Some(normalize_launch_path(absolute))
     } else {
         None
     };
@@ -563,6 +605,7 @@ where
         launcher_version: request.launcher_version,
     };
     let mut spec = vantage_versions::build_launch(&version, &ctx);
+    apply_java_tuning(&mut spec.args, major);
     if renderer.renderer == RendererPreference::Vulkan {
         // VulkanMod 0.5.x overflows LWJGL's 64 KiB scratch stack while
         // enumerating device extensions on newer drivers.
@@ -584,17 +627,44 @@ where
     })
 }
 
+fn preset_display(
+    preset: &str,
+    version_id: &str,
+    loader: LoaderKind,
+) -> (&'static str, &'static str, bool) {
+    match preset {
+        "performance" => (
+            "performance preset",
+            "Performance mods",
+            vantage_mods::performance_supported(version_id, loader),
+        ),
+        "performance-vulkan" => (
+            "Vulkan performance preset",
+            "Vulkan performance mods",
+            vantage_mods::performance_vulkan_supported(version_id, loader),
+        ),
+        "argentum" => (
+            "Argentum preset",
+            "Argentum",
+            vantage_mods::argentum_supported(version_id, loader),
+        ),
+        _ => ("managed preset", "Preset mods", true),
+    }
+}
+
 /// Applies the profile renderer preference to the instance's `mods` folder.
 ///
 /// `Auto` uses `VulkanMod` when the version/loader support it and a Vulkan loader
 /// exists, otherwise OpenGL. An explicit Vulkan choice is an error when it
 /// cannot be honoured; an `Auto` fallback never blocks the launch.
+#[allow(clippy::too_many_lines)]
 async fn apply_renderer<P>(
     downloader: &Downloader,
     game_dir: &Path,
     version_id: &str,
     loader: LoaderKind,
     preference: RendererPreference,
+    config_mod: Option<&Path>,
     on_progress: &P,
 ) -> Result<RendererChoice, Error>
 where
@@ -603,9 +673,16 @@ where
     let mods_dir = game_dir.join("mods");
     let supported = vantage_mods::vulkan_supported(version_id, loader);
     let runtime = vantage_mods::vulkan_runtime_available();
+    let preset = vantage_mods::preset_status(&mods_dir)?;
+    let managed_preset = preset
+        .as_ref()
+        .is_some_and(|preset| vantage_mods::preset_manages_rendering(&preset.preset));
 
+    // Managed presets own rendering (Sodium/Polydium/Argentum). Auto must not
+    // fall back to VulkanMod and disable them, even if the preset jars were
+    // already moved aside by an earlier launch.
     if preference == RendererPreference::Opengl
-        || (preference == RendererPreference::Auto && !(supported && runtime))
+        || (preference == RendererPreference::Auto && (managed_preset || !(supported && runtime)))
     {
         let _ = vantage_mods::disable(&mods_dir)?;
         let mut detail = if !supported {
@@ -616,21 +693,14 @@ where
             "OpenGL".to_owned()
         };
 
-        if let Some(preset) = vantage_mods::preset_status(&mods_dir)? {
-            let (label, phase_label) = match preset.preset.as_str() {
-                "performance" => ("performance preset", "Performance mods"),
-                "argentum" => ("Argentum preset", "Argentum"),
-                _ => ("managed preset", "Preset mods"),
-            };
-            let compatible = match preset.preset.as_str() {
-                "performance" => vantage_mods::performance_supported(version_id, loader),
-                "argentum" => vantage_mods::argentum_supported(version_id, loader),
-                _ => true,
-            };
+        if let Some(preset) = preset {
+            let (label, phase_label, compatible) =
+                preset_display(&preset.preset, version_id, loader);
+            let stale = vantage_mods::performance_vulkan_needs_refresh(&preset);
             if !compatible {
                 let _ = vantage_mods::remove_preset(&mods_dir);
                 detail = format!("OpenGL · incompatible {label} removed");
-            } else if preset.active {
+            } else if preset.active && !stale {
                 detail = format!("OpenGL · {label} ({} mods)", preset.mods.len());
             } else {
                 on_progress(Progress {
@@ -639,11 +709,22 @@ where
                     total: 1,
                     label: phase_label.to_owned(),
                 });
-                match vantage_mods::ensure_owned(downloader, &mods_dir, version_id, loader).await {
+                let result = if stale {
+                    vantage_mods::ensure_performance_vulkan(
+                        downloader, &mods_dir, version_id, config_mod,
+                    )
+                    .await
+                } else {
+                    vantage_mods::ensure_owned(
+                        downloader, &mods_dir, version_id, loader, config_mod,
+                    )
+                    .await
+                };
+                match result {
                     Ok(manifest) => {
                         detail = format!("OpenGL · {label} ({} mods)", manifest.mods.len());
                     }
-                    Err(error) if preference == RendererPreference::Opengl => {
+                    Err(error) if preference == RendererPreference::Opengl || managed_preset => {
                         return Err(error.into());
                     }
                     Err(error) => {
@@ -758,5 +839,33 @@ pub fn era_label(era: vantage_core::McEra) -> &'static str {
         vantage_core::McEra::Classic => "Classic",
         vantage_core::McEra::Modern => "Modern",
         vantage_core::McEra::Snapshot => "Snapshot",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn java25_jvm_tuning_only_applies_to_java25() {
+        let mut modern = vec![
+            "-Xmx4G".to_owned(),
+            "-cp".to_owned(),
+            "classpath".to_owned(),
+        ];
+        apply_java_tuning(&mut modern, 21);
+        assert_eq!(modern.len(), 3);
+        assert_eq!(modern[0], "-Xmx4G");
+
+        let mut next = vec![
+            "-Xmx4G".to_owned(),
+            "-cp".to_owned(),
+            "classpath".to_owned(),
+        ];
+        apply_java_tuning(&mut next, 25);
+        for flag in JAVA_25_TUNING {
+            assert!(next.iter().any(|arg| arg == flag), "missing {flag}");
+        }
+        assert_eq!(next.last().map(String::as_str), Some("classpath"));
     }
 }

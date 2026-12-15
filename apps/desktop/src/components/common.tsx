@@ -117,7 +117,7 @@ export function Segmented<T extends string>({
   value,
   onChange,
 }: {
-  options: Array<{ value: T; label: string }>;
+  options: Array<{ value: T; label: string; disabled?: boolean; title?: string }>;
   value: T;
   onChange: (value: T) => void;
 }) {
@@ -129,6 +129,8 @@ export function Segmented<T extends string>({
           type="button"
           className="chip"
           aria-pressed={value === option.value}
+          disabled={option.disabled}
+          title={option.title}
           onClick={() => onChange(option.value)}
         >
           {option.label}

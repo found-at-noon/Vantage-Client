@@ -51,6 +51,7 @@ export default function App() {
   const [sessionStats, setSessionStats] = useState<SessionStats | null>(null);
   const [statsVersion, setStatsVersion] = useState(0);
   const [task, setTask] = useState<TaskState | null>(null);
+  const [runningProfileId, setRunningProfileId] = useState<string | null>(null);
   const [reduceMotion, setReduceMotion] = useState(false);
   const [toasts, setToasts] = useState<Toast[]>([]);
 
@@ -140,9 +141,11 @@ export default function App() {
       if (state.state === "running") {
         setTask(null);
         setDiagnosis(null);
+        setRunningProfileId(state.profileId);
         notify(state.message);
       } else if (state.state === "exited") {
         setTask(null);
+        setRunningProfileId((current) => (current === state.profileId ? null : current));
         notify(state.message);
         setStatsVersion((current) => current + 1);
         if (state.code !== 0) setScreen("console");
@@ -257,6 +260,7 @@ export default function App() {
             diagnosis={diagnosis}
             session={sessionStats}
             launching={Boolean(task)}
+            running={runningProfileId === activeProfile.id}
             launchPercent={task?.percent ?? 0}
             launchPhase={task?.phase ?? null}
             onLaunch={() => void handleLaunch(activeProfile)}
