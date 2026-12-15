@@ -61,6 +61,14 @@ const WINDOWS_PRIORITY_SLUG: &str = "windows-priority-boost";
 /// Modrinth projects installed by the Ornithe/Argentum preset.
 pub const ARGENTUM_SLUGS: &[&str] = &["osl", "argentum", "pylon"];
 
+fn performance_optional_slugs() -> Vec<&'static str> {
+    let mut optional = PERFORMANCE_EXTRA_SLUGS.to_vec();
+    if cfg!(windows) {
+        optional.push(WINDOWS_PRIORITY_SLUG);
+    }
+    optional
+}
+
 #[derive(Debug, Error)]
 pub enum Error {
     #[error("{project} has no build for Minecraft {mc_version} on {loader:?}")]
@@ -415,12 +423,13 @@ pub async fn ensure_performance(
     if !performance_supported(mc_version, LoaderKind::Fabric) {
         return Err(Error::PresetUnsupported);
     }
+    let optional = performance_optional_slugs();
     ensure_preset(
         downloader,
         mods_dir,
         "performance",
         PERFORMANCE_SLUGS,
-        PERFORMANCE_EXTRA_SLUGS,
+        &optional,
         mc_version,
         LoaderKind::Fabric,
         None,
@@ -438,10 +447,7 @@ pub async fn ensure_performance_vulkan(
     if !performance_vulkan_supported(mc_version, LoaderKind::Fabric) {
         return Err(Error::PresetUnsupported);
     }
-    let mut optional: Vec<&str> = PERFORMANCE_EXTRA_SLUGS.to_vec();
-    if cfg!(windows) {
-        optional.push(WINDOWS_PRIORITY_SLUG);
-    }
+    let optional = performance_optional_slugs();
     ensure_preset(
         downloader,
         mods_dir,
@@ -961,6 +967,12 @@ mod tests {
             assert!(!PERFORMANCE_VULKAN_SLUGS.contains(&legacy));
             assert!(!PERFORMANCE_EXTRA_SLUGS.contains(&legacy));
         }
+    }
+
+    #[test]
+    fn windows_priority_boost_is_optional_only_on_windows() {
+        let optional = performance_optional_slugs();
+        assert_eq!(optional.contains(&WINDOWS_PRIORITY_SLUG), cfg!(windows));
     }
 
     #[test]
