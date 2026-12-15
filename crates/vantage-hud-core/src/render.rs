@@ -81,7 +81,7 @@ fn default_opacity() -> f32 {
     0.62
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct FpsWidget {
     pub enabled: bool,
     pub anchor: String,
@@ -119,12 +119,12 @@ impl FpsWidget {
 }
 
 #[derive(Clone, Copy)]
-struct Rect {
-    x: f32,
-    y: f32,
-    w: f32,
-    h: f32,
-    color: [f32; 4],
+pub(crate) struct Rect {
+    pub(crate) x: f32,
+    pub(crate) y: f32,
+    pub(crate) w: f32,
+    pub(crate) h: f32,
+    pub(crate) color: [f32; 4],
 }
 
 fn push_rect(rects: &mut Vec<Rect>, x: f32, y: f32, w: f32, h: f32, color: [f32; 4]) {
@@ -230,7 +230,7 @@ fn anchor_origin(anchor: &str, x: f32, y: f32, w: f32, h: f32, vw: f32, vh: f32)
     (left, top)
 }
 
-fn build_rects(widget: &FpsWidget, fps: f32, width: f32, height: f32) -> Vec<Rect> {
+pub(crate) fn build_rects(widget: &FpsWidget, fps: f32, width: f32, height: f32) -> Vec<Rect> {
     if !widget.enabled {
         return Vec::new();
     }

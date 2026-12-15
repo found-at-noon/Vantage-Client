@@ -106,10 +106,18 @@ public final class SwapTransformer implements ClassFileTransformer {
                                     super.visitCode();
                                     super.visitMethodInsn(
                                             Opcodes.INVOKESTATIC, COUNTER, "hit", "()V", false);
-                                    // Vulkan present hooks have no OpenGL window handle to
-                                    // poll; they feed FPS stats only. The OpenGL HUD overlay
-                                    // is drawn from the GLFW/LWJGL present hooks.
-                                    if (!hud || site == Site.VULKAN_FRAME) {
+                                    if (!hud) {
+                                        return;
+                                    }
+                                    if (site == Site.VULKAN_FRAME) {
+                                        // VulkanMod / Polydium present hooks feed the Win32
+                                        // layered-window HUD path instead of OpenGL.
+                                        super.visitMethodInsn(
+                                                Opcodes.INVOKESTATIC,
+                                                BRIDGE,
+                                                "frameVulkan",
+                                                "()V",
+                                                false);
                                         return;
                                     }
                                     if (site == Site.DISPLAY_UPDATE) {

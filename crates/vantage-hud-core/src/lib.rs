@@ -11,11 +11,13 @@ use thiserror::Error;
 use vantage_core::Anchor9;
 use vantage_ipc::HudIpcMessage;
 
+mod overlay;
 mod render;
 
 #[path = "tokens.generated.rs"]
 pub mod tokens;
 
+use overlay::OverlayRenderer;
 use render::{FpsWidget, Renderer, WidgetDto};
 
 #[derive(Debug, Error)]
@@ -46,6 +48,8 @@ struct HudState {
     widget: Option<FpsWidget>,
     renderer: Option<Renderer>,
     renderer_attempted: bool,
+    overlay: Option<OverlayRenderer>,
+    overlay_attempted: bool,
     configured: bool,
 }
 
@@ -53,6 +57,8 @@ static HUD: Mutex<HudState> = Mutex::new(HudState {
     widget: None,
     renderer: None,
     renderer_attempted: false,
+    overlay: None,
+    overlay_attempted: false,
     configured: false,
 });
 
@@ -112,6 +118,53 @@ pub extern "system" fn Java_dev_vantage_agent_HudBridge_nativeFrame(
     };
     let widget = state.widget.clone().unwrap_or_default();
     renderer.draw(&widget, fps);
+}
+
+/// Draws the HUD through a click-through `Win32` layered window. Used when the
+/// game presents with Vulkan (`VulkanMod` / Polydium), where no OpenGL context
+/// exists for the in-game renderer.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_vantage_agent_HudBridge_nativeFrameOverlay(
+    _env: JNIEnv,
+    _class: JClass,
+    fps: jfloat,
+    visible: jboolean,
+) {
+    let Ok(mut state) = HUD.lock() else {
+        return;
+    };
+    if visible == 0 {
+        if let Some(overlay) = state.overlay.as_mut() {
+            overlay.hide();
+        }
+        return;
+    }
+    if !state.overlay_attempted {
+        state.overlay_attempted = true;
+        state.overlay = OverlayRenderer::new();
+        if std::env::var_os("VANTAGE_HUD_DEBUG").is_some() {
+            if state.overlay.is_some() {
+                eprintln!("[Vantage HUD] overlay renderer initialized");
+            } else {
+                eprintln!("[Vantage HUD] overlay renderer init failed");
+            }
+        }
+    }
+    let widget = state.widget.clone().unwrap_or_default();
+    let Some(overlay) = state.overlay.as_mut() else {
+        return;
+    };
+    overlay.draw(&widget, fps);
+}
+
+/// Polls Right Shift natively for Vulkan present hooks, which have no portable
+/// LWJGL window handle parameter to pass to the keyboard helper.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_vantage_agent_HudBridge_nativeRightShiftDown(
+    _env: JNIEnv,
+    _class: JClass,
+) -> jboolean {
+    u8::from(overlay::right_shift_down())
 }
 
 #[cfg(test)]

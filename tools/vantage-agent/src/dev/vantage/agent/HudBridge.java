@@ -50,10 +50,7 @@ public final class HudBridge {
         lastKeyDown = pressed;
     }
 
-    public static void frame() {
-        if (!ENABLED) {
-            return;
-        }
+    private static void refreshLayout() {
         if (LAYOUT_FILE != null && --framesUntilLayoutCheck <= 0) {
             framesUntilLayoutCheck = 60;
             long modified = LAYOUT_FILE.lastModified();
@@ -66,8 +63,33 @@ public final class HudBridge {
                 }
             }
         }
+    }
+
+    public static void frame() {
+        if (!ENABLED) {
+            return;
+        }
+        refreshLayout();
         try {
             nativeFrame(FrameCounters.currentFps(), visible);
+        } catch (Throwable ignored) {
+            // Never let the overlay break a frame.
+        }
+    }
+
+    /** Vulkan present hooks: draw through the click-through Win32 overlay. */
+    public static void frameVulkan() {
+        if (!ENABLED) {
+            return;
+        }
+        refreshLayout();
+        boolean pressed = nativeRightShiftDown();
+        if (pressed && !lastKeyDown) {
+            visible = !visible;
+        }
+        lastKeyDown = pressed;
+        try {
+            nativeFrameOverlay(FrameCounters.currentFps(), visible);
         } catch (Throwable ignored) {
             // Never let the overlay break a frame.
         }
@@ -76,4 +98,8 @@ public final class HudBridge {
     private static native void nativeConfigure(byte[] layout);
 
     private static native void nativeFrame(float fps, boolean visible);
+
+    private static native void nativeFrameOverlay(float fps, boolean visible);
+
+    private static native boolean nativeRightShiftDown();
 }
