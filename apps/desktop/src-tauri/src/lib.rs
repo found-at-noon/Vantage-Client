@@ -68,6 +68,8 @@ pub enum HostError {
     AlreadyRunning,
     #[error("at least one profile must remain")]
     LastProfile,
+    #[error("Vantage profiles cannot be deleted — uninstall them instead")]
+    ReadyMadeProfile,
     #[error("loader {0} is not installed yet — use a vanilla profile for now")]
     LoaderNotInstalled(String),
     #[error("invalid input: {0}")]
@@ -87,6 +89,7 @@ impl From<HostError> for UiError {
                 HostError::NotReady => "SERVICES_NOT_READY".to_owned(),
                 HostError::AlreadyRunning => "ALREADY_RUNNING".to_owned(),
                 HostError::LastProfile => "LAST_PROFILE".to_owned(),
+                HostError::ReadyMadeProfile => "READY_MADE_PROFILE".to_owned(),
                 HostError::LoaderNotInstalled(_) => "LOADER_NOT_INSTALLED".to_owned(),
                 HostError::InvalidInput(_) => "INVALID_INPUT".to_owned(),
                 HostError::Storage(_) => "STORAGE_ERROR".to_owned(),
@@ -105,6 +108,10 @@ impl From<HostError> for UiError {
                 HostError::LastProfile => {
                     Some("Create another profile before deleting this one.".to_owned())
                 }
+                HostError::ReadyMadeProfile => Some(
+                    "Use Uninstall to remove its files while keeping the Vantage profile."
+                        .to_owned(),
+                ),
                 HostError::LoaderNotInstalled(_) => Some(
                     "Use a Vanilla, Vantage Core, Fabric or Ornithe profile in Versions."
                         .to_owned(),
@@ -168,6 +175,10 @@ pub struct ProfileSummary {
     pub renderer: RendererPreference,
     pub last_played: String,
     pub pinned: bool,
+    #[serde(default)]
+    pub ready_made: bool,
+    #[serde(default)]
+    pub installed: bool,
 }
 
 /// Renderer capabilities for the selected version + profile preference.
@@ -601,13 +612,9 @@ fn profile_java_major(loader: LoaderKind, mc_version: &str, era: McEra) -> u8 {
 fn summary_from(profile: &vantage_store::StoredProfile) -> ProfileSummary {
     let era = ease_era(&profile.mc_version);
     let major = profile_java_major(profile.loader, &profile.mc_version, era);
-    let mod_count = SERVICES.get().map_or(0, |services| {
-        let mods = services
-            .paths
-            .instances_dir()
-            .join(&profile.id)
-            .join("mods");
-        let count = std::fs::read_dir(mods).map_or(0, |entries| {
+    let (mod_count, installed) = SERVICES.get().map_or((0, false), |services| {
+        let instance = services.paths.instances_dir().join(&profile.id);
+        let count = std::fs::read_dir(instance.join("mods")).map_or(0, |entries| {
             entries
                 .filter_map(Result::ok)
                 .filter(|entry| {
@@ -619,7 +626,10 @@ fn summary_from(profile: &vantage_store::StoredProfile) -> ProfileSummary {
                 })
                 .count()
         });
-        u32::try_from(count).unwrap_or(u32::MAX)
+        let installed = instance
+            .read_dir()
+            .is_ok_and(|mut entries| entries.next().is_some());
+        (u32::try_from(count).unwrap_or(u32::MAX), installed)
     });
     ProfileSummary {
         id: profile.id.clone(),
@@ -635,6 +645,8 @@ fn summary_from(profile: &vantage_store::StoredProfile) -> ProfileSummary {
         renderer: profile.renderer,
         last_played: profile.last_played.clone(),
         pinned: profile.pinned,
+        ready_made: vantage_store::is_ready_made_profile(&profile.id),
+        installed,
     }
 }
 
@@ -1722,21 +1734,23 @@ fn create_profile(
     Ok(summary_from(&profile))
 }
 
-fn delete_profile_inner(services: &Services, profile_id: &str) -> Result<(), UiError> {
-    let profile = match services.store.profile(profile_id) {
-        Ok(profile) => profile,
+fn profile_for_edit(
+    services: &Services,
+    profile_id: &str,
+) -> Result<vantage_store::StoredProfile, UiError> {
+    match services.store.profile(profile_id) {
+        Ok(profile) => Ok(profile),
         Err(vantage_store::Error::ProfileNotFound(_)) => {
-            return Err(HostError::UnknownProfile(profile_id.to_owned()).into());
+            Err(HostError::UnknownProfile(profile_id.to_owned()).into())
         }
-        Err(err) => return Err(HostError::Storage(err.to_string()).into()),
-    };
-    let profiles = services
-        .store
-        .list_profiles()
-        .map_err(|err| HostError::Storage(err.to_string()))?;
-    if profiles.len() <= 1 {
-        return Err(HostError::LastProfile.into());
+        Err(err) => Err(HostError::Storage(err.to_string()).into()),
     }
+}
+
+fn remove_profile_files(
+    services: &Services,
+    profile: &vantage_store::StoredProfile,
+) -> Result<(), UiError> {
     if !is_plain_file_name(&profile.id) {
         return Err(HostError::InvalidInput("profile id".to_owned()).into());
     }
@@ -1749,18 +1763,50 @@ fn delete_profile_inner(services: &Services, profile_id: &str) -> Result<(), UiE
         .snapshots
         .delete_for_profile(&profile.id)
         .map_err(|err| HostError::Storage(err.to_string()))?;
+    Ok(())
+}
+
+fn delete_profile_inner(services: &Services, profile_id: &str) -> Result<(), UiError> {
+    let profile = profile_for_edit(services, profile_id)?;
+    if vantage_store::is_ready_made_profile(&profile.id) {
+        return Err(HostError::ReadyMadeProfile.into());
+    }
+    let profiles = services
+        .store
+        .list_profiles()
+        .map_err(|err| HostError::Storage(err.to_string()))?;
+    if profiles.len() <= 1 {
+        return Err(HostError::LastProfile.into());
+    }
+    remove_profile_files(services, &profile)?;
     services
         .store
         .delete_profile(&profile.id)
         .map_err(|err| match err {
             vantage_store::Error::LastProfile => UiError::from(HostError::LastProfile),
+            vantage_store::Error::ReadyMadeProfile => UiError::from(HostError::ReadyMadeProfile),
             other => UiError::from(HostError::Storage(other.to_string())),
         })?;
     Ok(())
 }
 
+fn uninstall_profile_inner(services: &Services, profile_id: &str) -> Result<(), UiError> {
+    let profile = profile_for_edit(services, profile_id)?;
+    remove_profile_files(services, &profile)?;
+    services
+        .store
+        .clear_session_stats(&profile.id)
+        .map_err(|err| HostError::Storage(err.to_string()))?;
+    services
+        .store
+        .touch_profile(&profile.id, "Never")
+        .map_err(|err| HostError::Storage(err.to_string()))?;
+    Ok(())
+}
+
 /// Deletes a profile after removing its instance files, snapshots and session
-/// stats. Blocked while a Minecraft session is running and for the last profile.
+/// stats. Blocked while a Minecraft session is running, for the last profile,
+/// and for protected ready-made Vantage profiles (use `uninstall_profile`).
 #[tauri::command]
 fn delete_profile(profile_id: String) -> Result<(), UiError> {
     if RUNNING.load(Ordering::SeqCst) {
@@ -1768,6 +1814,17 @@ fn delete_profile(profile_id: String) -> Result<(), UiError> {
     }
     let services = services()?;
     delete_profile_inner(services, &profile_id)
+}
+
+/// Removes a profile's instance files, snapshots and session stats while
+/// keeping the profile row so it can be launched and reinstalled later.
+#[tauri::command]
+fn uninstall_profile(profile_id: String) -> Result<(), UiError> {
+    if RUNNING.load(Ordering::SeqCst) {
+        return Err(HostError::AlreadyRunning.into());
+    }
+    let services = services()?;
+    uninstall_profile_inner(services, &profile_id)
 }
 
 #[tauri::command]
@@ -2648,6 +2705,7 @@ pub fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             import_bundle,
             create_profile,
             delete_profile,
+            uninstall_profile,
             list_mods,
             open_snapshots_folder,
             verify_java,
@@ -3015,10 +3073,61 @@ mod tests {
 
         let remaining = ok_or_panic(services.store.list_profiles());
         assert_eq!(remaining.len(), 3);
-        ok_or_panic(delete_profile_inner(&services, &remaining[0].id));
-        ok_or_panic(delete_profile_inner(&services, &remaining[1].id));
-        assert!(delete_profile_inner(&services, &remaining[2].id).is_err());
-        assert_eq!(ok_or_panic(services.store.list_profiles()).len(), 1);
+        assert!(remaining.iter().all(|item| item.id != "p1"));
+        assert!(delete_profile_inner(&services, &remaining[0].id).is_err());
+        assert_eq!(ok_or_panic(services.store.list_profiles()).len(), 3);
+
+        drop(services);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn ready_made_profile_cannot_be_deleted_but_can_be_uninstalled() {
+        let root =
+            std::env::temp_dir().join(format!("vantage-uninstall-profile-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let services = test_services(&root);
+        let instance = services.paths.instances_dir().join("hypixel-189");
+        ok_or_panic(std::fs::create_dir_all(instance.join("mods")));
+        ok_or_panic(std::fs::write(instance.join("mods").join("a.jar"), b"JAR"));
+        ok_or_panic(services.snapshots.create_with_instance(
+            "hypixel-189",
+            "Manual snapshot",
+            &vantage_snapshots::SnapshotPayload {
+                profile: serde_json::json!({ "id": "hypixel-189" }),
+                hud: None,
+                instance: None,
+            },
+            &instance,
+        ));
+        ok_or_panic(
+            services
+                .store
+                .insert_session_stats(&vantage_store::SessionStats {
+                    profile_id: "hypixel-189".to_owned(),
+                    finished_at: 1_700_000_000,
+                    seconds: 60.0,
+                    frames: 1200,
+                    avg_fps: 120.0,
+                    p1_low_fps: 80.0,
+                    peak_fps: 200.0,
+                    exit_code: 0,
+                }),
+        );
+
+        assert!(delete_profile_inner(&services, "hypixel-189").is_err());
+        assert!(services.store.profile("hypixel-189").is_ok());
+        assert!(instance.exists());
+
+        ok_or_panic(uninstall_profile_inner(&services, "hypixel-189"));
+        let kept = ok_or_panic(services.store.profile("hypixel-189"));
+        assert_eq!(kept.last_played, "Never");
+        assert!(!instance.exists());
+        assert_eq!(ok_or_panic(services.snapshots.list("hypixel-189")).len(), 0);
+        assert_eq!(
+            ok_or_panic(services.store.latest_session_stats("hypixel-189")),
+            None
+        );
 
         drop(services);
         let _ = std::fs::remove_dir_all(&root);

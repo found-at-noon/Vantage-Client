@@ -72,6 +72,8 @@ export interface ProfileSummary {
   renderer: RendererPreference;
   lastPlayed: string;
   pinned: boolean;
+  readyMade: boolean;
+  installed: boolean;
 }
 
 export interface RendererStatus {

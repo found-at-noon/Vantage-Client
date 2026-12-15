@@ -40,6 +40,8 @@ export function runtimeLabel(era: McEra): string {
   return era === "legacy_pvp" ? "Temurin 8" : era === "classic" ? "Temurin 17" : "Temurin 21";
 }
 
+const readyMadeIds = new Set(["hypixel-189", "smp-1214", "vanilla-204", "ornithe-189"]);
+
 const makeProfile = (
   id: string,
   name: string,
@@ -67,6 +69,8 @@ const makeProfile = (
     renderer: "auto",
     lastPlayed,
     pinned,
+    readyMade: readyMadeIds.has(id),
+    installed: true,
   };
 };
 

@@ -115,7 +115,11 @@ export const api = {
       },
     ),
 
-  profiles: () => live<ProfileSummary[]>(() => commands.listProfiles(), () => fx.profiles),
+  profiles: () =>
+    live<ProfileSummary[]>(
+      () => commands.listProfiles(),
+      () => fx.profiles.map((profile) => ({ ...profile })),
+    ),
 
   versions: () => live<VersionRow[]>(() => commands.listVersions(), () => fx.versions),
 
@@ -298,6 +302,20 @@ export const api = {
       () => {
         const index = fx.profiles.findIndex((profile) => profile.id === profileId);
         if (index >= 0) fx.profiles.splice(index, 1);
+        return null;
+      },
+    ),
+
+  uninstallProfile: (profileId: string) =>
+    live<null>(
+      () => commands.uninstallProfile(profileId),
+      () => {
+        const profile = fx.profiles.find((item) => item.id === profileId);
+        if (profile) {
+          profile.installed = false;
+          profile.modCount = 0;
+          profile.lastPlayed = "Never";
+        }
         return null;
       },
     ),

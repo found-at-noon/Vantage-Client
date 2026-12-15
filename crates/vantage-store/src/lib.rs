@@ -7,6 +7,16 @@ use rusqlite::{Connection, params};
 use thiserror::Error;
 use vantage_core::{LoaderKind, RendererPreference};
 
+/// Launcher-made starter profiles. They can be uninstalled, but never deleted,
+/// so players can always come back to a fresh copy.
+pub const READY_MADE_PROFILE_IDS: &[&str] =
+    &["hypixel-189", "smp-1214", "vanilla-204", "ornithe-189"];
+
+#[must_use]
+pub fn is_ready_made_profile(id: &str) -> bool {
+    READY_MADE_PROFILE_IDS.contains(&id)
+}
+
 #[derive(Debug, Error)]
 pub enum Error {
     #[error("storage I/O error: {0}")]
@@ -15,6 +25,8 @@ pub enum Error {
     Sqlite(#[from] rusqlite::Error),
     #[error("profile not found: {0}")]
     ProfileNotFound(String),
+    #[error("Vantage profiles cannot be deleted")]
+    ReadyMadeProfile,
     #[error("at least one profile must remain")]
     LastProfile,
     #[error("storage lock poisoned")]
@@ -266,8 +278,12 @@ impl Store {
     }
 
     /// Removes a profile and its measured session history, keeping at least one
-    /// profile available for the launcher.
+    /// profile available for the launcher. Ready-made Vantage profiles are
+    /// protected and must be uninstalled instead.
     pub fn delete_profile(&self, id: &str) -> Result<(), Error> {
+        if is_ready_made_profile(id) {
+            return Err(Error::ReadyMadeProfile);
+        }
         let mut conn = self.conn()?;
         let tx = conn.transaction()?;
         let exists: bool = tx.query_row(
@@ -383,6 +399,17 @@ impl Store {
                    SELECT id FROM session_stats WHERE profile_id = ?1 ORDER BY id DESC LIMIT 20
                )",
             params![stats.profile_id],
+        )?;
+        Ok(())
+    }
+
+    /// Removes measured session history for a profile without removing the
+    /// profile itself (used when uninstalling its files).
+    pub fn clear_session_stats(&self, profile_id: &str) -> Result<(), Error> {
+        let conn = self.conn()?;
+        conn.execute(
+            "DELETE FROM session_stats WHERE profile_id = ?1",
+            params![profile_id],
         )?;
         Ok(())
     }
@@ -555,12 +582,26 @@ mod tests {
     }
 
     #[test]
-    fn delete_profile_removes_stats_and_keeps_last_profile() {
+    fn delete_profile_removes_stats_and_protects_ready_made_profiles() {
         let dir = std::env::temp_dir().join(format!("vantage-delete-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let store = Store::open(&dir.join("v.db")).unwrap_or_else(|err| panic!("open: {err}"));
+        let custom = StoredProfile {
+            id: "custom-1".to_owned(),
+            name: "My profile".to_owned(),
+            mc_version: "1.21.4".to_owned(),
+            loader: LoaderKind::Fabric,
+            ram_gb: 4,
+            hud_preset: "Clean".to_owned(),
+            renderer: RendererPreference::Auto,
+            last_played: "Never".to_owned(),
+            pinned: false,
+        };
+        store
+            .insert_profile(&custom)
+            .unwrap_or_else(|err| panic!("insert profile: {err}"));
         let stats = SessionStats {
-            profile_id: "hypixel-189".to_owned(),
+            profile_id: "custom-1".to_owned(),
             finished_at: 1_700_000_000,
             seconds: 60.0,
             frames: 1200,
@@ -573,34 +614,28 @@ mod tests {
             .insert_session_stats(&stats)
             .unwrap_or_else(|err| panic!("insert stats: {err}"));
         store
-            .delete_profile("hypixel-189")
+            .delete_profile("custom-1")
             .unwrap_or_else(|err| panic!("delete profile: {err}"));
         assert!(matches!(
-            store.profile("hypixel-189"),
+            store.profile("custom-1"),
             Err(Error::ProfileNotFound(_))
         ));
         assert_eq!(
             store
-                .latest_session_stats("hypixel-189")
+                .latest_session_stats("custom-1")
                 .unwrap_or_else(|err| panic!("stats: {err}")),
             None
         );
 
-        let remaining = store
-            .list_profiles()
-            .unwrap_or_else(|err| panic!("list: {err}"));
-        assert_eq!(remaining.len(), 2);
-        store
-            .delete_profile(&remaining[0].id)
-            .unwrap_or_else(|err| panic!("delete second: {err}"));
-        let last = store
-            .list_profiles()
-            .unwrap_or_else(|err| panic!("list last: {err}"));
-        assert_eq!(last.len(), 1);
         assert!(matches!(
-            store.delete_profile(&last[0].id),
-            Err(Error::LastProfile)
+            store.delete_profile("hypixel-189"),
+            Err(Error::ReadyMadeProfile)
         ));
+        assert!(store.profile("hypixel-189").is_ok());
+
+        store
+            .clear_session_stats("hypixel-189")
+            .unwrap_or_else(|err| panic!("clear stats: {err}"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

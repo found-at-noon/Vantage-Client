@@ -506,6 +506,7 @@ export function VersionsScreen({
           }
         }}
         onDeleted={onProfileDeleted}
+        onProfileChanged={onProfileRestored}
         onNotify={onNotify}
       />
 
@@ -604,6 +605,7 @@ export function VersionsScreen({
                       >
                         {profile.name}
                         {profile.id === activeProfileId ? " · active" : ""}
+                        {profile.installed ? "" : " · not installed"}
                       </button>
                     ))}
                   </div>
@@ -611,7 +613,7 @@ export function VersionsScreen({
               ) : (
                 <div className="row-sub mt-1">
                   {selectedProfile
-                    ? `Profile: ${selectedProfile.name}${selectedProfile.id === activeProfileId ? " · active" : ""}`
+                    ? `Profile: ${selectedProfile.name}${selectedProfile.id === activeProfileId ? " · active" : ""}${selectedProfile.installed ? "" : " · not installed"}`
                     : "No profile yet — create one to configure or launch."}
                 </div>
               )}

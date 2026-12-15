@@ -46,9 +46,15 @@ export const commands = {
 	createProfile: (mcVersion: string, loader: LoaderKind, name: string, options?: InvokeOptions) => __TAURI_INVOKE<ProfileSummary_Serialize>("create_profile", { mcVersion, loader, name }, options),
 	/**
 	 * Deletes a profile after removing its instance files, snapshots and session
-	 * stats. Blocked while a Minecraft session is running and for the last profile.
+	 * stats. Blocked while a Minecraft session is running, for the last profile,
+	 * and for protected ready-made Vantage profiles (use `uninstall_profile`).
 	 */
 	deleteProfile: (profileId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("delete_profile", { profileId }, options),
+	/**
+	 * Removes a profile's instance files, snapshots and session stats while
+	 * keeping the profile row so it can be launched and reinstalled later.
+	 */
+	uninstallProfile: (profileId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("uninstall_profile", { profileId }, options),
 	listMods: (profileId: string, options?: InvokeOptions) => __TAURI_INVOKE<InstanceMod[]>("list_mods", { profileId }, options),
 	openSnapshotsFolder: (options?: InvokeOptions) => __TAURI_INVOKE<null>("open_snapshots_folder", undefined, options),
 	verifyJava: (major: number, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("verify_java", { major }, options),
@@ -303,6 +309,8 @@ export type ProfileSummary_Deserialize = {
 	renderer?: RendererPreference,
 	lastPlayed: string,
 	pinned: boolean,
+	readyMade?: boolean,
+	installed?: boolean,
 };
 
 export type ProfileSummary_Serialize = {
@@ -319,6 +327,8 @@ export type ProfileSummary_Serialize = {
 	renderer: RendererPreference,
 	lastPlayed: string,
 	pinned: boolean,
+	readyMade: boolean,
+	installed: boolean,
 };
 
 /**
