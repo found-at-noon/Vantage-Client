@@ -7,10 +7,10 @@ use rusqlite::{Connection, params};
 use thiserror::Error;
 use vantage_core::{LoaderKind, RendererPreference};
 
-/// Stable ID for the ready-made SMP profile (kept across version upgrades).
+/// Stable ID for the ready-made Performance profile (kept across version upgrades).
 pub const READY_MADE_SMP_ID: &str = "smp-1214";
-/// Current target version for the ready-made SMP profile: the Polydium Vulkan
-/// performance stack requires Minecraft 1.21.11+.
+/// Current target version for the ready-made Performance profile: the Polydium
+/// Vulkan performance stack requires Minecraft 1.21.11+.
 pub const READY_MADE_SMP_VERSION: &str = "1.21.11";
 
 /// Launcher-made starter profiles. They can be uninstalled, but never deleted,
@@ -194,7 +194,7 @@ impl Store {
                 ),
                 (
                     READY_MADE_SMP_ID,
-                    "SMP 1.21.11 Fabric",
+                    "Performance",
                     READY_MADE_SMP_VERSION,
                     "fabric",
                     6,
@@ -225,17 +225,19 @@ impl Store {
         }
 
         // Upgrade the original 1.21.4 ready-made SMP seed in place to the
-        // highest-performance 1.21.11 Polydium target. The profile ID stays
-        // stable; existing instance files are not deleted here.
+        // highest-performance Performance profile (1.21.11 Polydium target) and
+        // rename earlier names in place. The profile ID stays stable; existing
+        // instance files are not deleted here.
         conn.execute(
             "UPDATE profiles
-             SET name = ?1, mc_version = ?2, loader = 'fabric', renderer = 'opengl'
-             WHERE id = ?3 AND mc_version = '1.21.4' AND name = 'SMP 1.21.4 Fabric'",
-            params![
-                "SMP 1.21.11 Fabric",
-                READY_MADE_SMP_VERSION,
-                READY_MADE_SMP_ID
-            ],
+             SET name = 'Performance', mc_version = ?1, loader = 'fabric', renderer = 'opengl'
+             WHERE id = ?2 AND mc_version = '1.21.4' AND name = 'SMP 1.21.4 Fabric'",
+            params![READY_MADE_SMP_VERSION, READY_MADE_SMP_ID],
+        )?;
+        conn.execute(
+            "UPDATE profiles SET name = 'Performance'
+             WHERE id = ?1 AND name = 'SMP 1.21.11 Fabric'",
+            params![READY_MADE_SMP_ID],
         )?;
         conn.execute(
             "UPDATE profiles SET renderer = 'opengl'
@@ -692,10 +694,27 @@ mod tests {
         let profile = reopened
             .profile("smp-1214")
             .unwrap_or_else(|err| panic!("smp: {err}"));
-        assert_eq!(profile.name, "SMP 1.21.11 Fabric");
+        assert_eq!(profile.name, "Performance");
         assert_eq!(profile.mc_version, "1.21.11");
         assert_eq!(profile.loader, LoaderKind::Fabric);
         assert_eq!(profile.renderer, RendererPreference::Opengl);
+        {
+            let conn = reopened.conn().unwrap_or_else(|err| panic!("conn: {err}"));
+            conn.execute(
+                "UPDATE profiles SET name = 'SMP 1.21.11 Fabric' WHERE id = 'smp-1214'",
+                [],
+            )
+            .unwrap_or_else(|err| panic!("reset old name: {err}"));
+        }
+        drop(reopened);
+        let renamed = Store::open(&path).unwrap_or_else(|err| panic!("reopen renamed: {err}"));
+        assert_eq!(
+            renamed
+                .profile("smp-1214")
+                .unwrap_or_else(|err| panic!("smp renamed: {err}"))
+                .name,
+            "Performance"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
