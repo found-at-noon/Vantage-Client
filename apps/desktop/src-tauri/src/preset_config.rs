@@ -8,6 +8,10 @@ use std::path::Path;
 pub const CONFIG_FILES: &[&str] = &["polydium.json", "sodium-options.json"];
 pub const GAME_FILES: &[&str] = &["options.txt"];
 
+/// Previous bundled options defaults; upgraded only when a profile still has
+/// this exact content (user edits are always preserved).
+const LEGACY_OPTIONS_DEFAULTS: &str = "ao:true\nbiomeBlendRadius:2\nenableVsync:false\nentityDistanceScaling:1.0\nentityShadows:false\nfullscreen:false\ngraphicsPreset:\"custom\"\ninactivityFpsLimit:\"minimized\"\nmaxFps:260\nmipmapLevels:4\nparticles:2\npauseOnLostFocus:true\nrenderClouds:\"true\"\nrenderDistance:12\nsimulationDistance:12\n";
+
 /// Copies missing preset config and game-option files without overwriting any
 /// existing values. On NVIDIA systems, Polydium's buffer-storage optimization
 /// is enabled for fresh default configs.
@@ -35,9 +39,28 @@ pub fn install_missing_for(
         }
     }
     for name in GAME_FILES {
-        written += copy_missing(&source_dir.join(name), &game_dir.join(name))?;
+        let source = source_dir.join(name);
+        let dest = game_dir.join(name);
+        let copied = copy_missing(&source, &dest)?;
+        written += copied;
+        if *name == "options.txt"
+            && copied == 0
+            && source.is_file()
+            && std::fs::read_to_string(&dest)
+                .map(|text| {
+                    normalize_newlines(&text) == normalize_newlines(LEGACY_OPTIONS_DEFAULTS)
+                })
+                .unwrap_or(false)
+        {
+            std::fs::copy(&source, &dest)?;
+            written += 1;
+        }
     }
     Ok(written)
+}
+
+fn normalize_newlines(text: &str) -> String {
+    text.replace("\r\n", "\n").replace('\r', "\n")
 }
 
 fn same_contents(left: &Path, right: &Path) -> bool {
@@ -194,5 +217,43 @@ mod tests {
         let parsed: serde_json::Value =
             serde_json::from_str(&text).unwrap_or_else(|err| panic!("parse fresh: {err}"));
         assert_eq!(parsed["glNvidiaBufferStorage"], serde_json::json!(true));
+    }
+
+    #[test]
+    fn upgrades_only_untouched_legacy_options_defaults() {
+        let root = std::env::temp_dir().join(format!(
+            "vantage-preset-options-upgrade-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_nanos())
+        ));
+        let source = root.join("source");
+        let game = root.join("game");
+        std::fs::create_dir_all(&source).unwrap_or_else(|err| panic!("mkdir source: {err}"));
+        std::fs::create_dir_all(game.join("config"))
+            .unwrap_or_else(|err| panic!("mkdir game: {err}"));
+        let fresh = "simulationDistance:8\nrenderClouds:\"fast\"\n";
+        std::fs::write(source.join("options.txt"), fresh)
+            .unwrap_or_else(|err| panic!("write source: {err}"));
+        let legacy = LEGACY_OPTIONS_DEFAULTS.replace('\n', "\r\n");
+        std::fs::write(game.join("options.txt"), &legacy)
+            .unwrap_or_else(|err| panic!("write legacy: {err}"));
+        install_missing_for(&source, &game, false).unwrap_or_else(|err| panic!("upgrade: {err}"));
+        assert_eq!(
+            std::fs::read_to_string(game.join("options.txt"))
+                .unwrap_or_else(|err| panic!("read upgraded: {err}")),
+            fresh
+        );
+
+        let custom = "simulationDistance:16\nrenderClouds:\"true\"\n";
+        std::fs::write(game.join("options.txt"), custom)
+            .unwrap_or_else(|err| panic!("write custom: {err}"));
+        install_missing_for(&source, &game, false).unwrap_or_else(|err| panic!("preserve: {err}"));
+        assert_eq!(
+            std::fs::read_to_string(game.join("options.txt"))
+                .unwrap_or_else(|err| panic!("read custom: {err}")),
+            custom
+        );
     }
 }
