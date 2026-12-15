@@ -86,7 +86,7 @@
       "id": "preflight",
       "name": "Preflight Guard",
       "status": "partial",
-      "note": "Era-aware Java mapping and runtime/heap checks are real. Loader and mod conflict validation is not implemented.",
+      "note": "Era-aware Java mapping, runtime/heap checks and instance mod conflict validation are real: duplicate mod families, OptiFine + Sodium/Embeddium/Rubidium, mods on vanilla profiles, unsupported loaders and NeoForge version gates block launch. Reading mod metadata for dependency resolution is not implemented.",
       "evidence": {
         "paths": ["crates/vantage-java", "crates/vantage-loaders"],
         "bindings": ["preflight"]

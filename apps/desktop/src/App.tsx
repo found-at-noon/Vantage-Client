@@ -91,16 +91,9 @@ export default function App() {
   useEffect(() => {
     if (!activeProfile) return;
     let alive = true;
-    void api
-      .preflight(
-        activeProfile.mcVersion,
-        activeProfile.ramGb,
-        activeProfile.modCount,
-        activeProfile.loader,
-      )
-      .then((report) => {
-        if (alive) setPreflight(report);
-      });
+    void api.preflight(activeProfile.id).then((report) => {
+      if (alive) setPreflight(report);
+    });
     return () => {
       alive = false;
     };

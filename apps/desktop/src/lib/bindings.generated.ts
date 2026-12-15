@@ -38,8 +38,9 @@ export const commands = {
 	listMods: (profileId: string, options?: InvokeOptions) => __TAURI_INVOKE<InstanceMod[]>("list_mods", { profileId }, options),
 	openSnapshotsFolder: (options?: InvokeOptions) => __TAURI_INVOKE<null>("open_snapshots_folder", undefined, options),
 	verifyJava: (major: number, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("verify_java", { major }, options),
-	/** Preflight Guard: validates JRE era, memory and mod load before launch. */
-	preflight: (mcVersion: string, ramGb: number, modCount: number, loader: LoaderKind, options?: InvokeOptions) => __TAURI_INVOKE<PreflightReport>("preflight", { mcVersion, ramGb, modCount, loader }, options),
+	preflight: (profileId: string, options?: InvokeOptions) => __TAURI_INVOKE<PreflightReport>("preflight", { profileId }, options),
+	/** Preflight for a version/loader being previewed before a profile exists. */
+	preflightDraft: (mcVersion: string, ramGb: number, modCount: number, loader: LoaderKind, options?: InvokeOptions) => __TAURI_INVOKE<PreflightReport>("preflight_draft", { mcVersion, ramGb, modCount, loader }, options),
 	/** The shipped Crash Doctor ruleset, rendered in Console. */
 	crashSignatures: (options?: InvokeOptions) => __TAURI_INVOKE<CrashSignatureDto[]>("crash_signatures", undefined, options),
 	/** Matches a pasted log against the Crash Doctor ruleset. */

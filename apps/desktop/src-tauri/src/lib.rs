@@ -1606,13 +1606,205 @@ fn remove_performance_preset(profile_id: String) -> Result<(), UiError> {
 }
 
 /// Preflight Guard: validates JRE era, memory and mod load before launch.
+fn preview_profile(id: String) -> vantage_store::StoredProfile {
+    vantage_store::StoredProfile {
+        id,
+        name: "Preview".to_owned(),
+        mc_version: "1.8.9".to_owned(),
+        loader: LoaderKind::VantageCore,
+        ram_gb: 2,
+        hud_preset: "Minimal PvP".to_owned(),
+        renderer: RendererPreference::Auto,
+        last_played: "Never".to_owned(),
+        pinned: true,
+    }
+}
+
 #[tauri::command]
-fn preflight(
+fn preflight(profile_id: String) -> PreflightReport {
+    let Ok(services) = services() else {
+        return preflight_for(&preview_profile(profile_id), None, 0);
+    };
+    let Ok(profile) = services.store.profile(&profile_id) else {
+        return preflight_for(&preview_profile(profile_id), None, 0);
+    };
+    let summary = summary_from(&profile);
+    let mods_dir = mods_dir_for(services, &profile);
+    preflight_for(&profile, Some(&mods_dir), summary.mod_count)
+}
+
+/// Preflight for a version/loader being previewed before a profile exists.
+#[tauri::command]
+fn preflight_draft(
     mc_version: String,
     ram_gb: u32,
     mod_count: u32,
     loader: LoaderKind,
 ) -> PreflightReport {
+    let profile = vantage_store::StoredProfile {
+        id: "draft".to_owned(),
+        name: "Draft".to_owned(),
+        mc_version,
+        loader,
+        ram_gb,
+        hud_preset: "Clean".to_owned(),
+        renderer: RendererPreference::Auto,
+        last_played: "Never".to_owned(),
+        pinned: true,
+    };
+    preflight_for(&profile, None, mod_count)
+}
+
+const CONFLICT_FAMILIES: [(&str, &[&str]); 14] = [
+    ("Sodium", &["sodium"]),
+    ("Lithium", &["lithium"]),
+    ("FerriteCore", &["ferritecore"]),
+    ("Krypton", &["krypton"]),
+    ("Fabric API", &["fabric-api"]),
+    ("C2ME", &["c2me"]),
+    ("ModernFix", &["modernfix"]),
+    ("Polydium", &["polydium"]),
+    ("VulkanMod", &["vulkanmod"]),
+    ("OptiFine", &["optifine"]),
+    ("Embeddium", &["embeddium"]),
+    ("Rubidium", &["rubidium"]),
+    ("Iris", &["iris"]),
+    ("OneConfig", &["oneconfig"]),
+];
+
+fn enabled_jars(mods_dir: &std::path::Path) -> Vec<String> {
+    let Ok(entries) = std::fs::read_dir(mods_dir) else {
+        return Vec::new();
+    };
+    let mut jars: Vec<String> = entries
+        .filter_map(Result::ok)
+        .filter_map(|entry| entry.file_name().into_string().ok())
+        .filter(|name| name.to_ascii_lowercase().ends_with(".jar"))
+        .collect();
+    jars.sort();
+    jars
+}
+
+fn preflight_mod_check(
+    loader: LoaderKind,
+    mod_count: u32,
+    jars: &[String],
+) -> (CheckState, String) {
+    let mut issues: Vec<String> = Vec::new();
+    if matches!(loader, LoaderKind::Vanilla | LoaderKind::VantageCore) && !jars.is_empty() {
+        issues.push(format!(
+            "{} jars in mods/ will not load on {} — pick a mod loader.",
+            jars.len(),
+            loader_label(loader)
+        ));
+    }
+    let lowered: Vec<(String, String)> = jars
+        .iter()
+        .map(|name| (name.clone(), name.to_ascii_lowercase()))
+        .collect();
+    for (label, needles) in CONFLICT_FAMILIES {
+        let matches: Vec<&str> = lowered
+            .iter()
+            .filter(|(_, lower)| {
+                needles.iter().any(|needle| lower.contains(needle))
+                    && !is_companion_mod(label, lower)
+            })
+            .map(|(name, _)| name.as_str())
+            .collect();
+        if matches.len() > 1 {
+            issues.push(format!(
+                "{label}: {} versions installed ({})",
+                matches.len(),
+                matches.join(", ")
+            ));
+        }
+    }
+    let has_optifine = lowered.iter().any(|(_, lower)| lower.contains("optifine"));
+    let has_replacement = lowered.iter().any(|(_, lower)| {
+        ["sodium", "embeddium", "rubidium"]
+            .iter()
+            .any(|token| lower.contains(token))
+    });
+    if has_optifine && has_replacement {
+        issues.push(
+            "OptiFine conflicts with Sodium/Embeddium/Rubidium — keep only one renderer mod."
+                .to_owned(),
+        );
+    }
+    if !issues.is_empty() {
+        (CheckState::Error, issues.join(" · "))
+    } else if mod_count > 150 {
+        (
+            CheckState::Warn,
+            format!("{mod_count} mods — expect a 20–40s startup and check for duplicate mixins."),
+        )
+    } else if mod_count == 0 {
+        (
+            CheckState::Ok,
+            "No enabled mods — nothing to resolve.".to_owned(),
+        )
+    } else {
+        (
+            CheckState::Ok,
+            format!("{mod_count} enabled mods in mods/ · no duplicate families found."),
+        )
+    }
+}
+
+fn is_companion_mod(label: &str, lower: &str) -> bool {
+    match label {
+        "Sodium" => {
+            lower.contains("sodium-extra")
+                || lower.contains("sodiumoptions")
+                || lower.contains("sodiumdynamic")
+        }
+        "Iris" => lower.contains("iridium"),
+        _ => false,
+    }
+}
+
+fn preflight_loader_check(
+    loader: LoaderKind,
+    mc_version: &str,
+    era: McEra,
+    mod_count: u32,
+) -> (CheckState, String) {
+    if loader == LoaderKind::Quilt {
+        (
+            CheckState::Error,
+            "Quilt is not supported yet — choose Fabric instead.".to_owned(),
+        )
+    } else if matches!(loader, LoaderKind::Forge | LoaderKind::NeoForge) && era != McEra::Modern {
+        (
+            CheckState::Error,
+            "Forge/NeoForge installers are modern-only (1.20+).".to_owned(),
+        )
+    } else if loader == LoaderKind::NeoForge && !vantage_loaders::neoforge_supported(mc_version) {
+        (
+            CheckState::Error,
+            "NeoForge needs Minecraft 1.20.2 or newer.".to_owned(),
+        )
+    } else if matches!(era, McEra::LegacyPvp) && mod_count > 60 {
+        (
+            CheckState::Warn,
+            format!("{mod_count} legacy mods — verify Forge build and mixin order before launch."),
+        )
+    } else {
+        (
+            CheckState::Ok,
+            format!("{} era loader matrix matched.", era_label(era)),
+        )
+    }
+}
+
+fn preflight_for(
+    profile: &vantage_store::StoredProfile,
+    mods_dir: Option<&std::path::Path>,
+    mod_count: u32,
+) -> PreflightReport {
+    let mc_version = profile.mc_version.clone();
+    let ram_gb = profile.ram_gb;
+    let loader = profile.loader;
     let era = ease_era(&mc_version);
     let major = profile_java_major(loader, &mc_version, era);
     let runtime = vantage_java::runtime_label_for_major(major).to_owned();
@@ -1636,6 +1828,11 @@ fn preflight(
             CheckState::Warn,
             "Under 2 GB will stutter on any render distance above 8.".to_owned(),
         )
+    } else if mod_count > 100 && ram_gb < 4 {
+        (
+            CheckState::Warn,
+            format!("{mod_count} mods with only {ram_gb} GB — 4 GB or more is recommended."),
+        )
     } else if ram_gb <= 8 {
         (
             CheckState::Ok,
@@ -1654,22 +1851,8 @@ fn preflight(
         detail: ram_detail,
     });
 
-    let (mod_state, mod_detail) = if mod_count > 150 {
-        (
-            CheckState::Warn,
-            format!("{mod_count} mods — expect a 20–40s startup and check for duplicate mixins."),
-        )
-    } else if mod_count == 0 {
-        (
-            CheckState::Ok,
-            "Vanilla profile — no mod resolution needed.".to_owned(),
-        )
-    } else {
-        (
-            CheckState::Ok,
-            format!("{mod_count} mods resolved against Modrinth metadata."),
-        )
-    };
+    let jars = mods_dir.map_or_else(Vec::new, enabled_jars);
+    let (mod_state, mod_detail) = preflight_mod_check(loader, mod_count, &jars);
     checks.push(PreflightCheck {
         id: "mods".to_owned(),
         label: "Mod resolution".to_owned(),
@@ -1677,16 +1860,7 @@ fn preflight(
         detail: mod_detail,
     });
 
-    let loader_state = if matches!(era, McEra::LegacyPvp) && mod_count > 60 {
-        CheckState::Warn
-    } else {
-        CheckState::Ok
-    };
-    let loader_detail = if loader_state == CheckState::Warn {
-        format!("{mod_count} legacy mods — verify Forge build and mixin order before launch.")
-    } else {
-        format!("{} era loader matrix matched.", era_label(era))
-    };
+    let (loader_state, loader_detail) = preflight_loader_check(loader, &mc_version, era, mod_count);
     checks.push(PreflightCheck {
         id: "loader".to_owned(),
         label: "Loader compatibility".to_owned(),
@@ -1719,6 +1893,18 @@ fn preflight(
         checks,
         can_launch,
         score,
+    }
+}
+
+fn loader_label(loader: LoaderKind) -> &'static str {
+    match loader {
+        LoaderKind::VantageCore => "Vantage Core",
+        LoaderKind::Fabric => "Fabric",
+        LoaderKind::Ornithe => "Ornithe",
+        LoaderKind::NeoForge => "NeoForge",
+        LoaderKind::Forge => "Forge",
+        LoaderKind::Quilt => "Quilt",
+        LoaderKind::Vanilla => "Vanilla",
     }
 }
 
@@ -2162,6 +2348,7 @@ pub fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             open_snapshots_folder,
             verify_java,
             preflight,
+            preflight_draft,
             crash_signatures,
             analyze_log,
             redact_log,
@@ -2272,24 +2459,86 @@ mod tests {
         );
     }
 
+    fn test_profile_with(
+        id: &str,
+        mc_version: &str,
+        loader: LoaderKind,
+        ram_gb: u32,
+    ) -> vantage_store::StoredProfile {
+        let mut profile = test_profile(id, ram_gb);
+        profile.mc_version = mc_version.to_owned();
+        profile.loader = loader;
+        profile
+    }
+
     #[test]
     fn preflight_matches_era_rules() {
-        let legacy = preflight("1.8.9".to_owned(), 2, 0, LoaderKind::VantageCore);
+        let legacy = preflight_for(
+            &test_profile_with("p", "1.8.9", LoaderKind::VantageCore, 2),
+            None,
+            0,
+        );
         assert_eq!(legacy.java_major, 8);
         assert!(legacy.can_launch);
 
-        let ornithe = preflight("1.8.9".to_owned(), 2, 2, LoaderKind::Ornithe);
+        let ornithe = preflight_for(
+            &test_profile_with("p", "1.8.9", LoaderKind::Ornithe, 2),
+            None,
+            0,
+        );
         assert_eq!(ornithe.java_major, 25);
 
-        let modern = preflight("1.21.4".to_owned(), 6, 34, LoaderKind::Fabric);
+        let modern = preflight_for(
+            &test_profile_with("p", "1.21.4", LoaderKind::Fabric, 6),
+            None,
+            0,
+        );
         assert_eq!(modern.java_major, 21);
 
-        let modern_25 = preflight("1.21.11".to_owned(), 6, 34, LoaderKind::Fabric);
+        let modern_25 = preflight_for(
+            &test_profile_with("p", "1.21.11", LoaderKind::Fabric, 6),
+            None,
+            0,
+        );
         assert_eq!(modern_25.java_major, 25);
         assert_eq!(modern_25.runtime, "Temurin 25");
 
-        let no_ram = preflight("1.21.4".to_owned(), 0, 0, LoaderKind::Fabric);
+        let no_ram = preflight_for(
+            &test_profile_with("p", "1.21.4", LoaderKind::Fabric, 0),
+            None,
+            0,
+        );
         assert!(!no_ram.can_launch);
+
+        let quilt = preflight_for(
+            &test_profile_with("p", "1.21.4", LoaderKind::Quilt, 4),
+            None,
+            0,
+        );
+        assert!(!quilt.can_launch);
+    }
+
+    #[test]
+    fn preflight_flags_mod_conflicts() {
+        let root =
+            std::env::temp_dir().join(format!("vantage-preflight-mods-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        ok_or_panic(std::fs::create_dir_all(&root));
+        ok_or_panic(std::fs::write(root.join("sodium-fabric-0.6.13.jar"), b"a"));
+        ok_or_panic(std::fs::write(root.join("sodium-fabric-0.5.11.jar"), b"b"));
+        ok_or_panic(std::fs::write(root.join("optifine-1.8.9.jar"), b"c"));
+        let profile = test_profile_with("p", "1.21.4", LoaderKind::Fabric, 4);
+        let report = preflight_for(&profile, Some(&root), 3);
+        let mods = report
+            .checks
+            .iter()
+            .find(|check| check.id == "mods")
+            .unwrap_or_else(|| panic!("mods check"));
+        assert_eq!(mods.state, CheckState::Error);
+        assert!(mods.detail.contains("Sodium"));
+        assert!(mods.detail.contains("OptiFine"));
+        assert!(!report.can_launch);
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

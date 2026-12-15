@@ -76,9 +76,20 @@ export const api = {
 
   versions: () => live<VersionRow[]>(() => commands.listVersions(), () => fx.versions),
 
-  preflight: (mcVersion: string, ramGb: number, modCount: number, loader: LoaderKind) =>
+  preflight: (profileId: string) =>
     live<PreflightReport>(
-      () => commands.preflight(mcVersion, ramGb, modCount, loader),
+      () => commands.preflight(profileId),
+      () => {
+        const profile = fx.profiles.find((item) => item.id === profileId);
+        return profile
+          ? fx.preflight(profile.mcVersion, profile.ramGb, profile.modCount, profile.loader)
+          : fx.preflight("1.8.9", 2, 0, "vanilla");
+      },
+    ),
+
+  preflightDraft: (mcVersion: string, ramGb: number, modCount: number, loader: LoaderKind) =>
+    live<PreflightReport>(
+      () => commands.preflightDraft(mcVersion, ramGb, modCount, loader),
       () => fx.preflight(mcVersion, ramGb, modCount, loader),
     ),
 

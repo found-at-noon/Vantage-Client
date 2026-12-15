@@ -27,7 +27,7 @@
   - `vantage-desktop` (`apps/desktop/src-tauri`) — Thin Tauri host wiring L0–L2 + `ipc`.
 
 ## 3. Signature Feature Data Flows
-1. **Preflight Guard:** `vantage-loaders` validates selected MC version era → required JRE (`vantage-java`) + loader/mod semver conflicts before launch; surfaces green `Ready` or amber inline fix.
+1. **Preflight Guard:** `preflight(profile_id)` checks era → required JRE (`vantage-java`), memory, runtime and the actual enabled jars in `mods/`: duplicate mod families, OptiFine alongside Sodium/Embeddium/Rubidium, mods on vanilla profiles, and unsupported loaders (Quilt, legacy Forge/NeoForge, NeoForge below 1.20.2). Errors block launch; reading JAR metadata for dependency resolution is not implemented.
 2. **Crash Doctor:** `vantage-desktop` pipes JVM stdout/stderr + exit code into `vantage-diagnostics` in real time and emits a structured root cause. `apply_crash_fix` repairs the profile that crashed after capturing a Time-Machine snapshot: heap OOM raises RAM (6 GB, then +2 GB up to 16 GB), mixin conflicts move a user-chosen mod to `mods-disabled`. Signatures without a safe mutation are guidance-only.
 3. **Time-Machine Snapshots:** `vantage-snapshots` captures profile + HUD state, instance config text files (`options.txt`, `optionsof.txt`, `config/**`, legacy config folders, `mods/.vantage-preset.json`) and the enabled/disabled mod inventory with JAR blobs before presets, Crash Doctor repairs, bundle imports and manual captures.
 4. **Vantage Bundles:** `vantage-bundles` exports/imports profile settings, HUD layout and managed mod coordinates + SHA-1 hashes as `.vantage` JSON, without copyrighted JARs.

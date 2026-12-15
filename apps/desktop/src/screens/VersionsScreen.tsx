@@ -168,7 +168,7 @@ export function VersionsScreen({
     if (!selected) return;
     let alive = true;
     setReport(null);
-    void api.preflight(selected.id, 4, modCount, selectedLoader).then((next) => {
+    void api.preflightDraft(selected.id, 4, modCount, selectedLoader).then((next) => {
       if (alive) setReport(next);
     });
     return () => {
