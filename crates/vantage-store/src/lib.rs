@@ -7,10 +7,20 @@ use rusqlite::{Connection, params};
 use thiserror::Error;
 use vantage_core::{LoaderKind, RendererPreference};
 
+/// Stable ID for the ready-made SMP profile (kept across version upgrades).
+pub const READY_MADE_SMP_ID: &str = "smp-1214";
+/// Current target version for the ready-made SMP profile: the Polydium Vulkan
+/// performance stack requires Minecraft 1.21.11+.
+pub const READY_MADE_SMP_VERSION: &str = "1.21.11";
+
 /// Launcher-made starter profiles. They can be uninstalled, but never deleted,
 /// so players can always come back to a fresh copy.
-pub const READY_MADE_PROFILE_IDS: &[&str] =
-    &["hypixel-189", "smp-1214", "vanilla-204", "ornithe-189"];
+pub const READY_MADE_PROFILE_IDS: &[&str] = &[
+    "hypixel-189",
+    READY_MADE_SMP_ID,
+    "vanilla-204",
+    "ornithe-189",
+];
 
 #[must_use]
 pub fn is_ready_made_profile(id: &str) -> bool {
@@ -178,16 +188,18 @@ impl Store {
                     "vantage_core",
                     2,
                     "Minimal PvP",
+                    "auto",
                     "2h ago",
                     1,
                 ),
                 (
-                    "smp-1214",
-                    "SMP 1.21.4 Fabric",
-                    "1.21.4",
+                    READY_MADE_SMP_ID,
+                    "SMP 1.21.11 Fabric",
+                    READY_MADE_SMP_VERSION,
                     "fabric",
                     6,
                     "Survival Focus",
+                    "opengl",
                     "Yesterday",
                     1,
                 ),
@@ -198,18 +210,38 @@ impl Store {
                     "vanilla",
                     4,
                     "Clean",
+                    "auto",
                     "Last week",
                     0,
                 ),
             ];
-            for (id, name, version, loader, ram, hud, played, pinned) in seeds {
+            for (id, name, version, loader, ram, hud, renderer, played, pinned) in seeds {
                 conn.execute(
                     "INSERT INTO profiles (id, name, mc_version, loader, ram_gb, hud_preset, renderer, last_played, pinned, created_at)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'auto', ?7, ?8, unixepoch())",
-                    params![id, name, version, loader, ram, hud, played, pinned],
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, unixepoch())",
+                    params![id, name, version, loader, ram, hud, renderer, played, pinned],
                 )?;
             }
         }
+
+        // Upgrade the original 1.21.4 ready-made SMP seed in place to the
+        // highest-performance 1.21.11 Polydium target. The profile ID stays
+        // stable; existing instance files are not deleted here.
+        conn.execute(
+            "UPDATE profiles
+             SET name = ?1, mc_version = ?2, loader = 'fabric', renderer = 'opengl'
+             WHERE id = ?3 AND mc_version = '1.21.4' AND name = 'SMP 1.21.4 Fabric'",
+            params![
+                "SMP 1.21.11 Fabric",
+                READY_MADE_SMP_VERSION,
+                READY_MADE_SMP_ID
+            ],
+        )?;
+        conn.execute(
+            "UPDATE profiles SET renderer = 'opengl'
+             WHERE id = ?1 AND mc_version = ?2 AND renderer = 'auto'",
+            params![READY_MADE_SMP_ID, READY_MADE_SMP_VERSION],
+        )?;
 
         let account_count: i64 =
             conn.query_row("SELECT COUNT(*) FROM accounts", [], |row| row.get(0))?;
@@ -636,6 +668,34 @@ mod tests {
         store
             .clear_session_stats("hypixel-189")
             .unwrap_or_else(|err| panic!("clear stats: {err}"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn upgrades_legacy_smp_profile_to_12111() {
+        let dir = std::env::temp_dir().join(format!("vantage-smp-upgrade-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let path = dir.join("v.db");
+        let store = Store::open(&path).unwrap_or_else(|err| panic!("open: {err}"));
+        {
+            let conn = store.conn().unwrap_or_else(|err| panic!("conn: {err}"));
+            conn.execute(
+                "UPDATE profiles
+                 SET name = 'SMP 1.21.4 Fabric', mc_version = '1.21.4', renderer = 'auto'
+                 WHERE id = 'smp-1214'",
+                [],
+            )
+            .unwrap_or_else(|err| panic!("reset legacy row: {err}"));
+        }
+        drop(store);
+        let reopened = Store::open(&path).unwrap_or_else(|err| panic!("reopen: {err}"));
+        let profile = reopened
+            .profile("smp-1214")
+            .unwrap_or_else(|err| panic!("smp: {err}"));
+        assert_eq!(profile.name, "SMP 1.21.11 Fabric");
+        assert_eq!(profile.mc_version, "1.21.11");
+        assert_eq!(profile.loader, LoaderKind::Fabric);
+        assert_eq!(profile.renderer, RendererPreference::Opengl);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

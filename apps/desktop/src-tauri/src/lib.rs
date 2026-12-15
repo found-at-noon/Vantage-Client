@@ -490,9 +490,9 @@ fn version_row(id: &str, released: &str, installed: bool, pinned: bool) -> Versi
 
 /// Versions the launcher audience actually asks for, most-requested first.
 const POPULAR_VERSIONS: &[&str] = &[
-    "1.21.4", "1.8.9", "1.20.1", "1.20.4", "1.12.2", "1.16.5", "1.18.2", "1.19.2", "1.21.1",
-    "1.7.10", "1.19.4", "1.20.6", "1.20", "1.21", "1.17.1", "1.15.2", "1.14.4", "1.13.2", "1.11.2",
-    "1.10.2", "1.9.4", "1.6.4",
+    "1.21.11", "1.21.4", "1.8.9", "1.20.1", "1.20.4", "1.12.2", "1.16.5", "1.18.2", "1.19.2",
+    "1.21.1", "1.7.10", "1.19.4", "1.20.6", "1.20", "1.21", "1.17.1", "1.15.2", "1.14.4", "1.13.2",
+    "1.11.2", "1.10.2", "1.9.4", "1.6.4",
 ];
 
 fn popular_rank(version: &str) -> Option<u32> {
@@ -2347,6 +2347,45 @@ async fn account_for_launch(
     })
 }
 
+async fn ensure_ready_made_performance(
+    services: &Services,
+    profile: &mut vantage_store::StoredProfile,
+    mods_dir: &std::path::Path,
+) -> Result<(), UiError> {
+    if profile.id != vantage_store::READY_MADE_SMP_ID
+        || !vantage_mods::performance_vulkan_supported(&profile.mc_version, profile.loader)
+    {
+        return Ok(());
+    }
+    let current = vantage_mods::preset_status(mods_dir).ok().flatten();
+    let needs_install = !current.as_ref().is_some_and(|status| {
+        status.active
+            && status.preset == "performance-vulkan"
+            && !vantage_mods::performance_vulkan_needs_refresh(status)
+    });
+    if needs_install {
+        let _ = capture_profile_snapshot(services, profile, "Before Polydium preset");
+        let config_mod = config_mod_path();
+        vantage_mods::ensure_performance_vulkan(
+            &services.downloader,
+            mods_dir,
+            &profile.mc_version,
+            config_mod.as_deref(),
+        )
+        .await
+        .map_err(UiError::from)?;
+        install_preset_configs(&services.paths.instances_dir().join(&profile.id));
+    }
+    if needs_install || profile.renderer != RendererPreference::Opengl {
+        services
+            .store
+            .set_renderer(&profile.id, RendererPreference::Opengl)
+            .map_err(|err| HostError::Storage(err.to_string()))?;
+        profile.renderer = RendererPreference::Opengl;
+    }
+    Ok(())
+}
+
 async fn launch_inner(profile_id: String) -> Result<ProfileSummary, UiError> {
     let services = services()?;
     let app = app_handle()?;
@@ -2356,6 +2395,7 @@ async fn launch_inner(profile_id: String) -> Result<ProfileSummary, UiError> {
         .map_err(|err| HostError::Storage(err.to_string()))?;
 
     let mods_dir = mods_dir_for(services, &profile);
+    ensure_ready_made_performance(services, &mut profile, &mods_dir).await?;
     if profile.renderer == RendererPreference::Auto
         && vantage_mods::preset_status(&mods_dir)
             .ok()

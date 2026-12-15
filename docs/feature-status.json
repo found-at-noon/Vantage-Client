@@ -27,7 +27,7 @@
       "id": "profiles",
       "name": "Local profiles and accounts",
       "status": "shipped",
-      "note": "SQLite profiles and offline accounts in %APPDATA%\\Vantage. No account required to launch. Versions & Profiles lists profiles in separate Vantage profiles and My profiles tabs with active selection and per-version profile chips. Ready-made Vantage profiles cannot be deleted; Uninstall removes their instance files, snapshots and session stats while keeping the profile so it can be launched and reinstalled later. Custom profiles use confirmed deletion. Both actions are blocked while a session runs.",
+      "note": "SQLite profiles and offline accounts in %APPDATA%\\Vantage. No account required to launch. Versions & Profiles lists profiles in separate Vantage profiles and My profiles tabs with active selection and per-version profile chips. The ready-made SMP profile targets 1.21.11 Fabric and automatically installs the Sodium + Polydium Vulkan stack on launch; older 1.21.4 SMP rows upgrade in place. Ready-made Vantage profiles cannot be deleted; Uninstall removes their instance files, snapshots and session stats while keeping the profile so it can be launched and reinstalled later. Custom profiles use confirmed deletion. Both actions are blocked while a session runs.",
       "evidence": {
         "paths": [
           "crates/vantage-store",
