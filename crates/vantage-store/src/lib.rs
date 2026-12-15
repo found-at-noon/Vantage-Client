@@ -194,7 +194,7 @@ impl Store {
                 ),
                 (
                     READY_MADE_SMP_ID,
-                    "Performance",
+                    "Performance 1.21.11 Fabric",
                     READY_MADE_SMP_VERSION,
                     "fabric",
                     6,
@@ -230,13 +230,14 @@ impl Store {
         // instance files are not deleted here.
         conn.execute(
             "UPDATE profiles
-             SET name = 'Performance', mc_version = ?1, loader = 'fabric', renderer = 'opengl'
+             SET name = 'Performance 1.21.11 Fabric', mc_version = ?1, loader = 'fabric', renderer = 'opengl'
              WHERE id = ?2 AND mc_version = '1.21.4' AND name = 'SMP 1.21.4 Fabric'",
             params![READY_MADE_SMP_VERSION, READY_MADE_SMP_ID],
         )?;
         conn.execute(
-            "UPDATE profiles SET name = 'Performance'
-             WHERE id = ?1 AND name = 'SMP 1.21.11 Fabric'",
+            "UPDATE profiles
+             SET name = 'Performance 1.21.11 Fabric'
+             WHERE id = ?1 AND name IN ('SMP 1.21.11 Fabric', 'Performance')",
             params![READY_MADE_SMP_ID],
         )?;
         conn.execute(
@@ -694,7 +695,7 @@ mod tests {
         let profile = reopened
             .profile("smp-1214")
             .unwrap_or_else(|err| panic!("smp: {err}"));
-        assert_eq!(profile.name, "Performance");
+        assert_eq!(profile.name, "Performance 1.21.11 Fabric");
         assert_eq!(profile.mc_version, "1.21.11");
         assert_eq!(profile.loader, LoaderKind::Fabric);
         assert_eq!(profile.renderer, RendererPreference::Opengl);
@@ -713,7 +714,25 @@ mod tests {
                 .profile("smp-1214")
                 .unwrap_or_else(|err| panic!("smp renamed: {err}"))
                 .name,
-            "Performance"
+            "Performance 1.21.11 Fabric"
+        );
+        {
+            let conn = renamed.conn().unwrap_or_else(|err| panic!("conn: {err}"));
+            conn.execute(
+                "UPDATE profiles SET name = 'Performance' WHERE id = 'smp-1214'",
+                [],
+            )
+            .unwrap_or_else(|err| panic!("reset short name: {err}"));
+        }
+        drop(renamed);
+        let renamed_again =
+            Store::open(&path).unwrap_or_else(|err| panic!("reopen short name: {err}"));
+        assert_eq!(
+            renamed_again
+                .profile("smp-1214")
+                .unwrap_or_else(|err| panic!("smp renamed again: {err}"))
+                .name,
+            "Performance 1.21.11 Fabric"
         );
         let _ = std::fs::remove_dir_all(&dir);
     }

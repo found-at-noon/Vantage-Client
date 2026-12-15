@@ -76,7 +76,7 @@ const makeProfile = (
 
 export const profiles: ProfileSummary[] = [
   makeProfile("hypixel-189", "Hypixel 1.8.9 PvP", "1.8.9", "vantage_core", 0, 2, "Minimal PvP", "2 hours ago", true),
-  makeProfile("smp-1214", "Performance", "1.21.11", "fabric", 14, 6, "Survival Focus", "Yesterday", true),
+  makeProfile("smp-1214", "Performance 1.21.11 Fabric", "1.21.11", "fabric", 14, 6, "Survival Focus", "Yesterday", true),
   makeProfile("tech-1122", "GTNH 1.12.2 Tech", "1.12.2", "forge", 82, 8, "Tech Grid", "4 days ago", true),
   makeProfile("vanilla-204", "Vanilla+ 1.20.4", "1.20.4", "fabric", 12, 4, "Clean", "Last week", false),
   makeProfile("legacy-1710", "Old Survival 1.7.10", "1.7.10", "forge", 26, 4, "Legacy Core", "3 weeks ago", false),
