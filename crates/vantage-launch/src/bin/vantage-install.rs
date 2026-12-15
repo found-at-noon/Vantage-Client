@@ -55,6 +55,12 @@ async fn main() -> Result<()> {
         .position(|arg| arg == "--hud-layout")
         .and_then(|index| args.get(index + 1))
         .map(std::path::PathBuf::from);
+    let instance_id = args
+        .iter()
+        .position(|arg| arg == "--instance")
+        .and_then(|index| args.get(index + 1))
+        .cloned()
+        .unwrap_or_else(|| "smoke".to_owned());
 
     let paths = Paths::new(Paths::default_root());
     println!("vantage-install {version}");
@@ -94,7 +100,7 @@ async fn main() -> Result<()> {
         &downloader,
         &paths,
         &vantage_launch::LaunchRequest {
-            instance_id: "smoke",
+            instance_id: &instance_id,
             version_id: &version,
             ram_gb: 2,
             loader,
@@ -126,6 +132,7 @@ async fn main() -> Result<()> {
     if run {
         println!("spawning Minecraft for 25s…");
         let mut child = Command::new(&prepared.spec.java)
+            .env("ALSOFT_DRIVERS", "null")
             .args(&prepared.spec.args)
             .current_dir(&prepared.spec.cwd)
             .stdout(Stdio::inherit())

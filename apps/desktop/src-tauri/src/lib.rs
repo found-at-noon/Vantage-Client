@@ -1758,6 +1758,12 @@ fn preflight_mod_check(
                 .to_owned(),
         );
     }
+    let has_vulkanmod = lowered.iter().any(|(_, lower)| lower.contains("vulkanmod"));
+    let has_polydium = lowered.iter().any(|(_, lower)| lower.contains("polydium"));
+    if has_vulkanmod && has_polydium {
+        issues
+            .push("VulkanMod conflicts with Polydium — keep only one Vulkan renderer.".to_owned());
+    }
     if !issues.is_empty() {
         (CheckState::Error, issues.join(" · "))
     } else if mod_count > 150 {
@@ -2173,6 +2179,8 @@ fn spawn_game(
 ) -> Result<(), UiError> {
     gpu_pref::ensure_high_performance(&prepared.spec.java);
     let mut command = Command::new(&prepared.spec.java);
+    // Temporary: keep Minecraft launches silent via OpenAL Soft's null backend.
+    command.env("ALSOFT_DRIVERS", "null");
     command
         .args(&prepared.spec.args)
         .current_dir(&prepared.spec.cwd)
@@ -2553,8 +2561,10 @@ mod tests {
         ok_or_panic(std::fs::write(root.join("sodium-fabric-0.6.13.jar"), b"a"));
         ok_or_panic(std::fs::write(root.join("sodium-fabric-0.5.11.jar"), b"b"));
         ok_or_panic(std::fs::write(root.join("optifine-1.8.9.jar"), b"c"));
+        ok_or_panic(std::fs::write(root.join("VulkanMod_1.21.4.jar"), b"d"));
+        ok_or_panic(std::fs::write(root.join("polydium-1.4.43.jar"), b"e"));
         let profile = test_profile_with("p", "1.21.4", LoaderKind::Fabric, 4);
-        let report = preflight_for(&profile, Some(&root), 3);
+        let report = preflight_for(&profile, Some(&root), 5);
         let mods = report
             .checks
             .iter()
@@ -2563,6 +2573,7 @@ mod tests {
         assert_eq!(mods.state, CheckState::Error);
         assert!(mods.detail.contains("Sodium"));
         assert!(mods.detail.contains("OptiFine"));
+        assert!(mods.detail.contains("VulkanMod conflicts with Polydium"));
         assert!(!report.can_launch);
         let _ = std::fs::remove_dir_all(&root);
     }
