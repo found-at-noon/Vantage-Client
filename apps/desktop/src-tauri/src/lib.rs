@@ -332,6 +332,84 @@ fn session_summary(stats: vantage_store::SessionStats) -> SessionStatsSummary {
     }
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct PlaytimeProfileDto {
+    pub profile_id: String,
+    pub name: String,
+    pub mc_version: String,
+    pub seconds: f64,
+    pub frames: u32,
+    pub session_count: u32,
+    pub last_session_at: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct PlaytimeSessionDto {
+    pub profile_id: String,
+    pub profile_name: String,
+    pub finished_at: u32,
+    pub seconds: f64,
+    pub frames: u32,
+    pub avg_fps: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct DailyPlaytimeDto {
+    pub day: String,
+    pub seconds: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct PlaytimeStatsDto {
+    pub total_seconds: f64,
+    pub total_frames: u32,
+    pub session_count: u32,
+    pub profile_count: u32,
+    pub average_session_seconds: f64,
+    pub longest_session_seconds: f64,
+    pub most_played_profile_id: Option<String>,
+    pub most_played_profile_name: Option<String>,
+    pub first_session_at: Option<u32>,
+    pub last_session_at: Option<u32>,
+    pub profiles: Vec<PlaytimeProfileDto>,
+    pub recent_sessions: Vec<PlaytimeSessionDto>,
+    pub activity: Vec<DailyPlaytimeDto>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct LocalWorldPlaytimeDto {
+    pub name: String,
+    pub source: String,
+    pub seconds: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct LocalWorldScanDto {
+    pub roots_scanned: u32,
+    pub worlds_scanned: u32,
+    pub stats_files_scanned: u32,
+    pub total_seconds: f64,
+    pub worlds: Vec<LocalWorldPlaytimeDto>,
+}
+
+fn unix_now() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |elapsed| {
+            i64::try_from(elapsed.as_secs()).unwrap_or(i64::MAX)
+        })
+}
+
+fn timestamp_u32(value: i64) -> u32 {
+    u32::try_from(value).unwrap_or(u32::MAX)
+}
+
 fn signature_dto(sig: &vantage_diagnostics::CrashSignature) -> CrashSignatureDto {
     CrashSignatureDto {
         id: sig.id.to_owned(),
@@ -1278,6 +1356,160 @@ fn last_session_stats(profile_id: String) -> Result<Option<SessionStatsSummary>,
         .map_err(|err| HostError::Storage(err.to_string()).into())
 }
 
+/// Lifetime frame-sampled playtime totals and recent session history.
+#[tauri::command]
+fn playtime_stats() -> Result<PlaytimeStatsDto, UiError> {
+    let services = services()?;
+    playtime_stats_inner(services, unix_now())
+}
+
+/// Scans local singleplayer world stats on explicit user action.
+#[tauri::command]
+fn scan_local_worlds() -> Result<LocalWorldScanDto, UiError> {
+    let services = services()?;
+    let official = vantage_playtime::official_launcher_saves();
+    scan_local_worlds_inner(services, official)
+}
+
+fn playtime_stats_inner(services: &Services, now_unix: i64) -> Result<PlaytimeStatsDto, UiError> {
+    let stored_profiles = services
+        .store
+        .list_profiles()
+        .map_err(|err| HostError::Storage(err.to_string()))?;
+    let sessions = services
+        .store
+        .list_session_stats()
+        .map_err(|err| HostError::Storage(err.to_string()))?;
+    let profiles_by_id: std::collections::BTreeMap<String, vantage_store::StoredProfile> =
+        stored_profiles
+            .into_iter()
+            .map(|profile| (profile.id.clone(), profile))
+            .collect();
+    let samples: Vec<vantage_playtime::SessionSample> = sessions
+        .into_iter()
+        .map(|stats| vantage_playtime::SessionSample {
+            profile_id: stats.profile_id,
+            finished_at: stats.finished_at,
+            seconds: stats.seconds,
+            frames: stats.frames,
+            avg_fps: stats.avg_fps,
+        })
+        .collect();
+    let summary = vantage_playtime::summarize(&samples, now_unix);
+
+    let profile_name = |profile_id: &str| {
+        profiles_by_id
+            .get(profile_id)
+            .map_or_else(|| profile_id.to_owned(), |profile| profile.name.clone())
+    };
+
+    let profiles = summary
+        .profiles
+        .iter()
+        .map(|profile| {
+            let stored = profiles_by_id.get(&profile.profile_id);
+            PlaytimeProfileDto {
+                profile_id: profile.profile_id.clone(),
+                name: stored
+                    .map_or_else(|| profile.profile_id.clone(), |stored| stored.name.clone()),
+                mc_version: stored.map_or_else(String::new, |stored| stored.mc_version.clone()),
+                seconds: profile.seconds,
+                frames: u32::try_from(profile.frames).unwrap_or(u32::MAX),
+                session_count: profile.session_count,
+                last_session_at: timestamp_u32(profile.last_session_at),
+            }
+        })
+        .collect();
+
+    let recent_sessions = summary
+        .recent_sessions
+        .iter()
+        .map(|session| PlaytimeSessionDto {
+            profile_id: session.profile_id.clone(),
+            profile_name: profile_name(&session.profile_id),
+            finished_at: timestamp_u32(session.finished_at),
+            seconds: session.seconds,
+            frames: session.frames,
+            avg_fps: session.avg_fps,
+        })
+        .collect();
+
+    let activity = summary
+        .activity
+        .iter()
+        .map(|day| DailyPlaytimeDto {
+            day: day.day.clone(),
+            seconds: day.seconds,
+        })
+        .collect();
+
+    Ok(PlaytimeStatsDto {
+        total_seconds: summary.total_seconds,
+        total_frames: u32::try_from(summary.total_frames).unwrap_or(u32::MAX),
+        session_count: summary.session_count,
+        profile_count: summary.profile_count,
+        average_session_seconds: summary.average_session_seconds,
+        longest_session_seconds: summary.longest_session_seconds,
+        most_played_profile_name: summary.most_played_profile_id.as_deref().map(profile_name),
+        most_played_profile_id: summary.most_played_profile_id.clone(),
+        first_session_at: summary.first_session_at.map(timestamp_u32),
+        last_session_at: summary.last_session_at.map(timestamp_u32),
+        profiles,
+        recent_sessions,
+        activity,
+    })
+}
+
+fn scan_local_worlds_inner(
+    services: &Services,
+    official_saves: Option<std::path::PathBuf>,
+) -> Result<LocalWorldScanDto, UiError> {
+    let profiles = services
+        .store
+        .list_profiles()
+        .map_err(|err| HostError::Storage(err.to_string()))?;
+    let accounts = services
+        .store
+        .list_accounts()
+        .map_err(|err| HostError::Storage(err.to_string()))?;
+    let instances = services.paths.instances_dir();
+    let mut roots = Vec::new();
+    for profile in &profiles {
+        let saves_dir = instances.join(&profile.id).join("saves");
+        if saves_dir.is_dir() {
+            roots.push(vantage_playtime::WorldRoot {
+                label: profile.name.clone(),
+                saves_dir,
+            });
+        }
+    }
+    if let Some(saves_dir) = official_saves
+        && saves_dir.is_dir()
+    {
+        roots.push(vantage_playtime::WorldRoot {
+            label: "Official launcher".to_owned(),
+            saves_dir,
+        });
+    }
+    let known: Vec<String> = accounts.into_iter().map(|account| account.uuid).collect();
+    let scan = vantage_playtime::scan_local_worlds(&roots, &known);
+    Ok(LocalWorldScanDto {
+        roots_scanned: scan.roots_scanned,
+        worlds_scanned: scan.worlds_scanned,
+        stats_files_scanned: scan.stats_files_scanned,
+        total_seconds: scan.total_seconds,
+        worlds: scan
+            .worlds
+            .into_iter()
+            .map(|world| LocalWorldPlaytimeDto {
+                name: world.name,
+                source: world.source,
+                seconds: world.seconds,
+            })
+            .collect(),
+    })
+}
+
 fn apply_crash_fix_inner(
     services: &Services,
     profile_id: &str,
@@ -1829,10 +2061,6 @@ fn uninstall_profile_inner(services: &Services, profile_id: &str) -> Result<(), 
     remove_profile_files(services, &profile)?;
     services
         .store
-        .clear_session_stats(&profile.id)
-        .map_err(|err| HostError::Storage(err.to_string()))?;
-    services
-        .store
         .touch_profile(&profile.id, "Never")
         .map_err(|err| HostError::Storage(err.to_string()))?;
     Ok(())
@@ -1850,8 +2078,8 @@ fn delete_profile(profile_id: String) -> Result<(), UiError> {
     delete_profile_inner(services, &profile_id)
 }
 
-/// Removes a profile's instance files, snapshots and session stats while
-/// keeping the profile row so it can be launched and reinstalled later.
+/// Removes a profile's instance files and snapshots while keeping the profile
+/// row and tracked playtime so it can be launched and reinstalled later.
 #[tauri::command]
 fn uninstall_profile(profile_id: String) -> Result<(), UiError> {
     if RUNNING.load(Ordering::SeqCst) {
@@ -2648,6 +2876,13 @@ fn spawn_game(
         } else {
             format!("Minecraft exited with code {code}")
         };
+        // Persist the agent summary before notifying the UI so the Stats
+        // screen reload triggered by `exited` already includes this session.
+        if let Some(services) = SERVICES.get() {
+            record_session_stats(services, &wait_profile, code);
+            let _ = services.store.touch_profile(&wait_profile, "just now");
+        }
+        RUNNING.store(false, Ordering::SeqCst);
         let _ = wait_app.emit(
             "game://state",
             GameStateEvent {
@@ -2665,11 +2900,6 @@ fn spawn_game(
                 signature,
             },
         );
-        if let Some(services) = SERVICES.get() {
-            record_session_stats(services, &wait_profile, code);
-            let _ = services.store.touch_profile(&wait_profile, "just now");
-        }
-        RUNNING.store(false, Ordering::SeqCst);
     });
 
     Ok(())
@@ -2768,6 +2998,8 @@ pub fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             set_profile_renderer,
             apply_crash_fix,
             last_session_stats,
+            playtime_stats,
+            scan_local_worlds,
             renderer_status,
             performance_preset_status,
             install_performance_preset,
@@ -3119,6 +3351,98 @@ mod tests {
     }
 
     #[test]
+    fn playtime_stats_aggregates_all_sessions_and_profiles() {
+        let root =
+            std::env::temp_dir().join(format!("vantage-playtime-stats-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let services = test_services(&root);
+        let now = 1_700_000_100_i64;
+        for (profile_id, finished_at, seconds) in [
+            ("hypixel-189", now - 300, 600.0),
+            ("hypixel-189", now - 900, 1200.0),
+            ("smp-1214", now - 100, 3600.0),
+        ] {
+            ok_or_panic(
+                services
+                    .store
+                    .insert_session_stats(&vantage_store::SessionStats {
+                        profile_id: profile_id.to_owned(),
+                        finished_at,
+                        seconds,
+                        frames: 120_000,
+                        avg_fps: 180.0,
+                        p1_low_fps: 90.0,
+                        peak_fps: 400.0,
+                        exit_code: 0,
+                    }),
+            );
+        }
+        let stats = ok_or_panic(playtime_stats_inner(&services, now));
+        assert!((stats.total_seconds - 5400.0).abs() < f64::EPSILON);
+        assert_eq!(stats.session_count, 3);
+        assert_eq!(stats.profile_count, 2);
+        assert!((stats.average_session_seconds - 1800.0).abs() < f64::EPSILON);
+        assert!((stats.longest_session_seconds - 3600.0).abs() < f64::EPSILON);
+        assert_eq!(stats.most_played_profile_id.as_deref(), Some("smp-1214"));
+        assert!(
+            stats
+                .most_played_profile_name
+                .as_deref()
+                .is_some_and(|name| name.contains("Performance"))
+        );
+        assert_eq!(stats.profiles[0].profile_id, "smp-1214");
+        assert_eq!(stats.profiles[0].mc_version, "1.21.11");
+        assert_eq!(stats.recent_sessions[0].profile_id, "smp-1214");
+        assert_eq!(stats.activity.len(), 30);
+        assert_eq!(stats.first_session_at, Some(timestamp_u32(now - 900)));
+        assert_eq!(stats.last_session_at, Some(timestamp_u32(now - 100)));
+
+        drop(services);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn local_world_scan_uses_vantage_instances_and_official_saves() {
+        let root = std::env::temp_dir().join(format!("vantage-world-scan-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let services = test_services(&root);
+        let account = ok_or_panic(services.store.list_accounts())
+            .into_iter()
+            .next()
+            .unwrap_or_else(|| panic!("seeded account"));
+        let instance_world_stats = services
+            .paths
+            .instances_dir()
+            .join("hypixel-189")
+            .join("saves")
+            .join("Solo")
+            .join("stats");
+        ok_or_panic(std::fs::create_dir_all(&instance_world_stats));
+        ok_or_panic(std::fs::write(
+            instance_world_stats.join(format!("{}.json", account.uuid)),
+            br#"{"stats":{"minecraft:custom":{"minecraft:play_time":4800}}}"#,
+        ));
+        let official_saves = root.join("official-saves");
+        let official_stats = official_saves.join("Old World").join("stats");
+        ok_or_panic(std::fs::create_dir_all(&official_stats));
+        ok_or_panic(std::fs::write(
+            official_stats.join(format!("{}.json", account.uuid)),
+            br#"{"stat.playOneMinute":1200}"#,
+        ));
+        let scan = ok_or_panic(scan_local_worlds_inner(&services, Some(official_saves)));
+        assert_eq!(scan.roots_scanned, 2);
+        assert_eq!(scan.worlds_scanned, 2);
+        assert_eq!(scan.stats_files_scanned, 2);
+        assert!((scan.total_seconds - 300.0).abs() < f64::EPSILON);
+        assert_eq!(scan.worlds[0].name, "Solo");
+        assert!((scan.worlds[0].seconds - 240.0).abs() < f64::EPSILON);
+        assert_eq!(scan.worlds[1].source, "Official launcher");
+
+        drop(services);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
     fn delete_profile_removes_instance_files_snapshots_and_stats() {
         let root =
             std::env::temp_dir().join(format!("vantage-delete-profile-{}", std::process::id()));
@@ -3199,9 +3523,11 @@ mod tests {
         assert_eq!(kept.last_played, "Never");
         assert!(!instance.exists());
         assert_eq!(ok_or_panic(services.snapshots.list("hypixel-189")).len(), 0);
+        // Playtime history survives uninstall so the profile keeps its tracked total.
         assert_eq!(
-            ok_or_panic(services.store.latest_session_stats("hypixel-189")),
-            None
+            ok_or_panic(services.store.latest_session_stats("hypixel-189"))
+                .map(|stats| stats.seconds),
+            Some(60.0)
         );
 
         drop(services);

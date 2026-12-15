@@ -165,6 +165,60 @@ export interface SessionStats {
   exitCode: number;
 }
 
+export interface PlaytimeProfile {
+  profileId: string;
+  name: string;
+  mcVersion: string;
+  seconds: number;
+  frames: number;
+  sessionCount: number;
+  lastSessionAt: number;
+}
+
+export interface PlaytimeSession {
+  profileId: string;
+  profileName: string;
+  finishedAt: number;
+  seconds: number;
+  frames: number;
+  avgFps: number;
+}
+
+export interface DailyPlaytime {
+  day: string;
+  seconds: number;
+}
+
+export interface PlaytimeStats {
+  totalSeconds: number;
+  totalFrames: number;
+  sessionCount: number;
+  profileCount: number;
+  averageSessionSeconds: number;
+  longestSessionSeconds: number;
+  mostPlayedProfileId: string | null;
+  mostPlayedProfileName: string | null;
+  firstSessionAt: number | null;
+  lastSessionAt: number | null;
+  profiles: PlaytimeProfile[];
+  recentSessions: PlaytimeSession[];
+  activity: DailyPlaytime[];
+}
+
+export interface LocalWorldPlaytime {
+  name: string;
+  source: string;
+  seconds: number;
+}
+
+export interface LocalWorldScan {
+  rootsScanned: number;
+  worldsScanned: number;
+  statsFilesScanned: number;
+  totalSeconds: number;
+  worlds: LocalWorldPlaytime[];
+}
+
 export interface HudWidget {
   id: string;
   label: string;

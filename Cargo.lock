@@ -4086,6 +4086,7 @@ dependencies = [
  "vantage-launch",
  "vantage-loaders",
  "vantage-mods",
+ "vantage-playtime",
  "vantage-snapshots",
  "vantage-store",
  "vantage-versions",
@@ -4191,6 +4192,13 @@ dependencies = [
  "thiserror 2.0.21",
  "vantage-core",
  "vantage-downloader",
+]
+
+[[package]]
+name = "vantage-playtime"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
 ]
 
 [[package]]

@@ -12,6 +12,7 @@ import { HeroBackdrop } from "../components/HeroBackdrop";
 import { LaunchButton } from "../components/LaunchButton";
 import { Pill, StatTile } from "../components/common";
 import { downloadBundle } from "../lib/bundles";
+import { formatDuration } from "../lib/format";
 import { api } from "../lib/ipc";
 import { eraLabels, eraTone, loaderLabels } from "../lib/labels";
 import type { Screen } from "../lib/screens";
@@ -39,16 +40,6 @@ const servers = [
   { name: "Hypixel", host: "mc.hypixel.net" },
   { name: "CubeCraft", host: "play.cubecraft.net" },
 ];
-
-function formatDuration(seconds: number): string {
-  const total = Math.max(0, Math.round(seconds));
-  const hours = Math.floor(total / 3600);
-  const minutes = Math.floor((total % 3600) / 60);
-  const rest = total % 60;
-  if (hours > 0) return `${hours}h ${String(minutes).padStart(2, "0")}m`;
-  if (minutes > 0) return `${minutes}m ${String(rest).padStart(2, "0")}s`;
-  return `${rest}s`;
-}
 
 export function HomeScreen({
   profiles,

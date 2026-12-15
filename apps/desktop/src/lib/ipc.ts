@@ -15,7 +15,9 @@ import type {
   HudWidget,
   InstanceMod,
   LoaderKind,
+  LocalWorldScan,
   PerformancePresetStatus,
+  PlaytimeStats,
   PreflightReport,
   ProfileSummary,
   RendererPreference,
@@ -156,6 +158,12 @@ export const api = {
       () => commands.lastSessionStats(profileId),
       () => null,
     ),
+
+  playtimeStats: () =>
+    live<PlaytimeStats>(() => commands.playtimeStats(), () => fx.playtimeStats),
+
+  scanLocalWorlds: () =>
+    live<LocalWorldScan>(() => commands.scanLocalWorlds(), () => fx.localWorldScan),
 
   redactLog: (text: string) =>
     live<string>(

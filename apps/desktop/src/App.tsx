@@ -28,6 +28,7 @@ import { ConsoleScreen } from "./screens/ConsoleScreen";
 import { HomeScreen } from "./screens/HomeScreen";
 import { HudStudioScreen } from "./screens/HudStudioScreen";
 import { SettingsScreen } from "./screens/SettingsScreen";
+import { StatsScreen } from "./screens/StatsScreen";
 import { VersionsScreen } from "./screens/VersionsScreen";
 
 interface Toast {
@@ -340,6 +341,8 @@ export default function App() {
             }}
           />
         );
+      case "stats":
+        return <StatsScreen refreshKey={statsVersion} onNotify={notify} />;
       case "hud":
         return <HudStudioScreen onNotify={notify} />;
       case "console":

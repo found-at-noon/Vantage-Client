@@ -54,6 +54,7 @@ fn allowed_workspace_deps() -> BTreeMap<&'static str, &'static [&'static str]> {
         ("vantage-diagnostics", &["vantage-core"][..]),
         ("vantage-snapshots", &["vantage-core"][..]),
         ("vantage-ipc", &["vantage-core"][..]),
+        ("vantage-playtime", &[][..]),
         (
             "vantage-versions",
             &["vantage-core", "vantage-downloader"][..],
@@ -92,6 +93,7 @@ fn allowed_workspace_deps() -> BTreeMap<&'static str, &'static [&'static str]> {
                 "vantage-diagnostics",
                 "vantage-snapshots",
                 "vantage-ipc",
+                "vantage-playtime",
                 "vantage-versions",
                 "vantage-java",
                 "vantage-loaders",

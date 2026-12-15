@@ -8,6 +8,7 @@ members = [
     "crates/vantage-diagnostics",
     "crates/vantage-snapshots",
     "crates/vantage-ipc",
+    "crates/vantage-playtime",
     "crates/vantage-versions",
     "crates/vantage-java",
     "crates/vantage-loaders",
@@ -47,6 +48,7 @@ vantage-downloader = { path = "crates/vantage-downloader" }
 vantage-diagnostics = { path = "crates/vantage-diagnostics" }
 vantage-snapshots = { path = "crates/vantage-snapshots" }
 vantage-ipc = { path = "crates/vantage-ipc" }
+vantage-playtime = { path = "crates/vantage-playtime" }
 vantage-versions = { path = "crates/vantage-versions" }
 vantage-java = { path = "crates/vantage-java" }
 vantage-loaders = { path = "crates/vantage-loaders" }

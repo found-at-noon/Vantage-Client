@@ -1,0 +1,398 @@
+import {
+  BarChart3,
+  Clock3,
+  FolderOpen,
+  Info,
+  RefreshCw,
+  Search,
+} from "lucide-react";
+import { useEffect, useState } from "react";
+import { Pill, StatTile } from "../components/common";
+import {
+  formatDateTime,
+  formatDayLabel,
+  formatDuration,
+  formatMonthDay,
+  formatShortDate,
+} from "../lib/format";
+import { api } from "../lib/ipc";
+import type { LocalWorldScan, PlaytimeStats } from "../lib/types";
+
+interface Props {
+  refreshKey: number;
+  onNotify: (message: string) => void;
+}
+
+export function StatsScreen({ refreshKey, onNotify }: Props) {
+  const [stats, setStats] = useState<PlaytimeStats | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [scan, setScan] = useState<LocalWorldScan | null>(null);
+  const [scanning, setScanning] = useState(false);
+
+  const loadStats = () => {
+    setLoading(true);
+    void api
+      .playtimeStats()
+      .then(setStats)
+      .catch((error: unknown) =>
+        onNotify(error instanceof Error ? error.message : "Could not load playtime stats"),
+      )
+      .finally(() => setLoading(false));
+  };
+
+  useEffect(() => {
+    let alive = true;
+    setLoading(true);
+    void api
+      .playtimeStats()
+      .then((next) => {
+        if (alive) setStats(next);
+      })
+      .catch((error: unknown) => {
+        if (alive) {
+          onNotify(error instanceof Error ? error.message : "Could not load playtime stats");
+        }
+      })
+      .finally(() => {
+        if (alive) setLoading(false);
+      });
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [refreshKey]);
+
+  const handleScan = () => {
+    setScanning(true);
+    void api
+      .scanLocalWorlds()
+      .then((result) => {
+        setScan(result);
+        onNotify(
+          result.worldsScanned > 0
+            ? `Scanned ${result.worldsScanned} local world${result.worldsScanned === 1 ? "" : "s"}`
+            : "No local singleplayer world stats matched",
+        );
+      })
+      .catch((error: unknown) =>
+        onNotify(error instanceof Error ? error.message : "Could not scan local worlds"),
+      )
+      .finally(() => setScanning(false));
+  };
+
+  const hasSessions = Boolean(stats && stats.sessionCount > 0);
+  const maxProfileSeconds = Math.max(
+    1,
+    ...(stats?.profiles.map((profile) => profile.seconds) ?? [0]),
+  );
+  const maxActivitySeconds = Math.max(
+    1,
+    ...(stats?.activity.map((day) => day.seconds) ?? [0]),
+  );
+  const activityTotal = stats?.activity.reduce((sum, day) => sum + day.seconds, 0) ?? 0;
+  const activity = stats?.activity ?? [];
+  const firstTrackedYear =
+    stats?.firstSessionAt != null ? new Date(stats.firstSessionAt * 1000).getFullYear() : null;
+
+  return (
+    <div className="page-wrap stats-page">
+      <div className="page-header">
+        <div>
+          <h1 className="page-title">Stats</h1>
+          <p className="page-sub">
+            Frame-sampled active playtime · stored locally in SQLite · nothing uploaded
+          </p>
+        </div>
+        <div className="chip-row">
+          <Pill tone="ready" dot>
+            Local only
+          </Pill>
+          <button
+            type="button"
+            className="btn btn--sm"
+            disabled={loading}
+            onClick={loadStats}
+          >
+            <RefreshCw size={13} /> {loading ? "Refreshing…" : "Refresh"}
+          </button>
+        </div>
+      </div>
+
+      <div className="stats-content">
+        <section className="stats-row" aria-label="Lifetime playtime summary">
+          <StatTile
+            label="Total active playtime"
+            value={stats ? formatDuration(stats.totalSeconds) : "—"}
+            unit={stats ? "sampled" : undefined}
+          />
+          <StatTile
+            label="Sessions"
+            value={stats ? stats.sessionCount.toLocaleString() : "—"}
+            unit={stats ? "recorded" : undefined}
+          />
+          <StatTile
+            label="Average session"
+            value={hasSessions && stats ? formatDuration(stats.averageSessionSeconds) : "—"}
+          />
+          <StatTile
+            label="Longest session"
+            value={hasSessions && stats ? formatDuration(stats.longestSessionSeconds) : "—"}
+          />
+          <StatTile
+            label="Tracked since"
+            value={
+              stats?.firstSessionAt != null
+                ? formatMonthDay(stats.firstSessionAt)
+                : "—"
+            }
+            unit={
+              firstTrackedYear != null
+                ? String(firstTrackedYear)
+                : stats
+                  ? "no sessions"
+                  : undefined
+            }
+          />
+        </section>
+        <p className="row-sub stats-definition">
+          Measured by the local frame agent while Minecraft renders frames. Menus and AFK still
+          count while frames keep rendering; stalls longer than 1 second (loading, alt-tab pauses)
+          and sessions from other launchers are not included.
+        </p>
+
+        <section className="flat-card" aria-label="Recent activity">
+          <div className="card-head">
+            <div>
+              <h2 className="section-title">Activity</h2>
+              <p className="page-sub">Frame-sampled time by session finish day · last 30 days</p>
+            </div>
+            <Pill mono>
+              {stats ? `${formatDuration(activityTotal)} in range` : "—"}
+            </Pill>
+          </div>
+          <div className="card-body">
+            {activity.length > 0 ? (
+              <>
+                <div
+                  className="activity-chart"
+                  role="img"
+                  aria-label={`Daily active playtime for the last ${activity.length} days`}
+                >
+                  {activity.map((day) => {
+                    const empty = day.seconds <= 0;
+                    const height = empty
+                      ? "2px"
+                      : `${Math.max(3, (day.seconds / maxActivitySeconds) * 100)}%`;
+                    return (
+                      <div
+                        key={day.day}
+                        className="activity-col"
+                        title={`${formatDayLabel(day.day)} · ${formatDuration(day.seconds)}`}
+                      >
+                        <span
+                          className={empty ? "activity-bar activity-bar--empty" : "activity-bar"}
+                          style={{ height }}
+                        />
+                      </div>
+                    );
+                  })}
+                </div>
+                <div className="activity-axis mono" aria-hidden="true">
+                  <span>{activity[0] ? formatDayLabel(activity[0].day) : ""}</span>
+                  <span>
+                    {activity[Math.floor(activity.length / 2)]
+                      ? formatDayLabel(activity[Math.floor(activity.length / 2)].day)
+                      : ""}
+                  </span>
+                  <span>
+                    {activity[activity.length - 1]
+                      ? formatDayLabel(activity[activity.length - 1].day)
+                      : ""}
+                  </span>
+                </div>
+              </>
+            ) : (
+              <div className="row-sub">No activity recorded yet.</div>
+            )}
+          </div>
+        </section>
+
+        <div className="stats-grid">
+          <section className="flat-card" aria-label="Playtime by profile">
+            <div className="card-head profile-card-head">
+              <h2 className="section-title">Playtime by profile</h2>
+              {stats?.mostPlayedProfileName ? (
+                <span className="stats-most-played" title={stats.mostPlayedProfileName}>
+                  Most played · <strong>{stats.mostPlayedProfileName}</strong>
+                </span>
+              ) : (
+                <Pill>No sessions</Pill>
+              )}
+            </div>
+            <div className="card-body profile-playtime-list">
+              {stats?.profiles.length ? (
+                stats.profiles.map((profile) => {
+                  const share = (profile.seconds / maxProfileSeconds) * 100;
+                  return (
+                    <div key={profile.profileId} className="playtime-row">
+                      <div className="playtime-row-top">
+                        <div className="min-w-0">
+                          <div className="row-title truncate">{profile.name}</div>
+                          <div className="row-sub mono">
+                            {profile.mcVersion ? `${profile.mcVersion} · ` : ""}
+                            {profile.sessionCount} session
+                            {profile.sessionCount === 1 ? "" : "s"}
+                            {profile.lastSessionAt > 0
+                              ? ` · last ${formatShortDate(profile.lastSessionAt)}`
+                              : ""}
+                          </div>
+                        </div>
+                        <div className="playtime-value mono">{formatDuration(profile.seconds)}</div>
+                      </div>
+                      <div className="meter" aria-hidden="true">
+                        <span style={{ width: `${share}%` }} />
+                      </div>
+                    </div>
+                  );
+                })
+              ) : (
+                <div className="stats-empty">
+                  <BarChart3 size={18} />
+                  <div>
+                    <div className="row-title">No tracked sessions yet</div>
+                    <div className="row-sub">
+                      Launch a profile to record its first active session.
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+          </section>
+
+          <section className="flat-card" aria-label="Recent sessions">
+            <div className="card-head">
+              <h2 className="section-title">Recent sessions</h2>
+              <Pill mono>{stats?.recentSessions.length ?? 0} shown</Pill>
+            </div>
+            <div className="card-body recent-session-list">
+              {stats?.recentSessions.length ? (
+                stats.recentSessions.map((session, index) => (
+                  <div
+                    key={`${session.profileId}-${session.finishedAt}-${index}`}
+                    className="session-row"
+                  >
+                    <span className="session-dot" aria-hidden="true" />
+                    <div className="min-w-0 flex-1">
+                      <div className="row-title truncate">{session.profileName}</div>
+                      <div className="row-sub mono">
+                        {formatDateTime(session.finishedAt)} ·{" "}
+                        {session.frames.toLocaleString()} frames · {session.avgFps.toFixed(0)} fps
+                      </div>
+                    </div>
+                    <div className="session-duration mono">
+                      {formatDuration(session.seconds)}
+                    </div>
+                  </div>
+                ))
+              ) : (
+                <div className="stats-empty">
+                  <Clock3 size={18} />
+                  <div>
+                    <div className="row-title">No sessions recorded</div>
+                    <div className="row-sub">
+                      Sessions appear after Minecraft exits and the agent writes its summary.
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+          </section>
+        </div>
+
+        <section className="flat-card" aria-label="Local world estimate">
+          <div className="card-head profile-card-head">
+            <div>
+              <h2 className="section-title">Local world estimate</h2>
+              <p className="page-sub">
+                Singleplayer save stats on this PC · explicit manual scan only
+              </p>
+            </div>
+            <Pill>Not account-wide</Pill>
+          </div>
+          <div className="card-body flex flex-col gap-4">
+            <div className="row-sub">
+              Reads <span className="mono">saves/*/stats/*.json</span> from Vantage instances and the
+              official <span className="mono">.minecraft</span> folder for your saved account UUIDs.
+              This can include old singleplayer sessions from other launchers on this PC, but it
+              excludes all multiplayer servers and deleted worlds. Nothing leaves the machine.
+            </div>
+            <div className="chip-row">
+              <button
+                type="button"
+                className="btn btn--sm"
+                disabled={scanning}
+                onClick={handleScan}
+              >
+                <Search size={13} /> {scanning ? "Scanning…" : "Scan local worlds"}
+              </button>
+              {scan ? (
+                <span className="row-sub">
+                  <span className="num">{scan.worldsScanned}</span> world
+                  {scan.worldsScanned === 1 ? "" : "s"} across{" "}
+                  <span className="num">{scan.rootsScanned}</span> save folder
+                  {scan.rootsScanned === 1 ? "" : "s"}
+                </span>
+              ) : (
+                <span className="row-sub">No files are read until you click Scan.</span>
+              )}
+            </div>
+
+            {scan ? (
+              scan.worlds.length > 0 ? (
+                <>
+                  <div className="stats-scan-summary">
+                    <div className="stat-tile">
+                      <div className="stat-tile-label">Local world estimate</div>
+                      <div className="stat-tile-value">{formatDuration(scan.totalSeconds)}</div>
+                    </div>
+                    <div className="row-sub">
+                      <Info size={13} className="inline-icon" /> Tick-based world stats include
+                      time from other launchers and are not comparable to Vantage active playtime.
+                    </div>
+                  </div>
+                  <div className="world-list">
+                    {scan.worlds.slice(0, 6).map((world, index) => (
+                      <div
+                        key={`${world.source}-${world.name}-${index}`}
+                        className="world-row"
+                      >
+                        <FolderOpen size={15} className="world-icon" />
+                        <div className="min-w-0 flex-1">
+                          <div className="row-title truncate">{world.name}</div>
+                          <div className="row-sub truncate">{world.source}</div>
+                        </div>
+                        <div className="session-duration mono">
+                          {formatDuration(world.seconds)}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                  {scan.worlds.length > 6 ? (
+                    <div className="row-sub">
+                      Showing top 6 of {scan.worlds.length} worlds.
+                    </div>
+                  ) : null}
+                </>
+              ) : (
+                <div className="row-sub">
+                  No singleplayer world stats matched the saved accounts in the scanned folders
+                  yet.
+                </div>
+              )
+            ) : null}
+          </div>
+        </section>
+      </div>
+    </div>
+  );
+}

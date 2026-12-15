@@ -24,6 +24,7 @@ interface Props {
 const navItems: Array<{ id: Screen; label: string }> = [
   { id: "home", label: "Home" },
   { id: "versions", label: "Versions" },
+  { id: "stats", label: "Stats" },
   { id: "hud", label: "HUD" },
   { id: "console", label: "Console" },
 ];

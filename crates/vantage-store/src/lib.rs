@@ -409,7 +409,8 @@ impl Store {
         self.setting("hud_layout")
     }
 
-    /// Stores a measured session and keeps the newest 20 per profile.
+    /// Stores a measured session. History is retained for lifetime playtime
+    /// totals instead of pruning older sessions.
     pub fn insert_session_stats(&self, stats: &SessionStats) -> Result<(), Error> {
         let conn = self.conn()?;
         conn.execute(
@@ -427,19 +428,37 @@ impl Store {
                 stats.exit_code,
             ],
         )?;
-        conn.execute(
-            "DELETE FROM session_stats
-             WHERE profile_id = ?1
-               AND id NOT IN (
-                   SELECT id FROM session_stats WHERE profile_id = ?1 ORDER BY id DESC LIMIT 20
-               )",
-            params![stats.profile_id],
-        )?;
         Ok(())
     }
 
+    /// Complete measured session history, newest first.
+    pub fn list_session_stats(&self) -> Result<Vec<SessionStats>, Error> {
+        let conn = self.conn()?;
+        let mut statement = conn.prepare(
+            "SELECT profile_id, finished_at, seconds, frames, avg_fps, p1_low_fps, peak_fps, exit_code
+             FROM session_stats ORDER BY finished_at DESC, id DESC",
+        )?;
+        let rows = statement.query_map([], |row| {
+            Ok(SessionStats {
+                profile_id: row.get(0)?,
+                finished_at: row.get(1)?,
+                seconds: row.get(2)?,
+                frames: u32::try_from(row.get::<_, i64>(3)?).unwrap_or(0),
+                avg_fps: row.get(4)?,
+                p1_low_fps: row.get(5)?,
+                peak_fps: row.get(6)?,
+                exit_code: row.get(7)?,
+            })
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row?);
+        }
+        Ok(out)
+    }
+
     /// Removes measured session history for a profile without removing the
-    /// profile itself (used when uninstalling its files).
+    /// profile itself (used for explicit resets and custom profile deletion).
     pub fn clear_session_stats(&self, profile_id: &str) -> Result<(), Error> {
         let conn = self.conn()?;
         conn.execute(
@@ -738,27 +757,35 @@ mod tests {
     }
 
     #[test]
-    fn keeps_latest_session_stats_per_profile() {
+    fn keeps_full_session_history_for_playtime_totals() {
         let dir = std::env::temp_dir().join(format!("vantage-stats-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let store = Store::open(&dir.join("v.db")).unwrap_or_else(|err| panic!("open: {err}"));
-        let stats = SessionStats {
-            profile_id: "hypixel-189".to_owned(),
-            finished_at: 1_700_000_000,
-            seconds: 812.5,
-            frames: 240_000,
-            avg_fps: 295.4,
-            p1_low_fps: 188.2,
-            peak_fps: 612.0,
-            exit_code: 0,
-        };
-        store
-            .insert_session_stats(&stats)
-            .unwrap_or_else(|err| panic!("insert: {err}"));
+        for index in 0..25_u32 {
+            let stats = SessionStats {
+                profile_id: "hypixel-189".to_owned(),
+                finished_at: 1_700_000_000 + i64::from(index),
+                seconds: 60.0 + f64::from(index),
+                frames: 240_000,
+                avg_fps: 295.4,
+                p1_low_fps: 188.2,
+                peak_fps: 612.0,
+                exit_code: 0,
+            };
+            store
+                .insert_session_stats(&stats)
+                .unwrap_or_else(|err| panic!("insert: {err}"));
+        }
+        let history = store
+            .list_session_stats()
+            .unwrap_or_else(|err| panic!("history: {err}"));
+        assert_eq!(history.len(), 25);
+        assert_eq!(history[0].finished_at, 1_700_000_024);
+        assert_eq!(history[24].finished_at, 1_700_000_000);
         let latest = store
             .latest_session_stats("hypixel-189")
             .unwrap_or_else(|err| panic!("latest: {err}"));
-        assert_eq!(latest, Some(stats));
+        assert_eq!(latest.map(|stats| stats.seconds), Some(84.0));
         assert_eq!(
             store.latest_session_stats("missing").unwrap_or_default(),
             None

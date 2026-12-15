@@ -33,6 +33,10 @@ export const commands = {
 	applyCrashFix: (profileId: string, signatureId: string, modFile: string | null, options?: InvokeOptions) => __TAURI_INVOKE<CrashFixResult>("apply_crash_fix", { profileId, signatureId, modFile }, options),
 	/** Last measured session for a profile (local agent only). */
 	lastSessionStats: (profileId: string, options?: InvokeOptions) => __TAURI_INVOKE<SessionStatsSummary | null>("last_session_stats", { profileId }, options),
+	/** Lifetime frame-sampled playtime totals and recent session history. */
+	playtimeStats: (options?: InvokeOptions) => __TAURI_INVOKE<PlaytimeStatsDto_Serialize>("playtime_stats", undefined, options),
+	/** Scans local singleplayer world stats on explicit user action. */
+	scanLocalWorlds: (options?: InvokeOptions) => __TAURI_INVOKE<LocalWorldScanDto>("scan_local_worlds", undefined, options),
 	/** Reports whether `VulkanMod` can run for this version and what `Auto` resolves to. */
 	rendererStatus: (mcVersion: string, loader: LoaderKind, preference: RendererPreference, options?: InvokeOptions) => __TAURI_INVOKE<RendererStatus>("renderer_status", { mcVersion, loader, preference }, options),
 	performancePresetStatus: (profileId: string, options?: InvokeOptions) => __TAURI_INVOKE<PerformancePresetStatus | null>("performance_preset_status", { profileId }, options),
@@ -52,8 +56,8 @@ export const commands = {
 	 */
 	deleteProfile: (profileId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("delete_profile", { profileId }, options),
 	/**
-	 * Removes a profile's instance files, snapshots and session stats while
-	 * keeping the profile row so it can be launched and reinstalled later.
+	 * Removes a profile's instance files and snapshots while keeping the profile
+	 * row and tracked playtime so it can be launched and reinstalled later.
 	 */
 	uninstallProfile: (profileId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("uninstall_profile", { profileId }, options),
 	listMods: (profileId: string, options?: InvokeOptions) => __TAURI_INVOKE<InstanceMod[]>("list_mods", { profileId }, options),
@@ -179,6 +183,11 @@ export type CrashSignatureDto = {
 	needles: string[],
 };
 
+export type DailyPlaytimeDto = {
+	day: string,
+	seconds: number | null,
+};
+
 /**  Saved accounts. Tokens for Microsoft accounts live in the OS keyring only. */
 export type DeviceCodeDto = {
 	userCode: string,
@@ -253,6 +262,20 @@ export type InstanceMod = {
 /**  Supported mod loader ecosystems. */
 export type LoaderKind = "vantage_core" | "fabric" | "ornithe" | "neo_forge" | "forge" | "quilt" | "vanilla";
 
+export type LocalWorldPlaytimeDto = {
+	name: string,
+	source: string,
+	seconds: number | null,
+};
+
+export type LocalWorldScanDto = {
+	rootsScanned: number,
+	worldsScanned: number,
+	statsFilesScanned: number,
+	totalSeconds: number | null,
+	worlds: LocalWorldPlaytimeDto[],
+};
+
 /**  Minecraft release era used by Preflight Guard and Version filtering. */
 export type McEra = 
 /**  1.7.10 – 1.12.2 (Java 8, OpenGL 2.1 fallback) */
@@ -275,6 +298,59 @@ export type PerformancePresetStatus = {
 	preset: string,
 	active: boolean,
 	mods: PerformancePresetMod[],
+};
+
+export type PlaytimeProfileDto = {
+	profileId: string,
+	name: string,
+	mcVersion: string,
+	seconds: number | null,
+	frames: number,
+	sessionCount: number,
+	lastSessionAt: number,
+};
+
+export type PlaytimeSessionDto = {
+	profileId: string,
+	profileName: string,
+	finishedAt: number,
+	seconds: number | null,
+	frames: number,
+	avgFps: number | null,
+};
+
+export type PlaytimeStatsDto = PlaytimeStatsDto_Serialize | PlaytimeStatsDto_Deserialize;
+
+export type PlaytimeStatsDto_Deserialize = {
+	totalSeconds: number | null,
+	totalFrames: number,
+	sessionCount: number,
+	profileCount: number,
+	averageSessionSeconds: number | null,
+	longestSessionSeconds: number | null,
+	mostPlayedProfileId?: string | null,
+	mostPlayedProfileName?: string | null,
+	firstSessionAt?: number | null,
+	lastSessionAt?: number | null,
+	profiles: PlaytimeProfileDto[],
+	recentSessions: PlaytimeSessionDto[],
+	activity: DailyPlaytimeDto[],
+};
+
+export type PlaytimeStatsDto_Serialize = {
+	totalSeconds: number | null,
+	totalFrames: number,
+	sessionCount: number,
+	profileCount: number,
+	averageSessionSeconds: number | null,
+	longestSessionSeconds: number | null,
+	mostPlayedProfileId: string | null,
+	mostPlayedProfileName: string | null,
+	firstSessionAt: number | null,
+	lastSessionAt: number | null,
+	profiles: PlaytimeProfileDto[],
+	recentSessions: PlaytimeSessionDto[],
+	activity: DailyPlaytimeDto[],
 };
 
 export type PreflightCheck = {

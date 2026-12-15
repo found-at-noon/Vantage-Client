@@ -32,6 +32,7 @@ vantage-diagnostics.workspace = true
 vantage-downloader.workspace = true
 vantage-ipc.workspace = true
 vantage-java.workspace = true
+vantage-playtime.workspace = true
 vantage-launch.workspace = true
 vantage-loaders.workspace = true
 vantage-mods.workspace = true

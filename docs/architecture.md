@@ -15,6 +15,7 @@
   - `vantage-diagnostics` — Crash Doctor signature matching over JVM logs, exit-code diagnosis and the safe repair kinds (raise heap, disable a mod); guidance-only signatures never expose a fake button.
   - `vantage-snapshots` — Time-Machine SQLite snapshots: profile + HUD JSON, instance config text files and content-addressed SHA-1 mod-JAR blobs with rollback.
   - `vantage-ipc` — Local Unix domain socket / Windows named pipe protocol with per-launch random nonce.
+  - `vantage-playtime` — Local playtime aggregation from sampled sessions plus explicit singleplayer world-stat scanning (no network/DB deps).
 - **Layer 2 (Domain Engines):**
   - `vantage-versions` (`core`, `downloader`) — Piston Meta v2, era classification, asset index & rules.
   - `vantage-java` (`core`, `downloader`) — Isolated Adoptium Temurin JREs (Java 8/17/21+), system discovery, GC presets.
@@ -46,6 +47,7 @@
 - **Screens:**
   - `Home`: full-bleed era-keyed hero backdrop, `48px` display title, Preflight Guard strip, split Launch CTA, conditional Crash Doctor banner, 5-up last-session tiles (average FPS, 1% low, peak FPS, frames, sampled time from the local agent), 3-up 16:9 profile cards, server-address copy strip.
   - `Versions`: era filter chips, 3-column (2-column compact) 16:9 release catalogue + pagination, sticky `360px` detail inspector (`Overview` / `Mods` / `Snapshots` / `Share`).
+  - `Stats`: lifetime frame-sampled active playtime, session totals, tracked-since date, 30-day activity chart, per-profile playtime meters, recent sessions and an explicit manual local-world singleplayer estimate. Uninstall preserves tracked playtime; custom profile deletion removes it.
   - `HUD Studio`: 16:9 magnetic snap canvas (`8px` grid, 9-point anchors) + `360px` sectioned inspector (`Modules` / `Style` / `Auto-Profiles`). Saving writes `hud-layout.json` for the in-game FPS widget; other widgets are preview-only.
   - `Console`: live JVM stdout/stderr replay (`recent_logs` + `game://log`), pinned Crash Doctor surface with the real RAM repair or a mod picker, default redacted log copy.
   - `Settings`: grouped `208px` left sidebar + `720px` single-column form (Memory persisted via `set_profile_ram`, Temurin runtimes, Reduce Animations, Time-Machine, Privacy, About).
@@ -71,6 +73,8 @@
 | `crash_signatures` / `analyze_log` | Crash Doctor ruleset, repair kind and signature matching. |
 | `apply_crash_fix` | Snapshots the crashed profile, then raises RAM or disables a chosen mod. |
 | `last_session_stats` | Last measured FPS summary for a profile (local agent only). |
+| `playtime_stats` | Lifetime frame-sampled playtime totals, per-profile breakdown, 30-day activity and recent sessions. |
+| `scan_local_worlds` | Explicit manual scan of local singleplayer world stats into a separate estimate. |
 | `redact_log` | One-click scrubbing before a log leaves the host. |
 | `hud_layout` / `sync_hud_layout` / `hud_sync_status` | HUD Studio ↔ in-game bridge contract. |
 | `create_snapshot` / `list_snapshots` / `restore_snapshot` | Time-Machine capture and rollback (profile, HUD, instance configs and mods). |
@@ -95,7 +99,7 @@ Events: `download://progress`, `game://log`, `game://state`, `game://diagnosis` 
 - `tools/vantage-agent` is a small Java agent built by `cargo xtask agent` (needs a JDK 17+ and downloads Apache ASM with a SHA-1 check). The built JAR lands in `apps/desktop/src-tauri/resources/` and is bundled as a Tauri resource; `*.jar` is git-ignored, so it is never committed.
 - The agent instruments two stable library calls instead of Minecraft classes, so it needs no per-version mappings: LWJGL 2 `org.lwjgl.opengl.Display.update()` and LWJGL 3 `org.lwjgl.glfw.GLFW.glfwSwapBuffers(long)`. Both run once per presented frame on the render thread.
 - It keeps a millisecond histogram, ignores gaps longer than 1 s (loading, alt-tab), and writes average FPS, 1% low (mean of the slowest 1% of sampled frame times), peak FPS (best 1-second window), frames and sampled seconds. The flusher checkpoints every 5 s; the shutdown hook writes the final summary, so a force-killed session keeps its last checkpoint. Fewer than 120 sampled frames or under 2 s records nothing.
-- `vantage-desktop` validates the JSON, inserts it into the `session_stats` table (newest 20 per profile) and exposes `last_session_stats`. Home shows the latest values for the active profile and states that they were measured locally. Nothing is uploaded.
+- `vantage-desktop` validates the JSON and inserts it into the `session_stats` table with full history retained (no row pruning). It exposes `last_session_stats` for Home and `playtime_stats` for the Stats screen, which aggregates the complete history into lifetime frame-sampled active playtime, per-profile totals, a 30-day activity chart and recent sessions. The metric is labeled as frame-sampled active time: menus and AFK count while frames still render, gaps over 1 second are excluded, and only Vantage launches are included. Uninstalling a profile keeps its tracked playtime; deleting a custom profile removes it. `scan_local_worlds` performs an explicit, local-only scan of `saves/*/stats/*.json` in Vantage instances and the official `.minecraft` folder, matching saved account UUIDs (with a longest-player fallback), and reports a separate "Local world estimate" that can include old singleplayer sessions from other launchers but excludes multiplayer. Nothing is uploaded.
 
 ## 6. Renderer Selection (OpenGL / Vulkan)
 

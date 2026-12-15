@@ -6,8 +6,10 @@ import type {
   HudSyncStatus,
   HudWidget,
   LoaderKind,
+  LocalWorldScan,
   LogLine,
   McEra,
+  PlaytimeStats,
   PreflightReport,
   ProfileSummary,
   VersionRow,
@@ -328,4 +330,95 @@ export const hudSync: HudSyncStatus = {
   authenticated: false,
   acceptedWidgets: 0,
   lastMessageBytes: 0,
+};
+
+const previewNow = Math.floor(Date.now() / 1000);
+const previewDay = (offset: number): string => {
+  const date = new Date();
+  date.setUTCDate(date.getUTCDate() + offset);
+  return date.toISOString().slice(0, 10);
+};
+
+export const playtimeStats: PlaytimeStats = {
+  totalSeconds: 51_540,
+  totalFrames: 3_820_000,
+  sessionCount: 18,
+  profileCount: 3,
+  averageSessionSeconds: 2863.3,
+  longestSessionSeconds: 7200,
+  mostPlayedProfileId: "smp-1214",
+  mostPlayedProfileName: "Performance 1.21.11 Fabric",
+  firstSessionAt: previewNow - 86_400 * 20,
+  lastSessionAt: previewNow - 3600,
+  profiles: [
+    {
+      profileId: "smp-1214",
+      name: "Performance 1.21.11 Fabric",
+      mcVersion: "1.21.11",
+      seconds: 33_840,
+      frames: 2_120_000,
+      sessionCount: 7,
+      lastSessionAt: previewNow - 3600,
+    },
+    {
+      profileId: "hypixel-189",
+      name: "Hypixel 1.8.9 PvP",
+      mcVersion: "1.8.9",
+      seconds: 12_300,
+      frames: 1_100_000,
+      sessionCount: 9,
+      lastSessionAt: previewNow - 172_800,
+    },
+    {
+      profileId: "vanilla-204",
+      name: "Vanilla+ 1.20.4",
+      mcVersion: "1.20.4",
+      seconds: 5400,
+      frames: 600_000,
+      sessionCount: 2,
+      lastSessionAt: previewNow - 432_000,
+    },
+  ],
+  recentSessions: [
+    {
+      profileId: "smp-1214",
+      profileName: "Performance 1.21.11 Fabric",
+      finishedAt: previewNow - 3600,
+      seconds: 7200,
+      frames: 540_000,
+      avgFps: 187.4,
+    },
+    {
+      profileId: "hypixel-189",
+      profileName: "Hypixel 1.8.9 PvP",
+      finishedAt: previewNow - 172_800,
+      seconds: 2400,
+      frames: 210_000,
+      avgFps: 312.8,
+    },
+    {
+      profileId: "smp-1214",
+      profileName: "Performance 1.21.11 Fabric",
+      finishedAt: previewNow - 259_200,
+      seconds: 4800,
+      frames: 360_000,
+      avgFps: 192.1,
+    },
+  ],
+  activity: Array.from({ length: 30 }, (_, index) => ({
+    day: previewDay(index - 29),
+    seconds: index % 4 === 0 ? 0 : [0, 320, 760, 1400, 2100, 2900][index % 6] ?? 0,
+  })),
+};
+
+export const localWorldScan: LocalWorldScan = {
+  rootsScanned: 2,
+  worldsScanned: 3,
+  statsFilesScanned: 3,
+  totalSeconds: 18_300,
+  worlds: [
+    { name: "Survival", source: "Performance 1.21.11 Fabric", seconds: 9600 },
+    { name: "Creative Build", source: "Official launcher", seconds: 6000 },
+    { name: "Old 1.8.9 World", source: "Hypixel 1.8.9 PvP", seconds: 2700 },
+  ],
 };

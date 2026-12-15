@@ -179,7 +179,7 @@ export function ProfilesPanel({
                   </div>
                   <div className="row-sub">
                     {pending.readyMade
-                      ? "Removes this profile's instance files, snapshots and measured session stats. The Vantage profile stays listed so you can launch and reinstall it later."
+                      ? "Removes this profile's instance files and snapshots. The Vantage profile and its tracked playtime stay listed so you can launch and reinstall it later."
                       : "Removes its instance files, snapshots and measured session stats. This cannot be undone."}
                   </div>
                 </div>

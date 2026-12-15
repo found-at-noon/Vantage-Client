@@ -1,7 +1,7 @@
 {
   "project": "vantage-client",
   "stage": "alpha",
-  "updated": "2026-12-14",
+  "updated": "2026-12-15",
   "features": [
     {
       "id": "launch-vanilla",
@@ -27,7 +27,7 @@
       "id": "profiles",
       "name": "Local profiles and accounts",
       "status": "shipped",
-      "note": "SQLite profiles and offline accounts in %APPDATA%\\Vantage. No account required to launch. Versions & Profiles lists profiles in separate Vantage profiles and My profiles tabs with active selection and per-version profile chips. The ready-made Performance 1.21.11 Fabric profile automatically installs the Sodium + Polydium Vulkan stack on launch; older 1.21.4 SMP rows upgrade and rename in place. Ready-made Vantage profiles cannot be deleted; Uninstall removes their instance files, snapshots and session stats while keeping the profile so it can be launched and reinstalled later. Custom profiles use confirmed deletion. Both actions are blocked while a session runs.",
+      "note": "SQLite profiles and offline accounts in %APPDATA%\\Vantage. No account required to launch. Versions & Profiles lists profiles in separate Vantage profiles and My profiles tabs with active selection and per-version profile chips. The ready-made Performance 1.21.11 Fabric profile automatically installs the Sodium + Polydium Vulkan stack on launch; older 1.21.4 SMP rows upgrade and rename in place. Ready-made Vantage profiles cannot be deleted; Uninstall removes their instance files and snapshots while keeping the profile and its tracked playtime so it can be launched and reinstalled later. Custom profiles use confirmed deletion. Both actions are blocked while a session runs.",
       "evidence": {
         "paths": [
           "crates/vantage-store",
@@ -52,7 +52,7 @@
       "id": "session-stats",
       "name": "Last-session performance stats",
       "status": "shipped",
-      "note": "A local Java agent instruments LWJGL 2/3 buffer swaps and writes average FPS, 1% low, peak FPS, frames and sampled time next to the instance. The launcher stores the summary in SQLite and shows it on Home; nothing leaves the machine. Sessions with no rendered frames record nothing, and force-killed sessions keep the last 5-second checkpoint. Verified on 1.8.9 and 1.21.4.",
+      "note": "A local Java agent instruments LWJGL 2/3 buffer swaps and Vulkan present hooks, writing average FPS, 1% low, peak FPS, frames and sampled time next to the instance. The launcher stores every summary in SQLite with full history (no 20-row prune) and shows the latest values on Home; nothing leaves the machine. Sessions with no rendered frames record nothing, and force-killed sessions keep the last 5-second checkpoint. Verified on 1.8.9 and 1.21.4.",
       "evidence": {
         "paths": [
           "tools/vantage-agent",
@@ -61,6 +61,21 @@
           "apps/desktop/src/screens/HomeScreen.tsx"
         ],
         "bindings": ["lastSessionStats"]
+      }
+    },
+    {
+      "id": "playtime-stats",
+      "name": "Playtime statistics",
+      "status": "shipped",
+      "note": "A Stats screen aggregates the full local session history into lifetime frame-sampled active playtime, session count, average and longest session, tracked-since date, most-played profile, per-profile playtime with share meters, a 30-day activity chart and recent sessions. The metric is explicitly labeled active frame-sampled time: menus and AFK count while frames render, stalls over 1 second are excluded, and only Vantage launches are included. Uninstall keeps tracked playtime. An explicit manual Scan local worlds button reads local singleplayer saves/*/stats/*.json from Vantage instances and .minecraft for saved account UUIDs, labeled as a separate local-world estimate that can include other launchers but excludes multiplayer. Zero telemetry.",
+      "evidence": {
+        "paths": [
+          "crates/vantage-playtime",
+          "crates/vantage-store",
+          "apps/desktop/src/screens/StatsScreen.tsx",
+          "apps/desktop/src/components/TopHeader.tsx"
+        ],
+        "bindings": ["playtimeStats", "scanLocalWorlds"]
       }
     },
     {
