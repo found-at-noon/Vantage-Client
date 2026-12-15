@@ -10,16 +10,17 @@ import dev.vantage.agent.asm.MethodVisitor;
 import dev.vantage.agent.asm.Opcodes;
 
 /**
- * Adds a single {@code FrameCounters.hit()} call to the frame-present call of
- * each LWJGL generation:
+ * Adds a single {@code FrameCounters.hit()} call to the per-frame present call
+ * of each renderer:
  *
  * <ul>
  *   <li>LWJGL 2 (Minecraft 1.8.9): {@code org.lwjgl.opengl.Display.update()}</li>
  *   <li>LWJGL 3 (1.13+): {@code org.lwjgl.glfw.GLFW.glfwSwapBuffers(long)}</li>
+ *   <li>VulkanMod: {@code net.vulkanmod.vulkan.Renderer.endFrame()}</li>
+ *   <li>Polydium: {@code org.polyfrost.polydium.client.perf.FramePath.frameSubmitted()}</li>
  * </ul>
  *
- * Instrumenting these stable library methods avoids per-version Minecraft
- * mappings. Both calls run on the render thread and happen once per frame.
+ * Instrumenting stable present methods avoids per-version Minecraft mappings.
  */
 public final class SwapTransformer implements ClassFileTransformer {
     private final boolean hud;
@@ -34,7 +35,39 @@ public final class SwapTransformer implements ClassFileTransformer {
 
     private static final String GLFW = "org/lwjgl/glfw/GLFW";
     private static final String DISPLAY = "org/lwjgl/opengl/Display";
+    private static final String VULKANMOD_RENDERER = "net/vulkanmod/vulkan/Renderer";
+    private static final String POLYDIUM_FRAMEPATH =
+            "org/polyfrost/polydium/client/perf/FramePath";
     private static final String COUNTER = "dev/vantage/agent/FrameCounters";
+    private static final String BRIDGE = "dev/vantage/agent/HudBridge";
+
+    private enum Site {
+        GLFW_SWAP,
+        DISPLAY_UPDATE,
+        VULKAN_FRAME
+    }
+
+    private static Site siteFor(String className, String name, String descriptor) {
+        if (GLFW.equals(className)
+                && "glfwSwapBuffers".equals(name)
+                && "(J)V".equals(descriptor)) {
+            return Site.GLFW_SWAP;
+        }
+        if (DISPLAY.equals(className) && "update".equals(name) && "()V".equals(descriptor)) {
+            return Site.DISPLAY_UPDATE;
+        }
+        if (VULKANMOD_RENDERER.equals(className)
+                && "endFrame".equals(name)
+                && "()V".equals(descriptor)) {
+            return Site.VULKAN_FRAME;
+        }
+        if (POLYDIUM_FRAMEPATH.equals(className)
+                && "frameSubmitted".equals(name)
+                && "()V".equals(descriptor)) {
+            return Site.VULKAN_FRAME;
+        }
+        return null;
+    }
 
     @Override
     public byte[] transform(
@@ -43,13 +76,15 @@ public final class SwapTransformer implements ClassFileTransformer {
             Class<?> classBeingRedefined,
             ProtectionDomain protectionDomain,
             byte[] classfileBuffer) {
-        if (!GLFW.equals(className) && !DISPLAY.equals(className)) {
+        if (!GLFW.equals(className)
+                && !DISPLAY.equals(className)
+                && !VULKANMOD_RENDERER.equals(className)
+                && !POLYDIUM_FRAMEPATH.equals(className)) {
             return null;
         }
         try {
             ClassReader reader = new ClassReader(classfileBuffer);
             ClassWriter writer = new ClassWriter(reader, ClassWriter.COMPUTE_MAXS);
-            final boolean isGlfw = GLFW.equals(className);
             reader.accept(
                     new ClassVisitor(Opcodes.ASM9, writer) {
                         @Override
@@ -61,7 +96,8 @@ public final class SwapTransformer implements ClassFileTransformer {
                                 String[] exceptions) {
                             MethodVisitor visitor =
                                     super.visitMethod(access, name, descriptor, signature, exceptions);
-                            if (!isFramePresent(name, descriptor)) {
+                            final Site site = siteFor(className, name, descriptor);
+                            if (site == null) {
                                 return visitor;
                             }
                             return new MethodVisitor(Opcodes.ASM9, visitor) {
@@ -70,44 +106,48 @@ public final class SwapTransformer implements ClassFileTransformer {
                                     super.visitCode();
                                     super.visitMethodInsn(
                                             Opcodes.INVOKESTATIC, COUNTER, "hit", "()V", false);
-                                    if (hud) {
-                                        if (isGlfw) {
-                                            super.visitVarInsn(Opcodes.LLOAD, 0);
-                                            super.visitIntInsn(Opcodes.SIPUSH, 344);
-                                            super.visitMethodInsn(
-                                                    Opcodes.INVOKESTATIC,
-                                                    "org/lwjgl/glfw/GLFW",
-                                                    "glfwGetKey",
-                                                    "(JI)I",
-                                                    false);
-                                            super.visitMethodInsn(
-                                                    Opcodes.INVOKESTATIC,
-                                                    "dev/vantage/agent/HudBridge",
-                                                    "keyHeld",
-                                                    "(I)V",
-                                                    false);
-                                        } else {
-                                            super.visitIntInsn(Opcodes.SIPUSH, 42);
-                                            super.visitMethodInsn(
-                                                    Opcodes.INVOKESTATIC,
-                                                    "org/lwjgl/input/Keyboard",
-                                                    "isKeyDown",
-                                                    "(I)Z",
-                                                    false);
-                                            super.visitMethodInsn(
-                                                    Opcodes.INVOKESTATIC,
-                                                    "dev/vantage/agent/HudBridge",
-                                                    "keyHeld",
-                                                    "(Z)V",
-                                                    false);
-                                        }
+                                    // Vulkan present hooks have no OpenGL window handle to
+                                    // poll; they feed FPS stats only. The OpenGL HUD overlay
+                                    // is drawn from the GLFW/LWJGL present hooks.
+                                    if (!hud || site == Site.VULKAN_FRAME) {
+                                        return;
+                                    }
+                                    if (site == Site.DISPLAY_UPDATE) {
+                                        super.visitIntInsn(Opcodes.SIPUSH, 42);
                                         super.visitMethodInsn(
                                                 Opcodes.INVOKESTATIC,
-                                                "dev/vantage/agent/HudBridge",
-                                                "frame",
-                                                "()V",
+                                                "org/lwjgl/input/Keyboard",
+                                                "isKeyDown",
+                                                "(I)Z",
+                                                false);
+                                        super.visitMethodInsn(
+                                                Opcodes.INVOKESTATIC,
+                                                BRIDGE,
+                                                "keyHeld",
+                                                "(Z)V",
+                                                false);
+                                    } else {
+                                        super.visitVarInsn(Opcodes.LLOAD, 0);
+                                        super.visitIntInsn(Opcodes.SIPUSH, 344);
+                                        super.visitMethodInsn(
+                                                Opcodes.INVOKESTATIC,
+                                                GLFW,
+                                                "glfwGetKey",
+                                                "(JI)I",
+                                                false);
+                                        super.visitMethodInsn(
+                                                Opcodes.INVOKESTATIC,
+                                                BRIDGE,
+                                                "keyHeld",
+                                                "(I)V",
                                                 false);
                                     }
+                                    super.visitMethodInsn(
+                                            Opcodes.INVOKESTATIC,
+                                            BRIDGE,
+                                            "frame",
+                                            "()V",
+                                            false);
                                 }
                             };
                         }
@@ -124,10 +164,5 @@ public final class SwapTransformer implements ClassFileTransformer {
             // A broken transform must never stop the game from booting.
             return null;
         }
-    }
-
-    private static boolean isFramePresent(String name, String descriptor) {
-        return ("glfwSwapBuffers".equals(name) && "(J)V".equals(descriptor))
-                || ("update".equals(name) && "()V".equals(descriptor));
     }
 }

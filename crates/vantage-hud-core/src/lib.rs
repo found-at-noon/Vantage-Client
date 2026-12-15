@@ -45,12 +45,14 @@ pub fn make_anchor_update(widget_id: impl Into<String>, anchor: Anchor9) -> HudI
 struct HudState {
     widget: Option<FpsWidget>,
     renderer: Option<Renderer>,
+    renderer_attempted: bool,
     configured: bool,
 }
 
 static HUD: Mutex<HudState> = Mutex::new(HudState {
     widget: None,
     renderer: None,
+    renderer_attempted: false,
     configured: false,
 });
 
@@ -98,7 +100,8 @@ pub extern "system" fn Java_dev_vantage_agent_HudBridge_nativeFrame(
     let Ok(mut state) = HUD.lock() else {
         return;
     };
-    if state.renderer.is_none() {
+    if !state.renderer_attempted {
+        state.renderer_attempted = true;
         state.renderer = Renderer::init();
         if state.renderer.is_none() && std::env::var_os("VANTAGE_HUD_DEBUG").is_some() {
             eprintln!("[Vantage HUD] renderer init failed");

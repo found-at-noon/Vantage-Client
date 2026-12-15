@@ -205,7 +205,7 @@
       "id": "in-game-hud",
       "name": "In-game HUD (Right Shift)",
       "status": "partial",
-      "note": "vantage-hud-core is a JNI/OpenGL renderer that draws the FPS widget from the saved layout (anchor, offset, scale, opacity, token colors, built-in 5x7 font) via an OpenGL 2.1 legacy path and an OpenGL 3.2+ core shader/VAO path. The frame agent (with relocated ASM and boot-only bridge classes) injects it into LWJGL 2 Display.update and LWJGL 3 GLFW.glfwSwapBuffers on all loaders; Right Shift toggles visibility. Verified on vanilla 1.8.9 and 1.21.4, Fabric 1.21.4 (OpenGL) and NeoForge 21.4.161. VulkanMod's present path is not hooked yet, layout sync uses hud-layout.json rather than named-pipe IPC, and only the FPS widget is rendered.",
+      "note": "vantage-hud-core is a JNI/OpenGL renderer that draws the FPS widget from the saved layout (anchor, offset, scale, opacity, token colors, built-in 5x7 font) via an OpenGL 2.1 legacy path and an OpenGL 3.2+ core shader/VAO path. The frame agent (with relocated ASM and boot-only bridge classes) injects it into LWJGL 2 Display.update and LWJGL 3 GLFW.glfwSwapBuffers on all loaders; Right Shift toggles visibility. VulkanMod and Polydium present hooks feed session FPS stats, but the OpenGL HUD overlay still requires an OpenGL present (Vulkan HUD rendering pending). Verified on vanilla 1.8.9 and 1.21.4, Fabric 1.21.4 OpenGL, VulkanMod 0.5.6 stats only, and NeoForge 21.4.161. Layout sync uses hud-layout.json rather than named-pipe IPC, and only the FPS widget is rendered.",
       "evidence": {
         "paths": [
           "crates/vantage-hud-core",
