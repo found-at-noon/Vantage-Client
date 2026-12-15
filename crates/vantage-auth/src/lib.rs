@@ -1,7 +1,11 @@
 #![allow(clippy::missing_errors_doc, clippy::must_use_candidate)]
 
 use std::fmt::Write as _;
+use std::io::Cursor;
+use std::time::Duration;
 
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use vantage_core::UiError;
@@ -21,6 +25,9 @@ const XSTS_URL: &str = "https://xsts.auth.xboxlive.com/xsts/authorize";
 const MC_LOGIN_URL: &str = "https://api.minecraftservices.com/authentication/login_with_xbox";
 const MC_ENTITLEMENTS_URL: &str = "https://api.minecraftservices.com/entitlements/mcstore";
 const MC_PROFILE_URL: &str = "https://api.minecraftservices.com/minecraft/profile";
+const SESSION_PROFILE_URL: &str = "https://sessionserver.mojang.com/session/minecraft/profile/";
+const MAX_SKIN_BYTES: usize = 1024 * 1024;
+const SKIN_HOST: &str = "textures.minecraft.net";
 
 #[derive(Debug, Error)]
 pub enum Error {
@@ -46,6 +53,8 @@ pub enum Error {
     NoMinecraft,
     #[error("No saved Microsoft session for this account — sign in again")]
     NoSession,
+    #[error("Minecraft skin could not be read: {0}")]
+    Skin(String),
 }
 
 impl From<Error> for UiError {
@@ -142,6 +151,34 @@ struct McLoginResponse {
 struct McProfile {
     id: String,
     name: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct SessionProfile {
+    #[serde(default)]
+    properties: Vec<ProfileProperty>,
+}
+
+#[derive(Debug, Deserialize)]
+struct ProfileProperty {
+    name: String,
+    value: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct TexturePayload {
+    textures: Option<TextureMap>,
+}
+
+#[derive(Debug, Deserialize)]
+struct TextureMap {
+    #[serde(rename = "SKIN")]
+    skin: Option<TextureRef>,
+}
+
+#[derive(Debug, Deserialize)]
+struct TextureRef {
+    url: String,
 }
 
 fn form_body(pairs: &[(&str, &str)]) -> String {
@@ -440,6 +477,222 @@ pub async fn minecraft_access_token(account_uuid: &str) -> Result<String, Error>
     minecraft_login(&client, &uhs, &xsts).await
 }
 
+fn normalize_account_id(account_uuid: &str) -> Result<String, Error> {
+    let id: String = account_uuid.chars().filter(|ch| *ch != '-').collect();
+    if id.len() != 32 || !id.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return Err(Error::Skin("invalid account id".to_owned()));
+    }
+    Ok(id)
+}
+
+fn validated_skin_url(raw: &str) -> Result<String, Error> {
+    let mut url =
+        reqwest::Url::parse(raw).map_err(|err| Error::Skin(format!("invalid skin URL: {err}")))?;
+    if url.host_str() != Some(SKIN_HOST)
+        || url.port().is_some()
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || !url.path().starts_with("/texture/")
+    {
+        return Err(Error::Skin("unexpected skin URL".to_owned()));
+    }
+    if url.scheme() == "http" {
+        url.set_scheme("https")
+            .map_err(|()| Error::Skin("could not upgrade skin URL".to_owned()))?;
+    }
+    if url.scheme() != "https" {
+        return Err(Error::Skin("unexpected skin URL scheme".to_owned()));
+    }
+    Ok(url.to_string())
+}
+
+fn skin_url_from_profile(profile: &SessionProfile) -> Result<Option<String>, Error> {
+    let Some(property) = profile
+        .properties
+        .iter()
+        .find(|property| property.name == "textures")
+    else {
+        return Ok(None);
+    };
+    let decoded = STANDARD
+        .decode(property.value.as_bytes())
+        .map_err(|err| Error::Skin(format!("texture payload base64: {err}")))?;
+    let payload: TexturePayload = serde_json::from_slice(&decoded)
+        .map_err(|err| Error::Skin(format!("texture payload JSON: {err}")))?;
+    let Some(skin) = payload.textures.and_then(|textures| textures.skin) else {
+        return Ok(None);
+    };
+    validated_skin_url(&skin.url).map(Some)
+}
+
+/// Fetches the account's current Minecraft skin and returns an 8x8 face PNG
+/// with the hat layer composited over the base face.
+pub async fn fetch_skin_face(account_uuid: &str) -> Result<Option<Vec<u8>>, Error> {
+    let id = normalize_account_id(account_uuid)?;
+    let client = client()?;
+    let profile_response = client
+        .get(format!("{SESSION_PROFILE_URL}{id}"))
+        .timeout(Duration::from_secs(10))
+        .send()
+        .await
+        .map_err(|err| Error::Http(err.to_string()))?;
+    let status = profile_response.status();
+    if matches!(
+        status,
+        reqwest::StatusCode::NO_CONTENT | reqwest::StatusCode::NOT_FOUND
+    ) {
+        return Ok(None);
+    }
+    if !status.is_success() {
+        return Err(Error::Http(format!("profile HTTP {status}")));
+    }
+    let profile: SessionProfile = profile_response
+        .json()
+        .await
+        .map_err(|err| Error::Http(err.to_string()))?;
+    let Some(skin_url) = skin_url_from_profile(&profile)? else {
+        return Ok(None);
+    };
+
+    let skin_response = client
+        .get(&skin_url)
+        .timeout(Duration::from_secs(10))
+        .send()
+        .await
+        .map_err(|err| Error::Http(err.to_string()))?;
+    let status = skin_response.status();
+    if !status.is_success() {
+        return Err(Error::Skin(format!("skin HTTP {status}")));
+    }
+    let max_bytes = u64::try_from(MAX_SKIN_BYTES).unwrap_or(u64::MAX);
+    if skin_response
+        .content_length()
+        .is_some_and(|length| length > max_bytes)
+    {
+        return Err(Error::Skin("skin image is too large".to_owned()));
+    }
+    let bytes = skin_response
+        .bytes()
+        .await
+        .map_err(|err| Error::Http(err.to_string()))?;
+    if bytes.len() > MAX_SKIN_BYTES {
+        return Err(Error::Skin("skin image is too large".to_owned()));
+    }
+    if !bytes.starts_with(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]) {
+        return Err(Error::Skin("skin is not a PNG image".to_owned()));
+    }
+    crop_skin_face(&bytes).map(Some)
+}
+
+/// Wraps cropped face PNG bytes as a data URL the `WebView` can display.
+#[must_use]
+pub fn skin_data_url(face_png: &[u8]) -> String {
+    format!("data:image/png;base64,{}", STANDARD.encode(face_png))
+}
+
+fn composite_over(dst: [u8; 4], src: [u8; 4]) -> [u8; 4] {
+    let sa = u32::from(src[3]);
+    if sa == 0 {
+        return dst;
+    }
+    if sa == 255 {
+        return src;
+    }
+    let da = u32::from(dst[3]);
+    let out_a = sa + (da * (255 - sa) + 127) / 255;
+    if out_a == 0 {
+        return [0, 0, 0, 0];
+    }
+    let denom = 255 * out_a;
+    let channel = |src_channel: u8, dst_channel: u8| -> u8 {
+        let numerator =
+            u32::from(src_channel) * sa * 255 + u32::from(dst_channel) * da * (255 - sa);
+        u8::try_from((numerator + denom / 2) / denom).unwrap_or(u8::MAX)
+    };
+    [
+        channel(src[0], dst[0]),
+        channel(src[1], dst[1]),
+        channel(src[2], dst[2]),
+        u8::try_from(out_a).unwrap_or(u8::MAX),
+    ]
+}
+
+fn read_rgba_pixel(
+    buffer: &[u8],
+    line_size: usize,
+    color: png::ColorType,
+    x: usize,
+    y: usize,
+) -> Result<[u8; 4], Error> {
+    let channels = match color {
+        png::ColorType::Grayscale => 1,
+        png::ColorType::GrayscaleAlpha => 2,
+        png::ColorType::Rgb => 3,
+        png::ColorType::Rgba => 4,
+        png::ColorType::Indexed => {
+            return Err(Error::Skin("unsupported PNG color type".to_owned()));
+        }
+    };
+    let offset = y
+        .checked_mul(line_size)
+        .and_then(|row| row.checked_add(x.checked_mul(channels)?))
+        .ok_or_else(|| Error::Skin("skin pixel out of range".to_owned()))?;
+    let pixel = buffer
+        .get(offset..offset + channels)
+        .ok_or_else(|| Error::Skin("skin pixel out of range".to_owned()))?;
+    match color {
+        png::ColorType::Grayscale => Ok([pixel[0], pixel[0], pixel[0], 255]),
+        png::ColorType::GrayscaleAlpha => Ok([pixel[0], pixel[0], pixel[0], pixel[1]]),
+        png::ColorType::Rgb => Ok([pixel[0], pixel[1], pixel[2], 255]),
+        png::ColorType::Rgba => Ok([pixel[0], pixel[1], pixel[2], pixel[3]]),
+        png::ColorType::Indexed => Err(Error::Skin("unsupported PNG color type".to_owned())),
+    }
+}
+
+fn crop_skin_face(png_bytes: &[u8]) -> Result<Vec<u8>, Error> {
+    let mut decoder = png::Decoder::new(Cursor::new(png_bytes));
+    decoder.set_transformations(png::Transformations::normalize_to_color8());
+    let mut reader = decoder
+        .read_info()
+        .map_err(|err| Error::Skin(format!("invalid skin PNG: {err}")))?;
+    let buffer_size = reader
+        .output_buffer_size()
+        .ok_or_else(|| Error::Skin("skin image is too large".to_owned()))?;
+    let mut buffer = vec![0u8; buffer_size];
+    let frame = reader
+        .next_frame(&mut buffer)
+        .map_err(|err| Error::Skin(format!("could not decode skin PNG: {err}")))?;
+    if frame.width < 64 || frame.height < 32 {
+        return Err(Error::Skin("skin image is smaller than 64x32".to_owned()));
+    }
+
+    let mut pixels = Vec::with_capacity(8 * 8 * 4);
+    for y in 0..8 {
+        for x in 0..8 {
+            let face = read_rgba_pixel(&buffer, frame.line_size, frame.color_type, 8 + x, 8 + y)?;
+            let hat = read_rgba_pixel(&buffer, frame.line_size, frame.color_type, 40 + x, 8 + y)?;
+            pixels.extend_from_slice(&composite_over(face, hat));
+        }
+    }
+
+    let mut out = Vec::new();
+    {
+        let mut encoder = png::Encoder::new(&mut out, 8, 8);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_depth(png::BitDepth::Eight);
+        let mut writer = encoder
+            .write_header()
+            .map_err(|err| Error::Skin(format!("encode face PNG: {err}")))?;
+        writer
+            .write_image_data(&pixels)
+            .map_err(|err| Error::Skin(format!("encode face PNG: {err}")))?;
+        writer
+            .finish()
+            .map_err(|err| Error::Skin(format!("encode face PNG: {err}")))?;
+    }
+    Ok(out)
+}
+
 fn store_refresh_token(account_uuid: &str, refresh_token: &str) -> Result<(), Error> {
     let entry = keyring::Entry::new(KEYRING_SERVICE, &keyring_entry(account_uuid))
         .map_err(|err| Error::Keyring(err.to_string()))?;
@@ -471,9 +724,108 @@ pub fn sign_out(account_uuid: &str) -> Result<(), Error> {
 mod tests {
     use super::*;
 
+    fn encode_rgba_png(width: u32, height: u32, pixels: &[u8]) -> Vec<u8> {
+        let mut out = Vec::new();
+        {
+            let mut encoder = png::Encoder::new(&mut out, width, height);
+            encoder.set_color(png::ColorType::Rgba);
+            encoder.set_depth(png::BitDepth::Eight);
+            let mut writer = encoder
+                .write_header()
+                .unwrap_or_else(|err| panic!("write header: {err}"));
+            writer
+                .write_image_data(pixels)
+                .unwrap_or_else(|err| panic!("write pixels: {err}"));
+            writer
+                .finish()
+                .unwrap_or_else(|err| panic!("finish PNG: {err}"));
+        }
+        out
+    }
+
+    fn decode_rgba_png(png_bytes: &[u8]) -> (u32, u32, Vec<u8>) {
+        let mut decoder = png::Decoder::new(Cursor::new(png_bytes));
+        decoder.set_transformations(png::Transformations::normalize_to_color8());
+        let mut reader = decoder
+            .read_info()
+            .unwrap_or_else(|err| panic!("read info: {err}"));
+        let size = reader
+            .output_buffer_size()
+            .unwrap_or_else(|| panic!("no output buffer size"));
+        let mut buf = vec![0u8; size];
+        let info = reader
+            .next_frame(&mut buf)
+            .unwrap_or_else(|err| panic!("decode frame: {err}"));
+        assert_eq!(info.color_type, png::ColorType::Rgba);
+        (info.width, info.height, buf[..info.buffer_size()].to_vec())
+    }
+
+    fn put_pixel(pixels: &mut [u8], width: usize, x: usize, y: usize, color: [u8; 4]) {
+        let offset = (y * width + x) * 4;
+        pixels[offset..offset + 4].copy_from_slice(&color);
+    }
+
+    fn pixel_at(pixels: &[u8], width: usize, x: usize, y: usize) -> [u8; 4] {
+        let offset = (y * width + x) * 4;
+        [
+            pixels[offset],
+            pixels[offset + 1],
+            pixels[offset + 2],
+            pixels[offset + 3],
+        ]
+    }
+
     #[test]
     fn client_id_is_configured() {
         assert_eq!(CLIENT_ID.len(), 36);
         assert_eq!(keyring_entry("abc"), "msa:abc");
+    }
+
+    #[test]
+    fn crop_skin_face_composites_hat_over_face() {
+        // 64x32 is the legacy skin layout; 64x64 uses the same upper-left layout.
+        let mut skin = vec![0u8; 64 * 32 * 4];
+        for y in 8..16 {
+            for x in 8..16 {
+                put_pixel(&mut skin, 64, x, y, [200, 50, 40, 255]);
+            }
+        }
+        // Opaque hat pixel, then a semi-transparent hat pixel two columns over.
+        put_pixel(&mut skin, 64, 40, 8, [10, 20, 30, 255]);
+        put_pixel(&mut skin, 64, 42, 8, [0, 0, 255, 128]);
+        let png = encode_rgba_png(64, 32, &skin);
+
+        let face_png = crop_skin_face(&png).unwrap_or_else(|err| panic!("crop skin: {err}"));
+        let (width, height, pixels) = decode_rgba_png(&face_png);
+        assert_eq!((width, height), (8, 8));
+        assert_eq!(pixel_at(&pixels, 8, 0, 0), [10, 20, 30, 255]);
+        assert_eq!(pixel_at(&pixels, 8, 1, 0), [200, 50, 40, 255]);
+        assert_eq!(pixel_at(&pixels, 8, 2, 0), [100, 25, 148, 255]);
+        assert!(skin_data_url(&face_png).starts_with("data:image/png;base64,"));
+    }
+
+    #[test]
+    fn crop_skin_face_rejects_too_small_images() {
+        let small = encode_rgba_png(32, 32, &vec![255u8; 32 * 32 * 4]);
+        assert!(matches!(crop_skin_face(&small), Err(Error::Skin(_))));
+    }
+
+    #[test]
+    fn skin_profile_payload_accepts_mojang_textures_host() {
+        let payload =
+            r#"{"textures":{"SKIN":{"url":"http://textures.minecraft.net/texture/abc"}}}"#;
+        let profile = SessionProfile {
+            properties: vec![ProfileProperty {
+                name: "textures".to_owned(),
+                value: STANDARD.encode(payload),
+            }],
+        };
+        let url = skin_url_from_profile(&profile).unwrap_or_else(|err| panic!("parse: {err}"));
+        assert_eq!(
+            url.as_deref(),
+            Some("https://textures.minecraft.net/texture/abc")
+        );
+        assert!(validated_skin_url("https://example.com/texture/abc").is_err());
+        assert!(normalize_account_id("not-a-uuid").is_err());
     }
 }

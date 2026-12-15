@@ -1,6 +1,6 @@
 import * as Popover from "@radix-ui/react-popover";
 import { Check, ChevronDown, Plus, ShieldCheck } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api } from "../lib/ipc";
 import type { AccountSummary, DeviceCodeInfo } from "../lib/types";
 import { Avatar } from "./common";
@@ -23,7 +23,27 @@ export function AccountsMenu({
   const [open, setOpen] = useState(false);
   const [device, setDevice] = useState<DeviceCodeInfo | null>(null);
   const [starting, setStarting] = useState(false);
+  const [skins, setSkins] = useState<Record<string, string | null>>({});
+  const requestedSkins = useRef<Set<string>>(new Set());
   const active = accounts.find((account) => account.active) ?? accounts[0];
+
+  useEffect(() => {
+    for (const account of accounts) {
+      if (account.kind !== "microsoft") continue;
+      if (!account.active && !open) continue;
+      if (requestedSkins.current.has(account.uuid)) continue;
+      requestedSkins.current.add(account.uuid);
+      void api
+        .accountSkin(account.uuid)
+        .then((skin) => {
+          setSkins((current) => ({ ...current, [account.uuid]: skin }));
+        })
+        .catch(() => {
+          requestedSkins.current.delete(account.uuid);
+          setSkins((current) => ({ ...current, [account.uuid]: null }));
+        });
+    }
+  }, [accounts, open]);
 
   useEffect(() => {
     if (!device) return;
@@ -72,7 +92,9 @@ export function AccountsMenu({
     <Popover.Root open={open} onOpenChange={setOpen}>
       <Popover.Trigger asChild>
         <button type="button" className="account-chip" aria-label="Switch account">
-          {active ? <Avatar name={active.name} active size={22} /> : null}
+          {active ? (
+            <Avatar name={active.name} skin={skins[active.uuid]} active size={22} />
+          ) : null}
           <span className="account-chip-name">{active?.name ?? "Add account"}</span>
           <ChevronDown size={12} />
         </button>
@@ -113,7 +135,12 @@ export function AccountsMenu({
                       setOpen(false);
                     }}
                   >
-                    <Avatar name={account.name} active={account.active} size={28} />
+                    <Avatar
+                      name={account.name}
+                      skin={skins[account.uuid]}
+                      active={account.active}
+                      size={28}
+                    />
                     <span className="flex-1 min-w-0">
                       <span className="row-title block truncate">{account.name}</span>
                       <span className="row-sub">

@@ -886,6 +886,81 @@ fn list_accounts() -> Vec<AccountSummary> {
     }
 }
 
+const SKIN_CACHE_TTL_SECS: u64 = 6 * 60 * 60;
+
+fn skin_cache_is_fresh(path: &std::path::Path) -> bool {
+    std::fs::metadata(path)
+        .and_then(|meta| meta.modified())
+        .ok()
+        .and_then(|modified| modified.elapsed().ok())
+        .is_some_and(|age| age.as_secs() < SKIN_CACHE_TTL_SECS)
+}
+
+fn read_skin_cache(path: &std::path::Path) -> Option<Vec<u8>> {
+    let bytes = std::fs::read(path).ok()?;
+    (!bytes.is_empty()).then_some(bytes)
+}
+
+fn write_skin_cache(path: &std::path::Path, bytes: &[u8]) {
+    if let Some(parent) = path.parent() {
+        if let Err(err) = std::fs::create_dir_all(parent) {
+            eprintln!("vantage: could not create skin cache: {err}");
+            return;
+        }
+    }
+    if let Err(err) = std::fs::write(path, bytes) {
+        eprintln!("vantage: could not write skin cache: {err}");
+    }
+}
+
+/// Returns the account's Minecraft face as a PNG data URL (Microsoft accounts
+/// only). Results are cached locally for six hours; stale cache is used if
+/// Mojang's session server is temporarily unreachable.
+#[tauri::command]
+async fn account_skin(uuid: String) -> Result<Option<String>, UiError> {
+    let services = services()?;
+    let accounts = services
+        .store
+        .list_accounts()
+        .map_err(|err| HostError::Storage(err.to_string()))?;
+    let Some(account) = accounts.into_iter().find(|account| account.uuid == uuid) else {
+        return Ok(None);
+    };
+    if account.kind != "microsoft" {
+        return Ok(None);
+    }
+    let id: String = account.uuid.chars().filter(|ch| *ch != '-').collect();
+    if id.len() != 32 || !id.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return Ok(None);
+    }
+
+    let cache = services
+        .paths
+        .root()
+        .join("cache")
+        .join("skins")
+        .join(format!("{id}.png"));
+    if skin_cache_is_fresh(&cache) {
+        if let Some(bytes) = read_skin_cache(&cache) {
+            return Ok(Some(vantage_auth::skin_data_url(&bytes)));
+        }
+    }
+
+    match vantage_auth::fetch_skin_face(&id).await {
+        Ok(Some(face_png)) => {
+            write_skin_cache(&cache, &face_png);
+            Ok(Some(vantage_auth::skin_data_url(&face_png)))
+        }
+        Ok(None) => Ok(None),
+        Err(err) => {
+            if let Some(bytes) = read_skin_cache(&cache) {
+                return Ok(Some(vantage_auth::skin_data_url(&bytes)));
+            }
+            Err(UiError::from(err))
+        }
+    }
+}
+
 #[tauri::command]
 fn list_profiles() -> Vec<ProfileSummary> {
     let Ok(services) = services() else {
@@ -2492,6 +2567,7 @@ pub fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
         .commands(tauri_specta::collect_commands![
             app_info,
             list_accounts,
+            account_skin,
             start_microsoft_login,
             poll_microsoft_login,
             create_offline_account,

@@ -9,6 +9,12 @@ export const commands = {
 	/** Static build + environment metadata for the About and Settings screens. */
 	appInfo: (options?: InvokeOptions) => __TAURI_INVOKE<AppInfo>("app_info", undefined, options),
 	listAccounts: (options?: InvokeOptions) => __TAURI_INVOKE<AccountSummary[]>("list_accounts", undefined, options),
+	/**
+	 * Returns the account's Minecraft face as a PNG data URL (Microsoft accounts
+	 * only). Results are cached locally for six hours; stale cache is used if
+	 * Mojang's session server is temporarily unreachable.
+	 */
+	accountSkin: (uuid: string, options?: InvokeOptions) => __TAURI_INVOKE<string | null>("account_skin", { uuid }, options),
 	startMicrosoftLogin: (options?: InvokeOptions) => __TAURI_INVOKE<DeviceCodeDto>("start_microsoft_login", undefined, options),
 	pollMicrosoftLogin: (options?: InvokeOptions) => __TAURI_INVOKE<AccountSummary | null>("poll_microsoft_login", undefined, options),
 	createOfflineAccount: (uuid: string, name: string, skinHue: number, options?: InvokeOptions) => __TAURI_INVOKE<AccountSummary>("create_offline_account", { uuid, name, skinHue }, options),

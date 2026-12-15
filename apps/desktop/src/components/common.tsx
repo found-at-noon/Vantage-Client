@@ -28,20 +28,30 @@ export function Pill({
 
 export function Avatar({
   name,
+  skin,
   active = true,
   size = 24,
 }: {
   name: string;
+  skin?: string | null;
   active?: boolean;
   size?: number;
 }) {
   return (
     <span
-      className={active ? "avatar-square" : "avatar-square avatar-square--alt"}
+      className={joinClass(
+        "avatar-square",
+        !active && "avatar-square--alt",
+        skin && "avatar-square--skin",
+      )}
       aria-hidden="true"
       style={{ width: size, height: size }}
     >
-      {name.slice(0, 1).toUpperCase()}
+      {skin ? (
+        <img className="avatar-skin" src={skin} alt="" draggable={false} />
+      ) : (
+        name.slice(0, 1).toUpperCase()
+      )}
     </span>
   );
 }

@@ -4033,7 +4033,9 @@ dependencies = [
 name = "vantage-auth"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "keyring",
+ "png",
  "reqwest",
  "serde",
  "serde_json",

@@ -73,6 +73,9 @@ export const api = {
 
   accounts: () => live<AccountSummary[]>(() => commands.listAccounts(), () => fx.accounts),
 
+  accountSkin: (uuid: string) =>
+    live<string | null>(() => commands.accountSkin(uuid), () => null),
+
   startMicrosoftLogin: () =>
     live<DeviceCodeInfo>(
       () => commands.startMicrosoftLogin(),

@@ -756,6 +756,19 @@ a {
   border: 1px solid var(--border-subtle);
 }
 
+.avatar-square--skin {
+  overflow: hidden;
+  border: 1px solid var(--border-subtle);
+  background: var(--surface-active);
+}
+
+.avatar-skin {
+  display: block;
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+}
+
 .divider {
   height: 1px;
   background: var(--border-hairline);
