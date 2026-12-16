@@ -111,10 +111,10 @@ export function StatsScreen({ refreshKey, reduceMotion, onNotify }: Props) {
   const firstTrackedYear =
     stats?.firstSessionAt != null ? new Date(stats.firstSessionAt * 1000).getFullYear() : null;
 
-  const renderServerRow = (server: ServerPlaytime) => {
+  const serverRow = (server: ServerPlaytime) => {
     const share = (server.seconds / maxServerSeconds) * 100;
     return (
-      <div key={server.serverHost} className="playtime-row">
+      <div className="playtime-row">
         <div className="playtime-row-top">
           <div className="min-w-0 flex items-center gap-3">
             <Server size={15} className="world-icon" />
@@ -279,22 +279,37 @@ export function StatsScreen({ refreshKey, reduceMotion, onNotify }: Props) {
             {recentServers.length > 0 ? (
               <>
                 <div className="profile-playtime-list">
-                  {recentServers.map(renderServerRow)}
+                  {recentServers.map((server) => (
+                    <div key={server.serverHost}>{serverRow(server)}</div>
+                  ))}
                   <AnimatePresence initial={false}>
                     {moreServersOpen ? (
                       <motion.div
                         key="more-servers"
                         id="more-servers"
                         className="server-more-list"
-                        initial={reduceMotion ? false : { opacity: 0, y: -4 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        exit={reduceMotion ? undefined : { opacity: 0, y: -4 }}
+                        initial={reduceMotion ? false : { opacity: 0 }}
+                        animate={{ opacity: 1 }}
+                        exit={reduceMotion ? undefined : { opacity: 0 }}
                         transition={{
                           duration: reduceMotion ? 0 : 0.16,
                           ease: [0.16, 1, 0.3, 1],
                         }}
                       >
-                        {additionalServers.map(renderServerRow)}
+                        {additionalServers.map((server, index) => (
+                          <motion.div
+                            key={server.serverHost}
+                            initial={reduceMotion ? false : { opacity: 0, y: -4 }}
+                            animate={{ opacity: 1, y: 0 }}
+                            transition={{
+                              duration: reduceMotion ? 0 : 0.18,
+                              delay: reduceMotion ? 0 : index * 0.035,
+                              ease: [0.16, 1, 0.3, 1],
+                            }}
+                          >
+                            {serverRow(server)}
+                          </motion.div>
+                        ))}
                       </motion.div>
                     ) : null}
                   </AnimatePresence>
