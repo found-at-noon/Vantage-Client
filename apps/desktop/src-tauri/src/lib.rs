@@ -2727,6 +2727,7 @@ fn preflight_mod_check(
     loader: LoaderKind,
     mod_count: u32,
     jars: &[String],
+    scan: Option<&vantage_mods::ModScan>,
 ) -> (CheckState, String) {
     let mut issues: Vec<String> = Vec::new();
     if matches!(loader, LoaderKind::Vanilla | LoaderKind::VantageCore) && !jars.is_empty() {
@@ -2774,6 +2775,19 @@ fn preflight_mod_check(
     if has_vulkanmod && has_polydium {
         issues
             .push("VulkanMod conflicts with Polydium — keep only one Vulkan renderer.".to_owned());
+    }
+    if let Some(scan) = scan {
+        for issue in scan.issues.iter().take(6) {
+            if !issues.contains(&issue.message) {
+                issues.push(issue.message.clone());
+            }
+        }
+        if scan.issues.len() > 6 {
+            issues.push(format!(
+                "and {} more mod metadata issues",
+                scan.issues.len() - 6
+            ));
+        }
     }
     if !issues.is_empty() {
         (CheckState::Error, issues.join(" · "))
@@ -2896,7 +2910,8 @@ fn preflight_for(
     });
 
     let jars = mods_dir.map_or_else(Vec::new, enabled_jars);
-    let (mod_state, mod_detail) = preflight_mod_check(loader, mod_count, &jars);
+    let scan = mods_dir.map(vantage_mods::scan_mods);
+    let (mod_state, mod_detail) = preflight_mod_check(loader, mod_count, &jars, scan.as_ref());
     checks.push(PreflightCheck {
         id: "mods".to_owned(),
         label: "Mod resolution".to_owned(),
@@ -3747,6 +3762,29 @@ mod tests {
             0,
         );
         assert!(!quilt.can_launch);
+    }
+
+    #[test]
+    fn preflight_surfaces_mod_metadata_issues() {
+        let scan = vantage_mods::ModScan {
+            mods: Vec::new(),
+            issues: vec![vantage_mods::ModIssue {
+                kind: vantage_mods::ModIssueKind::MissingDependency,
+                dependent: "sodium-extra.jar".to_owned(),
+                other: "cloth-config".to_owned(),
+                message: "Sodium Extra (sodium-extra) requires cloth-config (not installed)"
+                    .to_owned(),
+            }],
+        };
+        let (state, detail) = preflight_mod_check(
+            LoaderKind::Fabric,
+            1,
+            &["sodium-extra.jar".to_owned()],
+            Some(&scan),
+        );
+        assert_eq!(state, CheckState::Error);
+        assert!(detail.contains("Sodium Extra"));
+        assert!(detail.contains("cloth-config"));
     }
 
     #[test]

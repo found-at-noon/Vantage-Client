@@ -121,7 +121,7 @@
       "id": "preflight",
       "name": "Preflight Guard",
       "status": "partial",
-      "note": "Era-aware Java mapping, runtime/heap checks and instance mod conflict validation are real: duplicate mod families, OptiFine + Sodium/Embeddium/Rubidium, VulkanMod + Polydium, mods on vanilla profiles, unsupported loaders and NeoForge version gates block launch. Reading mod metadata for dependency resolution is not implemented.",
+      "note": "Era-aware Java mapping, runtime/heap checks and instance mod conflict validation are real: duplicate mod families, OptiFine + Sodium/Embeddium/Rubidium, VulkanMod + Polydium, mods on vanilla profiles, unsupported loaders and NeoForge version gates block launch. Mod JAR metadata is scanned for Fabric/Quilt JSON, Forge/NeoForge TOML and legacy mcmod.info: nested Fabric API modules are recognized as providers, missing required dependencies and duplicate mod IDs are reported, and declared breaks are checked with version constraints. Required dependency version-range incompatibility is not yet solved automatically, and no dependency jars are downloaded automatically.",
       "evidence": {
         "paths": ["crates/vantage-java", "crates/vantage-loaders"],
         "bindings": ["preflight"]
@@ -131,7 +131,7 @@
       "id": "crash-doctor",
       "name": "Crash Doctor",
       "status": "partial",
-      "note": "Signatures and exit-code diagnosis are real. Repairs run on the crashed profile and snapshot first: heap OOM raises allocated RAM, mixin conflicts move a chosen mod to mods-disabled. Missing-dependency, Java and driver signatures stay guidance-only.",
+      "note": "Signatures and exit-code diagnosis are real. Repairs run on the crashed profile and snapshot first: heap OOM raises allocated RAM, mixin conflicts move a chosen mod to mods-disabled. Missing-dependency, Java and driver signatures stay guidance-only; missing-dependency guidance now points to Preflight's mod metadata scan and covers Fabric/Forge/NeoForge resolution errors.",
       "evidence": {
         "paths": ["crates/vantage-diagnostics"],
         "bindings": ["crashSignatures", "analyzeLog", "gameDiagnosis"]
@@ -141,7 +141,7 @@
       "id": "hud-studio",
       "name": "HUD Studio (desktop)",
       "status": "partial",
-      "note": "8px snap grid, 9-point anchors, local layout persistence, live authenticated named-pipe IPC sync to a running game (with hud-layout.json fallback), manual HUD preset chips and FPS/keystrokes/CPS live widgets are wired. The Auto-Profiles tab edits persisted ordered rules and hangs of the same presets. Fabric profiles read live coordinates, armor points/durability and entity reach through a reflection adapter over Fabric intermediary classes; Forge and NeoForge profiles read the same fields via Mojang official runtime names. Those three widgets are labeled Fabric/Forge live and stay hidden/preview-only on loaders without an adapter (Ornithe's hashed Calamus names remain pending).",
+      "note": "8px snap grid, 9-point anchors, local layout persistence, live authenticated named-pipe IPC sync to a running game (with hud-layout.json fallback), manual HUD preset chips and FPS/keystrokes/CPS live widgets are wired. The Auto-Profiles tab edits persisted ordered rules and applies the same presets. Fabric profiles read live coordinates, armor points/durability and entity reach through a reflection adapter over Fabric intermediary classes; Forge and NeoForge profiles read the same fields via Mojang official runtime names. Those three widgets are labeled Fabric/Forge live and stay hidden/preview-only on loaders without an adapter (Ornithe's hashed Calamus names remain pending).",
       "evidence": {
         "paths": ["apps/desktop/src/components/HudCanvas.tsx"],
         "bindings": ["hudLayout", "syncHudLayout"]

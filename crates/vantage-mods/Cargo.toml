@@ -16,3 +16,4 @@ sha1.workspace = true
 thiserror.workspace = true
 vantage-core.workspace = true
 vantage-downloader.workspace = true
+zip.workspace = true

@@ -9,6 +9,9 @@
 
 use std::path::{Path, PathBuf};
 
+mod mod_metadata;
+pub use mod_metadata::{ModIssue, ModIssueKind, ModMetadata, ModScan, scan_mods};
+
 use serde::{Deserialize, Serialize};
 use sha1::{Digest, Sha1};
 use thiserror::Error;
