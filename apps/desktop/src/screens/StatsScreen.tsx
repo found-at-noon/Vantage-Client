@@ -280,55 +280,47 @@ export function StatsScreen({ refreshKey, reduceMotion, onNotify }: Props) {
               <>
                 <div className="profile-playtime-list">
                   {recentServers.map(renderServerRow)}
+                  <AnimatePresence initial={false}>
+                    {moreServersOpen ? (
+                      <motion.div
+                        key="more-servers"
+                        id="more-servers"
+                        className="server-more-list"
+                        initial={reduceMotion ? false : { opacity: 0, y: -4 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        exit={reduceMotion ? undefined : { opacity: 0, y: -4 }}
+                        transition={{
+                          duration: reduceMotion ? 0 : 0.16,
+                          ease: [0.16, 1, 0.3, 1],
+                        }}
+                      >
+                        {additionalServers.map(renderServerRow)}
+                      </motion.div>
+                    ) : null}
+                  </AnimatePresence>
                 </div>
                 {additionalServers.length > 0 ? (
-                  <div className="server-dropdown">
-                    <button
-                      type="button"
-                      className="server-dropdown-trigger"
-                      aria-expanded={moreServersOpen}
-                      aria-controls="more-servers-panel"
-                      onClick={() => setMoreServersOpen((open) => !open)}
-                    >
-                      <span>
-                        {moreServersOpen
-                          ? "Hide older servers"
-                          : `Show ${additionalServers.length} more server${
-                              additionalServers.length === 1 ? "" : "s"
-                            }`}
-                      </span>
-                      <ChevronDown
-                        size={14}
-                        className="server-dropdown-chevron"
-                        data-open={moreServersOpen}
-                        aria-hidden="true"
-                      />
-                    </button>
-                    <AnimatePresence initial={false}>
-                      {moreServersOpen ? (
-                        <motion.div
-                          key="more-servers"
-                          id="more-servers-panel"
-                          className="server-dropdown-panel"
-                          initial={reduceMotion ? false : { opacity: 0, y: -4 }}
-                          animate={{ opacity: 1, y: 0 }}
-                          exit={reduceMotion ? undefined : { opacity: 0, y: -4 }}
-                          transition={{
-                            duration: reduceMotion ? 0 : 0.16,
-                            ease: [0.16, 1, 0.3, 1],
-                          }}
-                        >
-                          <div className="profile-playtime-list">
-                            {additionalServers.map(renderServerRow)}
-                          </div>
-                        </motion.div>
-                      ) : null}
-                    </AnimatePresence>
-                  </div>
+                  <button
+                    type="button"
+                    className="text-link server-see-more"
+                    aria-expanded={moreServersOpen}
+                    aria-controls="more-servers"
+                    onClick={() => setMoreServersOpen((open) => !open)}
+                  >
+                    <span>
+                      {moreServersOpen ? "See less" : `See more (${additionalServers.length})`}
+                    </span>
+                    <ChevronDown
+                      size={13}
+                      className="server-see-more-chevron"
+                      data-open={moreServersOpen}
+                      aria-hidden="true"
+                    />
+                  </button>
                 ) : null}
                 <div className="row-sub">
                   {additionalServers.length > 0
-                    ? "The 3 most recently played servers are shown first; open the dropdown for older ones. "
+                    ? "The 3 most recently played servers are shown first; use See more for older ones. "
                     : "Servers are ordered by most recently played. "}
                   Time starts when Minecraft logs a connection to the server and stops when the
                   world stops or the game exits. In-game menus count while frames render; stalls
