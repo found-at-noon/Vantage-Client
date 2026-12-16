@@ -280,6 +280,41 @@ fn with_alpha(color: [f32; 4], alpha: f32) -> [f32; 4] {
     [color[0], color[1], color[2], color[3] * alpha]
 }
 
+fn push_rounded_rect(
+    rects: &mut Vec<Rect>,
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    radius: f32,
+    color: [f32; 4],
+) {
+    if color[3] <= 0.0 || w <= 0.0 || h <= 0.0 {
+        return;
+    }
+    let max_radius = (w.min(h) / 2.0).floor();
+    let radius = radius.round().clamp(0.0, max_radius) as i32;
+    if radius <= 0 {
+        push_rect(rects, x, y, w, h, color);
+        return;
+    }
+    let radius_f = radius as f32;
+    for row in 0..radius {
+        let dy = radius_f - row as f32 - 0.5;
+        let inset = (radius_f - (radius_f * radius_f - dy * dy).max(0.0).sqrt()).round();
+        let strip_w = (w - inset * 2.0).max(0.0);
+        let top_y = y + row as f32;
+        push_rect(rects, x + inset, top_y, strip_w, 1.0, color);
+        let bottom_y = y + h - 1.0 - row as f32;
+        if bottom_y - top_y >= 0.5 {
+            push_rect(rects, x + inset, bottom_y, strip_w, 1.0, color);
+        }
+    }
+    if h > (radius * 2) as f32 {
+        push_rect(rects, x, y + radius_f, w, h - (radius * 2) as f32, color);
+    }
+}
+
 fn push_panel(
     rects: &mut Vec<Rect>,
     widget: &WidgetConfig,
@@ -287,11 +322,10 @@ fn push_panel(
     panel_h: f32,
     width: f32,
     height: f32,
-) -> (f32, f32, f32, f32, f32) {
+) -> (f32, f32, f32) {
     let scale = widget.scale.clamp(0.5, 3.0);
-    let pixel = (2.0 * scale).round().max(1.0);
-    let pad = (6.0 * scale).round();
-    let bar = (3.0 * scale).round().max(1.0);
+    let pad = (8.0 * scale).round();
+    let radius = (6.0 * scale).round().max(0.0);
     let (left, top) = anchor_origin(
         &widget.anchor,
         widget.x,
@@ -302,23 +336,25 @@ fn push_panel(
         height,
     );
     let alpha = widget.opacity;
-    push_rect(
+    push_rounded_rect(
         rects,
         left,
         top,
         panel_w,
         panel_h,
+        radius,
+        colors::BORDER_SUBTLE,
+    );
+    push_rounded_rect(
+        rects,
+        left + 1.0,
+        top + 1.0,
+        panel_w - 2.0,
+        panel_h - 2.0,
+        (radius - 1.0).max(0.0),
         with_alpha(colors::SURFACE_HUD_WIDGET, alpha),
     );
-    push_rect(
-        rects,
-        left,
-        top,
-        bar,
-        panel_h,
-        with_alpha(colors::ACCENT_DEFAULT, alpha),
-    );
-    (left, top, bar, pad, pixel)
+    (left, top, pad)
 }
 
 fn draw_stat_panel(
@@ -330,30 +366,34 @@ fn draw_stat_panel(
     height: f32,
 ) {
     let scale = widget.scale.clamp(0.5, 3.0);
-    let pixel = (2.0 * scale).round().max(1.0);
-    let pad = (6.0 * scale).round();
-    let bar = (3.0 * scale).round().max(1.0);
-    let gap = (4.0 * scale).round();
-    let line_height = 7.0 * pixel;
-    let content_w = text_width(label, pixel).max(text_width(value, pixel));
-    let panel_w = bar + pad * 2.0 + content_w;
-    let panel_h = pad * 2.0 + line_height * 2.0 + gap;
-    let (left, top, bar, pad, pixel) = push_panel(rects, widget, panel_w, panel_h, width, height);
+    let label_pixel = (1.5 * scale).round().max(1.0);
+    let value_pixel = (2.5 * scale).round().max(2.0);
+    let pad = (8.0 * scale).round();
+    let gap = (5.0 * scale).round();
+    let label_h = 7.0 * label_pixel;
+    let value_h = 7.0 * value_pixel;
+    let reserved_w = text_width("0000 FPS", value_pixel);
+    let content_w = text_width(label, label_pixel)
+        .max(text_width(value, value_pixel))
+        .max(reserved_w);
+    let panel_w = pad * 2.0 + content_w;
+    let panel_h = pad * 2.0 + label_h + gap + value_h;
+    let (left, top, pad) = push_panel(rects, widget, panel_w, panel_h, width, height);
     let alpha = widget.opacity;
     push_text(
         rects,
-        left + bar + pad,
+        left + pad,
         top + pad,
         label,
-        pixel,
-        with_alpha(colors::ACCENT_FG, alpha),
+        label_pixel,
+        with_alpha(colors::TEXT_SECONDARY, alpha),
     );
     push_text(
         rects,
-        left + bar + pad,
-        top + pad + line_height + gap,
+        left + pad,
+        top + pad + label_h + gap,
         value,
-        pixel,
+        value_pixel,
         with_alpha(colors::TEXT_PRIMARY, alpha),
     );
 }
@@ -366,13 +406,14 @@ fn draw_keystrokes(
     height: f32,
 ) {
     let scale = widget.scale.clamp(0.5, 3.0);
-    let pad = (6.0 * scale).round();
-    let bar = (3.0 * scale).round().max(1.0);
-    let key = (16.0 * scale).round().max(10.0);
-    let gap = (2.0 * scale).round().max(1.0);
-    let panel_w = bar + pad * 2.0 + key * 3.0 + gap * 2.0;
+    let pad = (8.0 * scale).round();
+    let key = (18.0 * scale).round().max(12.0);
+    let gap = (3.0 * scale).round().max(1.0);
+    let key_radius = (3.0 * scale).round().max(1.0);
+    let pixel = (2.0 * scale).round().max(1.0);
+    let panel_w = pad * 2.0 + key * 3.0 + gap * 2.0;
     let panel_h = pad * 2.0 + key * 2.0 + gap;
-    let (left, top, bar, pad, pixel) = push_panel(rects, widget, panel_w, panel_h, width, height);
+    let (left, top, pad) = push_panel(rects, widget, panel_w, panel_h, width, height);
     let alpha = widget.opacity;
     let entries = [
         ('W', 1, 0, 0_u8),
@@ -382,25 +423,32 @@ fn draw_keystrokes(
     ];
     for (label, col, row, bit) in entries {
         let pressed = input_mask & (1_u8 << bit) != 0;
-        let key_left = left + bar + pad + (col as f32) * (key + gap);
+        let key_left = left + pad + (col as f32) * (key + gap);
         let key_top = top + pad + (row as f32) * (key + gap);
-        let background = if pressed {
-            colors::ACCENT_DEFAULT
+        let border = if pressed {
+            with_alpha(colors::ACCENT_HOVER, alpha)
         } else {
-            colors::SURFACE_ACTIVE
+            colors::BORDER_SUBTLE
         };
-        push_rect(
+        let background = if pressed {
+            with_alpha(colors::ACCENT_DEFAULT, alpha)
+        } else {
+            with_alpha(colors::SURFACE_ACTIVE, alpha * 0.9)
+        };
+        push_rounded_rect(rects, key_left, key_top, key, key, key_radius, border);
+        push_rounded_rect(
             rects,
-            key_left,
-            key_top,
-            key,
-            key,
-            with_alpha(background, if pressed { alpha } else { alpha * 0.9 }),
+            key_left + 1.0,
+            key_top + 1.0,
+            key - 2.0,
+            key - 2.0,
+            (key_radius - 1.0).max(0.0),
+            background,
         );
         let text_color = if pressed {
             colors::TEXT_ON_ACCENT
         } else {
-            colors::TEXT_SECONDARY
+            colors::TEXT_PRIMARY
         };
         let glyph_w = 5.0 * pixel;
         let glyph_h = 7.0 * pixel;
@@ -431,7 +479,7 @@ pub(crate) fn build_rects(
         match widget.id.as_str() {
             "fps" => {
                 let value = format!("{} FPS", frame.fps.max(0.0).round() as i32);
-                draw_stat_panel(&mut rects, widget, "VANTAGE", &value, width, height);
+                draw_stat_panel(&mut rects, widget, "FPS", &value, width, height);
             }
             "cps" => {
                 let value = format!("{} CPS", frame.cps);
