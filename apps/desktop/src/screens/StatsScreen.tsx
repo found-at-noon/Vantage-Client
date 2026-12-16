@@ -34,6 +34,7 @@ export function StatsScreen({ refreshKey, reduceMotion, onNotify }: Props) {
   const [scanning, setScanning] = useState(false);
   const [moreServersOpen, setMoreServersOpen] = useState(false);
   const [moreSessionsOpen, setMoreSessionsOpen] = useState(false);
+  const [moreProfilesOpen, setMoreProfilesOpen] = useState(false);
 
   const loadStats = () => {
     setLoading(true);
@@ -99,6 +100,14 @@ export function StatsScreen({ refreshKey, reduceMotion, onNotify }: Props) {
     1,
     ...(stats?.servers.map((server) => server.seconds) ?? [0]),
   );
+  const sortedProfiles = [...(stats?.profiles ?? [])].sort(
+    (left, right) =>
+      right.seconds - left.seconds ||
+      right.sessionCount - left.sessionCount ||
+      left.name.localeCompare(right.name),
+  );
+  const visibleProfiles = sortedProfiles.slice(0, 3);
+  const additionalProfiles = sortedProfiles.slice(3);
   const sortedServers = [...(stats?.servers ?? [])].sort(
     (left, right) =>
       right.lastPlayedAt - left.lastPlayedAt ||
@@ -122,6 +131,31 @@ export function StatsScreen({ refreshKey, reduceMotion, onNotify }: Props) {
   const activity = stats?.activity ?? [];
   const firstTrackedYear =
     stats?.firstSessionAt != null ? new Date(stats.firstSessionAt * 1000).getFullYear() : null;
+
+  const profileRow = (profile: PlaytimeStats["profiles"][number]) => {
+    const share = (profile.seconds / maxProfileSeconds) * 100;
+    return (
+      <div className="playtime-row">
+        <div className="playtime-row-top">
+          <div className="min-w-0">
+            <div className="row-title truncate">{profile.name}</div>
+            <div className="row-sub mono">
+              {profile.mcVersion ? `${profile.mcVersion} · ` : ""}
+              {profile.sessionCount} session
+              {profile.sessionCount === 1 ? "" : "s"}
+              {profile.lastSessionAt > 0
+                ? ` · last ${formatShortDate(profile.lastSessionAt)}`
+                : ""}
+            </div>
+          </div>
+          <div className="playtime-value mono">{formatDuration(profile.seconds)}</div>
+        </div>
+        <div className="meter" aria-hidden="true">
+          <span style={{ width: `${share}%` }} />
+        </div>
+      </div>
+    );
+  };
 
   const serverRow = (server: ServerPlaytime) => {
     const share = (server.seconds / maxServerSeconds) * 100;
@@ -396,31 +430,64 @@ export function StatsScreen({ refreshKey, reduceMotion, onNotify }: Props) {
               )}
             </div>
             <div className="card-body profile-playtime-list">
-              {stats?.profiles.length ? (
-                stats.profiles.map((profile) => {
-                  const share = (profile.seconds / maxProfileSeconds) * 100;
-                  return (
-                    <div key={profile.profileId} className="playtime-row">
-                      <div className="playtime-row-top">
-                        <div className="min-w-0">
-                          <div className="row-title truncate">{profile.name}</div>
-                          <div className="row-sub mono">
-                            {profile.mcVersion ? `${profile.mcVersion} · ` : ""}
-                            {profile.sessionCount} session
-                            {profile.sessionCount === 1 ? "" : "s"}
-                            {profile.lastSessionAt > 0
-                              ? ` · last ${formatShortDate(profile.lastSessionAt)}`
-                              : ""}
-                          </div>
-                        </div>
-                        <div className="playtime-value mono">{formatDuration(profile.seconds)}</div>
-                      </div>
-                      <div className="meter" aria-hidden="true">
-                        <span style={{ width: `${share}%` }} />
-                      </div>
-                    </div>
-                  );
-                })
+              {visibleProfiles.length > 0 ? (
+                <>
+                  {visibleProfiles.map((profile) => (
+                    <div key={profile.profileId}>{profileRow(profile)}</div>
+                  ))}
+                  <AnimatePresence initial={false}>
+                    {moreProfilesOpen ? (
+                      <motion.div
+                        key="more-profiles"
+                        id="more-profiles"
+                        className="more-rows"
+                        initial={reduceMotion ? false : { opacity: 0 }}
+                        animate={{ opacity: 1 }}
+                        exit={reduceMotion ? undefined : { opacity: 0 }}
+                        transition={{
+                          duration: reduceMotion ? 0 : 0.16,
+                          ease: [0.16, 1, 0.3, 1],
+                        }}
+                      >
+                        {additionalProfiles.map((profile, index) => (
+                          <motion.div
+                            key={profile.profileId}
+                            initial={reduceMotion ? false : { opacity: 0, y: -4 }}
+                            animate={{ opacity: 1, y: 0 }}
+                            transition={{
+                              duration: reduceMotion ? 0 : 0.18,
+                              delay: reduceMotion ? 0 : index * 0.035,
+                              ease: [0.16, 1, 0.3, 1],
+                            }}
+                          >
+                            {profileRow(profile)}
+                          </motion.div>
+                        ))}
+                      </motion.div>
+                    ) : null}
+                  </AnimatePresence>
+                  {additionalProfiles.length > 0 ? (
+                    <button
+                      type="button"
+                      className="text-link see-more-link"
+                      aria-expanded={moreProfilesOpen}
+                      aria-controls="more-profiles"
+                      onClick={() => setMoreProfilesOpen((open) => !open)}
+                    >
+                      <span>
+                        {moreProfilesOpen
+                          ? "See less"
+                          : `See more (${additionalProfiles.length})`}
+                      </span>
+                      <ChevronDown
+                        size={13}
+                        className="see-more-chevron"
+                        data-open={moreProfilesOpen}
+                        aria-hidden="true"
+                      />
+                    </button>
+                  ) : null}
+                </>
               ) : (
                 <div className="stats-empty">
                   <BarChart3 size={18} />

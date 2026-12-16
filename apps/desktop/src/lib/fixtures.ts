@@ -340,11 +340,11 @@ const previewDay = (offset: number): string => {
 };
 
 export const playtimeStats: PlaytimeStats = {
-  totalSeconds: 51_540,
-  totalFrames: 3_820_000,
-  sessionCount: 18,
-  profileCount: 3,
-  averageSessionSeconds: 2863.3,
+  totalSeconds: 53_940,
+  totalFrames: 4_030_000,
+  sessionCount: 20,
+  profileCount: 5,
+  averageSessionSeconds: 2697,
   longestSessionSeconds: 7200,
   mostPlayedProfileId: "smp-1214",
   mostPlayedProfileName: "Performance 1.21.11 Fabric",
@@ -377,6 +377,24 @@ export const playtimeStats: PlaytimeStats = {
       frames: 600_000,
       sessionCount: 2,
       lastSessionAt: previewNow - 432_000,
+    },
+    {
+      profileId: "ornithe-189",
+      name: "Hypixel 1.8.9 · Argentum",
+      mcVersion: "1.8.9",
+      seconds: 1800,
+      frames: 160_000,
+      sessionCount: 1,
+      lastSessionAt: previewNow - 604_800,
+    },
+    {
+      profileId: "legacy-1710",
+      name: "Old Survival 1.7.10",
+      mcVersion: "1.7.10",
+      seconds: 600,
+      frames: 50_000,
+      sessionCount: 1,
+      lastSessionAt: previewNow - 1_209_600,
     },
   ],
   recentSessions: [
