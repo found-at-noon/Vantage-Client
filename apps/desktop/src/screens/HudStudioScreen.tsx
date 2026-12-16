@@ -40,13 +40,13 @@ const fabricWidgetIds = new Set(["coords", "armor", "reach"]);
 
 function widgetKindLabel(id: string): string {
   if (liveWidgetIds.has(id)) return "Live";
-  if (fabricWidgetIds.has(id)) return "Fabric live";
+  if (fabricWidgetIds.has(id)) return "Fabric/Forge live";
   return "Preview only";
 }
 
 function widgetSuffix(id: string): string {
   if (liveWidgetIds.has(id)) return "";
-  if (fabricWidgetIds.has(id)) return " · Fabric live";
+  if (fabricWidgetIds.has(id)) return " · Fabric/Forge live";
   return " · preview only";
 }
 
@@ -226,7 +226,7 @@ export function HudStudioScreen({ onNotify }: Props) {
         <div>
           <h1 className="page-title">HUD Studio</h1>
           <p className="page-sub">
-            8px magnetic snap · 9-point anchors · live FPS, keystrokes, CPS and Fabric game-state widgets
+            8px magnetic snap · 9-point anchors · live FPS, keystrokes, CPS and Fabric/Forge game-state widgets
           </p>
         </div>
         <div className="chip-row">
@@ -297,7 +297,7 @@ export function HudStudioScreen({ onNotify }: Props) {
             </Pill>
             <span>OpenGL + Vulkan overlays · Right Shift toggles</span>
             <span>· FPS, keystrokes &amp; CPS live</span>
-            <span>· coords, armor &amp; reach Fabric live</span>
+            <span>· coords, armor &amp; reach Fabric/Forge live</span>
             <span className="ml-auto inline-flex items-center gap-3 mono">
               <span>
                 {enabledCount}/{widgets.length} modules

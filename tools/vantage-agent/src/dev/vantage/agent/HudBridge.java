@@ -200,57 +200,173 @@ public final class HudBridge {
             }
         }
 
-        private static boolean initialize() {
+        private static Class<?> loadAny(String name) {
+            Class<?> found = load(name, Thread.currentThread().getContextClassLoader());
+            if (found != null) {
+                return found;
+            }
+            found = load(name, ClassLoader.getSystemClassLoader());
+            if (found != null) {
+                return found;
+            }
+            return load(name, GameStateProbe.class.getClassLoader());
+        }
+
+        private static boolean bind(
+                Class<?> clientClass,
+                Class<?> playerClass,
+                Class<?> hitResultClass,
+                Class<?> entityHitResult,
+                Class<?> vecClass,
+                Class<?> slotClass,
+                Class<?> stackClass,
+                String getInstanceName,
+                String playerFieldName,
+                String worldFieldName,
+                String crosshairFieldName,
+                String getXName,
+                String getYName,
+                String getZName,
+                String getEyeYName,
+                String getArmorName,
+                String getEquippedStackName,
+                String[] slotNames,
+                String emptyName,
+                String maxDamageName,
+                String damageName,
+                String hitPosName,
+                String vecXName,
+                String vecYName,
+                String vecZName) {
             try {
-                ClassLoader loader = Thread.currentThread().getContextClassLoader();
-                if (loader == null) {
-                    loader = ClassLoader.getSystemClassLoader();
+                getInstance = clientClass.getMethod(getInstanceName);
+                playerField = clientClass.getField(playerFieldName);
+                worldField = clientClass.getField(worldFieldName);
+                crosshairField = clientClass.getField(crosshairFieldName);
+                getX = playerClass.getMethod(getXName);
+                getY = playerClass.getMethod(getYName);
+                getZ = playerClass.getMethod(getZName);
+                getEyeY = playerClass.getMethod(getEyeYName);
+                getArmor = playerClass.getMethod(getArmorName);
+                getEquippedStack = playerClass.getMethod(getEquippedStackName, slotClass);
+                armorSlotFields = new java.lang.reflect.Field[slotNames.length];
+                for (int i = 0; i < slotNames.length; i++) {
+                    armorSlotFields[i] = slotClass.getField(slotNames[i]);
                 }
-                Class<?> clientClass = load("net.minecraft.class_310", loader);
-                if (clientClass == null) {
-                    loader = ClassLoader.getSystemClassLoader();
-                    clientClass = load("net.minecraft.class_310", loader);
-                }
-                if (clientClass == null) {
-                    return false;
-                }
-                Class<?> playerClass = Class.forName("net.minecraft.class_746", false, loader);
-                Class<?> hitResultClass = Class.forName("net.minecraft.class_239", false, loader);
-                Class<?> entityHitResult =
-                        Class.forName("net.minecraft.class_3966", false, loader);
-                Class<?> vecClass = Class.forName("net.minecraft.class_243", false, loader);
-                Class<?> slotClass = Class.forName("net.minecraft.class_1304", false, loader);
-                Class<?> stackClass = Class.forName("net.minecraft.class_1799", false, loader);
-                getInstance = clientClass.getMethod("method_1551");
-                playerField = clientClass.getField("field_1724");
-                worldField = clientClass.getField("field_1687");
-                crosshairField = clientClass.getField("field_1765");
-                getX = playerClass.getMethod("method_23317");
-                getY = playerClass.getMethod("method_23318");
-                getZ = playerClass.getMethod("method_23321");
-                getEyeY = playerClass.getMethod("method_23320");
-                getArmor = playerClass.getMethod("method_6014");
-                getEquippedStack = playerClass.getMethod("method_6118", slotClass);
-                armorSlotFields =
-                        new java.lang.reflect.Field[] {
-                            slotClass.getField("field_6166"), // feet
-                            slotClass.getField("field_6172"), // legs
-                            slotClass.getField("field_6174"), // chest
-                            slotClass.getField("field_6169") // head
-                        };
-                stackEmpty = stackClass.getMethod("method_7960");
-                stackMaxDamage = stackClass.getMethod("method_7936");
-                stackDamage = stackClass.getMethod("method_7919");
+                stackEmpty = stackClass.getMethod(emptyName);
+                stackMaxDamage = stackClass.getMethod(maxDamageName);
+                stackDamage = stackClass.getMethod(damageName);
                 entityHitResultClass = entityHitResult;
-                hitResultPos = hitResultClass.getMethod("method_17784");
-                vecX = vecClass.getField("field_1352");
-                vecY = vecClass.getField("field_1351");
-                vecZ = vecClass.getField("field_1350");
+                hitResultPos = hitResultClass.getMethod(hitPosName);
+                vecX = vecClass.getField(vecXName);
+                vecY = vecClass.getField(vecYName);
+                vecZ = vecClass.getField(vecZName);
                 initialized = true;
                 return true;
             } catch (Throwable ignored) {
                 return false;
             }
+        }
+
+        private static boolean initialize() {
+            if (initializeFabric()) {
+                return true;
+            }
+            return initializeOfficial();
+        }
+
+        private static boolean initializeFabric() {
+            Class<?> clientClass = loadAny("net.minecraft.class_310");
+            if (clientClass == null) {
+                return false;
+            }
+            Class<?> playerClass = loadAny("net.minecraft.class_746");
+            Class<?> hitResultClass = loadAny("net.minecraft.class_239");
+            Class<?> entityHitResult = loadAny("net.minecraft.class_3966");
+            Class<?> vecClass = loadAny("net.minecraft.class_243");
+            Class<?> slotClass = loadAny("net.minecraft.class_1304");
+            Class<?> stackClass = loadAny("net.minecraft.class_1799");
+            if (playerClass == null
+                    || hitResultClass == null
+                    || entityHitResult == null
+                    || vecClass == null
+                    || slotClass == null
+                    || stackClass == null) {
+                return false;
+            }
+            return bind(
+                    clientClass,
+                    playerClass,
+                    hitResultClass,
+                    entityHitResult,
+                    vecClass,
+                    slotClass,
+                    stackClass,
+                    "method_1551",
+                    "field_1724",
+                    "field_1687",
+                    "field_1765",
+                    "method_23317",
+                    "method_23318",
+                    "method_23321",
+                    "method_23320",
+                    "method_6014",
+                    "method_6118",
+                    new String[] {"field_6166", "field_6172", "field_6174", "field_6169"},
+                    "method_7960",
+                    "method_7936",
+                    "method_7919",
+                    "method_17784",
+                    "field_1352",
+                    "field_1351",
+                    "field_1350");
+        }
+
+        private static boolean initializeOfficial() {
+            Class<?> clientClass = loadAny("net.minecraft.client.Minecraft");
+            if (clientClass == null) {
+                return false;
+            }
+            Class<?> playerClass = loadAny("net.minecraft.client.player.LocalPlayer");
+            Class<?> hitResultClass = loadAny("net.minecraft.world.phys.HitResult");
+            Class<?> entityHitResult = loadAny("net.minecraft.world.phys.EntityHitResult");
+            Class<?> vecClass = loadAny("net.minecraft.world.phys.Vec3");
+            Class<?> slotClass = loadAny("net.minecraft.world.entity.EquipmentSlot");
+            Class<?> stackClass = loadAny("net.minecraft.world.item.ItemStack");
+            if (playerClass == null
+                    || hitResultClass == null
+                    || entityHitResult == null
+                    || vecClass == null
+                    || slotClass == null
+                    || stackClass == null) {
+                return false;
+            }
+            return bind(
+                    clientClass,
+                    playerClass,
+                    hitResultClass,
+                    entityHitResult,
+                    vecClass,
+                    slotClass,
+                    stackClass,
+                    "getInstance",
+                    "player",
+                    "level",
+                    "hitResult",
+                    "getX",
+                    "getY",
+                    "getZ",
+                    "getEyeY",
+                    "getArmorValue",
+                    "getItemBySlot",
+                    new String[] {"FEET", "LEGS", "CHEST", "HEAD"},
+                    "isEmpty",
+                    "getMaxDamage",
+                    "getDamageValue",
+                    "getLocation",
+                    "x",
+                    "y",
+                    "z");
         }
 
         static float[] read() {
