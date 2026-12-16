@@ -30,6 +30,8 @@ const anchors: Anchor9[] = [
   "bottom_right",
 ];
 
+const liveWidgetIds = new Set(["fps", "keystrokes", "cps"]);
+
 export function HudStudioScreen({ onNotify }: Props) {
   const [widgets, setWidgets] = useState<HudWidget[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -93,7 +95,7 @@ export function HudStudioScreen({ onNotify }: Props) {
         <div>
           <h1 className="page-title">HUD Studio</h1>
           <p className="page-sub">
-            8px magnetic snap · 9-point anchors · saved layout drives the in-game FPS widget
+            8px magnetic snap · 9-point anchors · live sync for FPS, keystrokes and CPS
           </p>
         </div>
         <div className="chip-row">
@@ -142,17 +144,20 @@ export function HudStudioScreen({ onNotify }: Props) {
 
           <div className="hud-footer">
             <Pill tone="guide" dot>
-              In-game FPS widget
+              {status?.authenticated ? "Live IPC sync" : "Layout file sync"}
             </Pill>
-            <span>OpenGL 2.1 legacy / 3.2+ core · Right Shift toggles</span>
-            <span>· layout file sync</span>
-            <span>· preview values</span>
+            <span>OpenGL + Vulkan overlays · Right Shift toggles</span>
+            <span>· FPS, keystrokes &amp; CPS live</span>
+            <span>· coords, armor &amp; reach preview-only</span>
             <span className="ml-auto inline-flex items-center gap-3 mono">
               <span>
                 {enabledCount}/{widgets.length} modules
               </span>
               {status && status.lastMessageBytes > 0 ? (
-                <span>{status.lastMessageBytes} B saved locally</span>
+                <span>
+                  {status.transport === "named_pipe" ? "pipe" : "file"} ·{" "}
+                  {status.lastMessageBytes} B
+                </span>
               ) : null}
             </span>
           </div>
@@ -197,6 +202,7 @@ export function HudStudioScreen({ onNotify }: Props) {
                             <div className="row-title truncate">{widget.label}</div>
                             <div className="row-sub mono">
                               {widget.anchor.replace(/_/g, " ")} · {widget.x}/{widget.y}
+                              {liveWidgetIds.has(widget.id) ? "" : " · preview only"}
                             </div>
                           </div>
                           <span onClick={(event) => event.stopPropagation()}>
@@ -216,9 +222,18 @@ export function HudStudioScreen({ onNotify }: Props) {
             {tab === "style" ? (
               selected ? (
                 <div className="flex flex-col gap-4">
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between gap-3">
                     <strong className="section-title">{selected.label}</strong>
-                    <Pill>{selected.category}</Pill>
+                    <div className="chip-row">
+                      <Pill>{selected.category}</Pill>
+                      {liveWidgetIds.has(selected.id) ? (
+                        <Pill tone="ready" dot>
+                          Live
+                        </Pill>
+                      ) : (
+                        <Pill tone="warn">Preview only</Pill>
+                      )}
+                    </div>
                   </div>
 
                   <div className="eyebrow">Scale &amp; Background</div>

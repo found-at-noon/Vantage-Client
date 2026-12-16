@@ -82,7 +82,8 @@ fn default_opacity() -> f32 {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-pub struct FpsWidget {
+pub struct WidgetConfig {
+    pub id: String,
     pub enabled: bool,
     pub anchor: String,
     pub x: f32,
@@ -91,9 +92,22 @@ pub struct FpsWidget {
     pub opacity: f32,
 }
 
-impl Default for FpsWidget {
-    fn default() -> Self {
+impl WidgetConfig {
+    fn from_dto(dto: WidgetDto) -> Self {
         Self {
+            id: dto.id,
+            enabled: dto.enabled,
+            anchor: dto.anchor,
+            x: dto.x,
+            y: dto.y,
+            scale: dto.scale.clamp(0.5, 3.0),
+            opacity: dto.opacity.clamp(0.0, 1.0),
+        }
+    }
+
+    fn default_fps() -> Self {
+        Self {
+            id: "fps".to_owned(),
             enabled: true,
             anchor: "top_left".to_owned(),
             x: 12.0,
@@ -104,16 +118,43 @@ impl Default for FpsWidget {
     }
 }
 
-impl FpsWidget {
-    #[must_use]
-    pub fn from_dto(dto: WidgetDto) -> Self {
+#[derive(Debug, Clone, PartialEq)]
+pub struct HudLayout {
+    pub widgets: Vec<WidgetConfig>,
+}
+
+impl Default for HudLayout {
+    fn default() -> Self {
         Self {
-            enabled: dto.enabled,
-            anchor: dto.anchor,
-            x: dto.x,
-            y: dto.y,
-            scale: dto.scale.clamp(0.5, 3.0),
-            opacity: dto.opacity.clamp(0.0, 1.0),
+            widgets: vec![WidgetConfig::default_fps()],
+        }
+    }
+}
+
+impl HudLayout {
+    #[must_use]
+    pub fn from_dtos(dtos: Vec<WidgetDto>) -> Self {
+        let mut widgets: Vec<WidgetConfig> = dtos.into_iter().map(WidgetConfig::from_dto).collect();
+        if !widgets.iter().any(|widget| widget.id == "fps") {
+            widgets.push(WidgetConfig::default_fps());
+        }
+        Self { widgets }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct HudFrame {
+    pub fps: f32,
+    pub cps: u32,
+    pub input_mask: u8,
+}
+
+impl Default for HudFrame {
+    fn default() -> Self {
+        Self {
+            fps: 0.0,
+            cps: 0,
+            input_mask: 0,
         }
     }
 }
@@ -136,14 +177,19 @@ fn push_rect(rects: &mut Vec<Rect>, x: f32, y: f32, w: f32, h: f32, color: [f32;
 fn glyph(ch: char) -> [u8; 7] {
     match ch.to_ascii_uppercase() {
         'A' => [0x0E, 0x11, 0x11, 0x1F, 0x11, 0x11, 0x11],
+        'C' => [0x0E, 0x11, 0x10, 0x10, 0x10, 0x11, 0x0E],
+        'D' => [0x1E, 0x11, 0x11, 0x11, 0x11, 0x11, 0x1E],
         'E' => [0x1F, 0x10, 0x10, 0x1E, 0x10, 0x10, 0x1F],
         'F' => [0x1F, 0x10, 0x10, 0x1E, 0x10, 0x10, 0x10],
         'G' => [0x0E, 0x11, 0x10, 0x17, 0x11, 0x11, 0x0E],
+        'L' => [0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x1F],
         'N' => [0x11, 0x19, 0x15, 0x13, 0x11, 0x11, 0x11],
         'P' => [0x1E, 0x11, 0x11, 0x1E, 0x10, 0x10, 0x10],
+        'R' => [0x1E, 0x11, 0x11, 0x1E, 0x14, 0x12, 0x11],
         'S' => [0x0F, 0x10, 0x10, 0x0E, 0x01, 0x01, 0x1E],
         'T' => [0x1F, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04],
         'V' => [0x11, 0x11, 0x11, 0x11, 0x11, 0x0A, 0x04],
+        'W' => [0x11, 0x11, 0x11, 0x15, 0x15, 0x0A, 0x0A],
         '0' => [0x0E, 0x11, 0x13, 0x15, 0x19, 0x11, 0x0E],
         '1' => [0x04, 0x0C, 0x04, 0x04, 0x04, 0x04, 0x0E],
         '2' => [0x0E, 0x11, 0x01, 0x02, 0x04, 0x08, 0x1F],
@@ -230,21 +276,22 @@ fn anchor_origin(anchor: &str, x: f32, y: f32, w: f32, h: f32, vw: f32, vh: f32)
     (left, top)
 }
 
-pub(crate) fn build_rects(widget: &FpsWidget, fps: f32, width: f32, height: f32) -> Vec<Rect> {
-    if !widget.enabled {
-        return Vec::new();
-    }
+fn with_alpha(color: [f32; 4], alpha: f32) -> [f32; 4] {
+    [color[0], color[1], color[2], color[3] * alpha]
+}
+
+fn push_panel(
+    rects: &mut Vec<Rect>,
+    widget: &WidgetConfig,
+    panel_w: f32,
+    panel_h: f32,
+    width: f32,
+    height: f32,
+) -> (f32, f32, f32, f32, f32) {
     let scale = widget.scale.clamp(0.5, 3.0);
     let pixel = (2.0 * scale).round().max(1.0);
     let pad = (6.0 * scale).round();
     let bar = (3.0 * scale).round().max(1.0);
-    let gap = (4.0 * scale).round();
-    let line_height = 7.0 * pixel;
-    let label = "VANTAGE";
-    let value = format!("{} FPS", fps.max(0.0).round() as i32);
-    let content_w = text_width(label, pixel).max(text_width(&value, pixel));
-    let panel_w = bar + pad * 2.0 + content_w;
-    let panel_h = pad * 2.0 + line_height * 2.0 + gap;
     let (left, top) = anchor_origin(
         &widget.anchor,
         widget.x,
@@ -255,53 +302,147 @@ pub(crate) fn build_rects(widget: &FpsWidget, fps: f32, width: f32, height: f32)
         height,
     );
     let alpha = widget.opacity;
-    let mut rects = Vec::new();
-    let bg = colors::SURFACE_HUD_WIDGET;
     push_rect(
-        &mut rects,
+        rects,
         left,
         top,
         panel_w,
         panel_h,
-        [bg[0], bg[1], bg[2], bg[3] * alpha],
+        with_alpha(colors::SURFACE_HUD_WIDGET, alpha),
     );
-    let accent = colors::ACCENT_DEFAULT;
     push_rect(
-        &mut rects,
+        rects,
         left,
         top,
         bar,
         panel_h,
-        [accent[0], accent[1], accent[2], accent[3] * alpha],
+        with_alpha(colors::ACCENT_DEFAULT, alpha),
     );
-    let label_color = colors::ACCENT_FG;
+    (left, top, bar, pad, pixel)
+}
+
+fn draw_stat_panel(
+    rects: &mut Vec<Rect>,
+    widget: &WidgetConfig,
+    label: &str,
+    value: &str,
+    width: f32,
+    height: f32,
+) {
+    let scale = widget.scale.clamp(0.5, 3.0);
+    let pixel = (2.0 * scale).round().max(1.0);
+    let pad = (6.0 * scale).round();
+    let bar = (3.0 * scale).round().max(1.0);
+    let gap = (4.0 * scale).round();
+    let line_height = 7.0 * pixel;
+    let content_w = text_width(label, pixel).max(text_width(value, pixel));
+    let panel_w = bar + pad * 2.0 + content_w;
+    let panel_h = pad * 2.0 + line_height * 2.0 + gap;
+    let (left, top, bar, pad, pixel) = push_panel(rects, widget, panel_w, panel_h, width, height);
+    let alpha = widget.opacity;
     push_text(
-        &mut rects,
+        rects,
         left + bar + pad,
         top + pad,
         label,
         pixel,
-        [
-            label_color[0],
-            label_color[1],
-            label_color[2],
-            label_color[3] * alpha,
-        ],
+        with_alpha(colors::ACCENT_FG, alpha),
     );
-    let value_color = colors::TEXT_PRIMARY;
     push_text(
-        &mut rects,
+        rects,
         left + bar + pad,
         top + pad + line_height + gap,
-        &value,
+        value,
         pixel,
-        [
-            value_color[0],
-            value_color[1],
-            value_color[2],
-            value_color[3] * alpha,
-        ],
+        with_alpha(colors::TEXT_PRIMARY, alpha),
     );
+}
+
+fn draw_keystrokes(
+    rects: &mut Vec<Rect>,
+    widget: &WidgetConfig,
+    input_mask: u8,
+    width: f32,
+    height: f32,
+) {
+    let scale = widget.scale.clamp(0.5, 3.0);
+    let pad = (6.0 * scale).round();
+    let bar = (3.0 * scale).round().max(1.0);
+    let key = (16.0 * scale).round().max(10.0);
+    let gap = (2.0 * scale).round().max(1.0);
+    let panel_w = bar + pad * 2.0 + key * 3.0 + gap * 2.0;
+    let panel_h = pad * 2.0 + key * 2.0 + gap;
+    let (left, top, bar, pad, pixel) = push_panel(rects, widget, panel_w, panel_h, width, height);
+    let alpha = widget.opacity;
+    let entries = [
+        ('W', 1, 0, 0_u8),
+        ('A', 0, 1, 1),
+        ('S', 1, 1, 2),
+        ('D', 2, 1, 3),
+    ];
+    for (label, col, row, bit) in entries {
+        let pressed = input_mask & (1_u8 << bit) != 0;
+        let key_left = left + bar + pad + (col as f32) * (key + gap);
+        let key_top = top + pad + (row as f32) * (key + gap);
+        let background = if pressed {
+            colors::ACCENT_DEFAULT
+        } else {
+            colors::SURFACE_ACTIVE
+        };
+        push_rect(
+            rects,
+            key_left,
+            key_top,
+            key,
+            key,
+            with_alpha(background, if pressed { alpha } else { alpha * 0.9 }),
+        );
+        let text_color = if pressed {
+            colors::TEXT_ON_ACCENT
+        } else {
+            colors::TEXT_SECONDARY
+        };
+        let glyph_w = 5.0 * pixel;
+        let glyph_h = 7.0 * pixel;
+        let mut text = String::new();
+        text.push(label);
+        push_text(
+            rects,
+            key_left + (key - glyph_w) / 2.0,
+            key_top + (key - glyph_h) / 2.0,
+            &text,
+            pixel,
+            with_alpha(text_color, alpha),
+        );
+    }
+}
+
+pub(crate) fn build_rects(
+    layout: &HudLayout,
+    frame: HudFrame,
+    width: f32,
+    height: f32,
+) -> Vec<Rect> {
+    let mut rects = Vec::new();
+    for widget in &layout.widgets {
+        if !widget.enabled {
+            continue;
+        }
+        match widget.id.as_str() {
+            "fps" => {
+                let value = format!("{} FPS", frame.fps.max(0.0).round() as i32);
+                draw_stat_panel(&mut rects, widget, "VANTAGE", &value, width, height);
+            }
+            "cps" => {
+                let value = format!("{} CPS", frame.cps);
+                draw_stat_panel(&mut rects, widget, "CPS", &value, width, height);
+            }
+            "keystrokes" => draw_keystrokes(&mut rects, widget, frame.input_mask, width, height),
+            // Coordinates, armor and reach need game-state adapters that are not
+            // available across loaders yet; never draw fabricated values.
+            _ => {}
+        }
+    }
     rects
 }
 
@@ -712,9 +853,9 @@ fn compile_shader_program_part(
 static DRAW_LOGGED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 impl Renderer {
-    /// Draws the FPS widget using the current viewport. Must run on the render
-    /// thread while the game's GL context is current.
-    pub fn draw(&self, widget: &FpsWidget, fps: f32) {
+    /// Draws the enabled widgets using the current viewport. Must run on the
+    /// render thread while the game's GL context is current.
+    pub fn draw(&self, layout: &HudLayout, frame: HudFrame) {
         let mut viewport = [0i32; 4];
         // SAFETY: valid active context; glGetIntegerv writes 4 ints for GL_VIEWPORT.
         unsafe { (self.get_integerv)(GL_VIEWPORT, viewport.as_mut_ptr()) };
@@ -723,7 +864,7 @@ impl Renderer {
         if width <= 0.0 || height <= 0.0 {
             return;
         }
-        let rects = build_rects(widget, fps, width, height);
+        let rects = build_rects(layout, frame, width, height);
         if rects.is_empty() {
             return;
         }
@@ -731,8 +872,9 @@ impl Renderer {
             && !DRAW_LOGGED.swap(true, std::sync::atomic::Ordering::Relaxed)
         {
             eprintln!(
-                "[Vantage HUD] first draw: viewport {width}x{height}, {} rects, {fps:.0} fps",
-                rects.len()
+                "[Vantage HUD] first draw: viewport {width}x{height}, {} rects, {:.0} fps",
+                rects.len(),
+                frame.fps
             );
         }
         match &self.backend {
@@ -944,21 +1086,66 @@ mod tests {
 
     #[test]
     fn builds_fps_widget_inside_viewport() {
-        let widget = FpsWidget::default();
-        let rects = build_rects(&widget, 123.0, 1920.0, 1080.0);
+        let layout = HudLayout::default();
+        let frame = HudFrame {
+            fps: 123.0,
+            ..HudFrame::default()
+        };
+        let rects = build_rects(&layout, frame, 1920.0, 1080.0);
         assert!(rects.len() > 50);
         let panel = rects[0];
         assert!(panel.x >= 12.0 && panel.y >= 12.0);
         assert!(panel.x + panel.w < 1920.0 && panel.y + panel.h < 1080.0);
 
-        let bottom = FpsWidget {
-            anchor: "bottom_right".to_owned(),
-            ..widget
-        };
-        let rects = build_rects(&bottom, 60.0, 1920.0, 1080.0);
+        let mut bottom = layout.clone();
+        bottom.widgets[0].anchor = "bottom_right".to_owned();
+        let rects = build_rects(&bottom, frame, 1920.0, 1080.0);
         let panel = rects[0];
         assert!(panel.x + panel.w <= 1908.0 + 0.01);
         assert!(panel.y + panel.h <= 1068.0 + 0.01);
+    }
+
+    #[test]
+    fn draws_cps_and_keystrokes_layouts() {
+        let layout = HudLayout::from_dtos(vec![
+            WidgetDto {
+                id: "fps".to_owned(),
+                enabled: false,
+                anchor: "top_left".to_owned(),
+                x: 12.0,
+                y: 12.0,
+                scale: 1.0,
+                opacity: 0.62,
+            },
+            WidgetDto {
+                id: "cps".to_owned(),
+                enabled: true,
+                anchor: "middle_left".to_owned(),
+                x: 12.0,
+                y: 96.0,
+                scale: 1.0,
+                opacity: 0.62,
+            },
+            WidgetDto {
+                id: "keystrokes".to_owned(),
+                enabled: true,
+                anchor: "top_right".to_owned(),
+                x: 12.0,
+                y: 12.0,
+                scale: 1.0,
+                opacity: 0.62,
+            },
+        ]);
+        let frame = HudFrame {
+            fps: 60.0,
+            cps: 7,
+            input_mask: 0b0000_0101,
+        };
+        let rects = build_rects(&layout, frame, 1280.0, 720.0);
+        assert!(rects.len() > 100);
+        assert!(rects.iter().all(|rect| rect.x >= 0.0 && rect.y >= 0.0));
+        assert!(rects.iter().all(|rect| rect.x + rect.w <= 1280.0));
+        assert!(rects.iter().all(|rect| rect.y + rect.h <= 720.0));
     }
 
     #[test]
@@ -971,10 +1158,8 @@ mod tests {
 
     #[test]
     fn disabled_widget_draws_nothing() {
-        let widget = FpsWidget {
-            enabled: false,
-            ..FpsWidget::default()
-        };
-        assert!(build_rects(&widget, 60.0, 1280.0, 720.0).is_empty());
+        let mut layout = HudLayout::default();
+        layout.widgets[0].enabled = false;
+        assert!(build_rects(&layout, HudFrame::default(), 1280.0, 720.0).is_empty());
     }
 }

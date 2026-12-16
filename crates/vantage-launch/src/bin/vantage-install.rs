@@ -55,6 +55,11 @@ async fn main() -> Result<()> {
         .position(|arg| arg == "--hud-layout")
         .and_then(|index| args.get(index + 1))
         .map(std::path::PathBuf::from);
+    let hud_nonce = args
+        .iter()
+        .position(|arg| arg == "--hud-nonce")
+        .and_then(|index| args.get(index + 1))
+        .cloned();
     let instance_id = args
         .iter()
         .position(|arg| arg == "--instance")
@@ -113,6 +118,7 @@ async fn main() -> Result<()> {
             config_mod: None,
             hud_lib: hud_lib.as_deref(),
             hud_layout: hud_layout.as_deref(),
+            hud_nonce: hud_nonce.as_deref(),
         },
         &|progress| {
             println!("  [{}] {}", progress.phase, progress.label);

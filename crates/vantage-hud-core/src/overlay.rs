@@ -11,7 +11,7 @@
     clippy::too_many_lines
 )]
 
-use crate::render::FpsWidget;
+use crate::render::{HudFrame, HudLayout};
 
 pub struct OverlayRenderer {
     #[cfg(windows)]
@@ -30,11 +30,11 @@ impl OverlayRenderer {
         }
     }
 
-    pub fn draw(&mut self, widget: &FpsWidget, fps: f32) {
+    pub fn draw(&mut self, layout: &HudLayout, frame: HudFrame) {
         #[cfg(windows)]
-        self.inner.draw(widget, fps);
+        self.inner.draw(layout, frame);
         #[cfg(not(windows))]
-        let _ = (widget, fps);
+        let _ = (layout, frame);
     }
 
     pub fn hide(&mut self) {
@@ -54,13 +54,26 @@ pub fn right_shift_down() -> bool {
     }
 }
 
+/// Polls WASD, Space, Shift, LMB and RMB for Vulkan present hooks, which have
+/// no portable LWJGL input API to interrogate.
+pub fn poll_input_mask() -> u8 {
+    #[cfg(windows)]
+    {
+        win::poll_input_mask()
+    }
+    #[cfg(not(windows))]
+    {
+        0
+    }
+}
+
 #[cfg(windows)]
 mod win {
     use std::ffi::c_void;
     use std::ptr;
     use std::sync::atomic::{AtomicBool, Ordering};
 
-    use crate::render::{FpsWidget, build_rects};
+    use crate::render::{HudFrame, HudLayout, build_rects};
 
     static LOG_FOUND: AtomicBool = AtomicBool::new(false);
     static LOG_HIDDEN: AtomicBool = AtomicBool::new(false);
@@ -252,6 +265,28 @@ mod win {
         (state as u16 & 0x8000) != 0
     }
 
+    pub fn poll_input_mask() -> u8 {
+        const KEYS: [(u8, i32); 8] = [
+            (0, 0x57), // W
+            (1, 0x41), // A
+            (2, 0x53), // S
+            (3, 0x44), // D
+            (4, 0x20), // Space
+            (5, 0xA0), // Left Shift
+            (6, 0x01), // Left mouse button
+            (7, 0x02), // Right mouse button
+        ];
+        let mut mask = 0_u8;
+        for (bit, vk) in KEYS {
+            // SAFETY: querying key state has no pointer arguments.
+            let state = unsafe { GetAsyncKeyState(vk) };
+            if (state as u16 & 0x8000) != 0 {
+                mask |= 1_u8 << bit;
+            }
+        }
+        mask
+    }
+
     struct FindWindow {
         pid: u32,
         skip: *mut c_void,
@@ -303,8 +338,8 @@ mod win {
         bitmap_width: i32,
         bitmap_height: i32,
         shown: bool,
-        last_fps: Option<i32>,
-        last_widget: Option<FpsWidget>,
+        last_frame: Option<HudFrame>,
+        last_layout: Option<HudLayout>,
         last_geometry: Option<(i32, i32, i32, i32)>,
     }
 
@@ -366,8 +401,8 @@ mod win {
                 bitmap_width: 0,
                 bitmap_height: 0,
                 shown: false,
-                last_fps: None,
-                last_widget: None,
+                last_frame: None,
+                last_layout: None,
                 last_geometry: None,
             })
         }
@@ -400,8 +435,8 @@ mod win {
                 unsafe { ShowWindow(self.hwnd, SW_HIDE) };
                 self.shown = false;
             }
-            self.last_fps = None;
-            self.last_widget = None;
+            self.last_frame = None;
+            self.last_layout = None;
         }
 
         fn destroy_bitmap(&mut self) {
@@ -486,11 +521,7 @@ mod win {
             !self.bits.is_null()
         }
 
-        pub fn draw(&mut self, widget: &FpsWidget, fps: f32) {
-            if !widget.enabled {
-                self.hide();
-                return;
-            }
+        pub fn draw(&mut self, layout: &HudLayout, frame: HudFrame) {
             let game = self.find_game_window();
             if game.is_null() {
                 debug_log(&LOG_HIDDEN, "overlay: no game window found");
@@ -537,7 +568,7 @@ mod win {
                 self.hide();
                 return;
             }
-            let rects = build_rects(widget, fps, client_width as f32, client_height as f32);
+            let rects = build_rects(layout, frame, client_width as f32, client_height as f32);
             if rects.is_empty() {
                 self.hide();
                 return;
@@ -556,11 +587,10 @@ mod win {
             let top = min_y.floor() as i32;
             let width = ((max_x.ceil() as i32) - left).max(1);
             let height = ((max_y.ceil() as i32) - top).max(1);
-            let fps_key = fps.max(0.0).round() as i32;
             let geometry = (origin.x + left, origin.y + top, width, height);
             if self.shown
-                && self.last_fps == Some(fps_key)
-                && self.last_widget.as_ref() == Some(widget)
+                && self.last_frame == Some(frame)
+                && self.last_layout.as_ref() == Some(layout)
                 && self.last_geometry == Some(geometry)
             {
                 return;
@@ -671,8 +701,8 @@ mod win {
             let flags = 0x0001 | 0x0002 | 0x0010 | 0x0040; // NOSIZE|NOMOVE|NOACTIVATE|SHOWWINDOW
             // SAFETY: hwnd is our own overlay window; topmost is HWND_TOPMOST.
             unsafe { SetWindowPos(self.hwnd, topmost, 0, 0, 0, 0, flags) };
-            self.last_fps = Some(fps_key);
-            self.last_widget = Some(widget.clone());
+            self.last_frame = Some(frame);
+            self.last_layout = Some(layout.clone());
             self.last_geometry = Some(geometry);
         }
     }

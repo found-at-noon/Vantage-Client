@@ -403,9 +403,11 @@ pub struct LaunchRequest<'a> {
     pub stats_agent: Option<&'a Path>,
     /// Local Vantage Config JAR used by the Polydium Vulkan preset.
     pub config_mod: Option<&'a Path>,
-    /// Optional native HUD renderer library and layout JSON path.
+    /// Optional native HUD renderer library, layout JSON path and per-launch
+    /// IPC authentication nonce.
     pub hud_lib: Option<&'a Path>,
     pub hud_layout: Option<&'a Path>,
+    pub hud_nonce: Option<&'a str>,
 }
 
 const JAVA_8_TUNING: &[&str] = &[
@@ -681,6 +683,7 @@ where
         stats_file: stats_file.as_deref(),
         hud_lib: hud_lib.as_deref(),
         hud_layout: hud_layout.as_deref(),
+        hud_nonce: request.hud_nonce,
         access_token: &request.account.access_token,
         user_type: &request.account.user_type,
         player_name: &request.account.name,

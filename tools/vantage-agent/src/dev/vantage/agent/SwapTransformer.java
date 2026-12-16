@@ -40,6 +40,35 @@ public final class SwapTransformer implements ClassFileTransformer {
             "org/polyfrost/polydium/client/perf/FramePath";
     private static final String COUNTER = "dev/vantage/agent/FrameCounters";
     private static final String BRIDGE = "dev/vantage/agent/HudBridge";
+    // {HUD key id, LWJGL 2 key/button, GLFW key/button, is mouse button}
+    private static final int[][] INPUTS = {
+        {0, 17, 87, 0}, // W
+        {1, 30, 65, 0}, // A
+        {2, 31, 83, 0}, // S
+        {3, 32, 68, 0}, // D
+        {4, 57, 32, 0}, // Space
+        {5, 42, 340, 0}, // Left Shift
+        {6, 0, 0, 1}, // Left mouse button
+        {7, 1, 1, 1}, // Right mouse button
+    };
+
+    private static void emitInput(
+            MethodVisitor visitor, Site site, int hudKey, int lwjglCode, int glfwCode, boolean mouse) {
+        visitor.visitIntInsn(Opcodes.SIPUSH, hudKey);
+        if (site == Site.DISPLAY_UPDATE) {
+            visitor.visitIntInsn(Opcodes.SIPUSH, lwjglCode);
+            String owner = mouse ? "org/lwjgl/input/Mouse" : "org/lwjgl/input/Keyboard";
+            String method = mouse ? "isButtonDown" : "isKeyDown";
+            visitor.visitMethodInsn(Opcodes.INVOKESTATIC, owner, method, "(I)Z", false);
+            visitor.visitMethodInsn(Opcodes.INVOKESTATIC, BRIDGE, "inputBool", "(IZ)V", false);
+        } else {
+            visitor.visitVarInsn(Opcodes.LLOAD, 0);
+            visitor.visitIntInsn(Opcodes.SIPUSH, glfwCode);
+            String method = mouse ? "glfwGetMouseButton" : "glfwGetKey";
+            visitor.visitMethodInsn(Opcodes.INVOKESTATIC, GLFW, method, "(JI)I", false);
+            visitor.visitMethodInsn(Opcodes.INVOKESTATIC, BRIDGE, "inputInt", "(II)V", false);
+        }
+    }
 
     private enum Site {
         GLFW_SWAP,
@@ -149,6 +178,15 @@ public final class SwapTransformer implements ClassFileTransformer {
                                                 "keyHeld",
                                                 "(I)V",
                                                 false);
+                                    }
+                                    for (int[] input : INPUTS) {
+                                        emitInput(
+                                                this,
+                                                site,
+                                                input[0],
+                                                input[1],
+                                                input[2],
+                                                input[3] != 0);
                                     }
                                     super.visitMethodInsn(
                                             Opcodes.INVOKESTATIC,

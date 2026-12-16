@@ -487,9 +487,11 @@ pub struct LaunchContext<'a> {
     pub stats_agent: Option<&'a Path>,
     /// Where the agent writes its JSON summary, when enabled.
     pub stats_file: Option<&'a Path>,
-    /// Optional native HUD renderer library and layout JSON path.
+    /// Optional native HUD renderer library, layout JSON path and per-launch
+    /// IPC authentication nonce.
     pub hud_lib: Option<&'a Path>,
     pub hud_layout: Option<&'a Path>,
+    pub hud_nonce: Option<&'a str>,
     pub access_token: &'a str,
     pub user_type: &'a str,
     pub player_name: &'a str,
@@ -557,6 +559,9 @@ pub fn build_launch(version: &VersionJson, ctx: &LaunchContext<'_>) -> LaunchSpe
     }
     if let Some(layout) = ctx.hud_layout {
         args.push(format!("-Dvantage.hud.layout={}", layout.display()));
+    }
+    if let Some(nonce) = ctx.hud_nonce {
+        args.push(format!("-Dvantage.hud.nonce={nonce}"));
     }
 
     let jvm_args = version
@@ -848,6 +853,7 @@ mod tests {
             stats_file: None,
             hud_lib: None,
             hud_layout: None,
+            hud_nonce: None,
             access_token: "0",
             user_type: "legacy",
             player_name: "Player",
@@ -895,6 +901,7 @@ mod tests {
             stats_file: None,
             hud_lib: None,
             hud_layout: None,
+            hud_nonce: None,
             access_token: "0",
             user_type: "legacy",
             player_name: "Player",
@@ -942,6 +949,7 @@ mod tests {
             stats_file: Some(&stats),
             hud_lib: None,
             hud_layout: None,
+            hud_nonce: None,
             access_token: "0",
             user_type: "legacy",
             player_name: "Player",

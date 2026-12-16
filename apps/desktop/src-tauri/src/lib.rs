@@ -33,6 +33,8 @@ struct Services {
 
 static SERVICES: OnceLock<Services> = OnceLock::new();
 static RUNNING: AtomicBool = AtomicBool::new(false);
+static HUD_NONCE: Mutex<Option<String>> = Mutex::new(None);
+static HUD_SYNC_STATUS: Mutex<Option<HudSyncStatus>> = Mutex::new(None);
 static GAME_LOG: OnceLock<Mutex<Vec<GameLogLine>>> = OnceLock::new();
 static PENDING_LOGIN: OnceLock<Mutex<Option<String>>> = OnceLock::new();
 
@@ -668,7 +670,7 @@ fn seed_widgets() -> Vec<HudWidgetDto> {
             id: "coords".to_owned(),
             label: "Coordinates".to_owned(),
             category: "Survival".to_owned(),
-            enabled: true,
+            enabled: false,
             anchor: BottomCenter,
             x: 0.0,
             y: 48.0,
@@ -2566,10 +2568,7 @@ fn redact_log(text: String) -> String {
     vantage_core::redact(&text)
 }
 
-/// Status of the in-game HUD bridge. The bridge is not built yet, so this is
-/// explicitly offline rather than reporting a fake authenticated session.
-#[tauri::command]
-fn hud_sync_status() -> HudSyncStatus {
+fn offline_hud_status() -> HudSyncStatus {
     HudSyncStatus {
         protocol: vantage_ipc::PROTOCOL_VERSION,
         endpoint: "offline".to_owned(),
@@ -2578,6 +2577,17 @@ fn hud_sync_status() -> HudSyncStatus {
         accepted_widgets: 0,
         last_message_bytes: 0,
     }
+}
+
+/// Status of the in-game HUD bridge, reflecting the latest live pipe sync or
+/// local file fallback.
+#[tauri::command]
+fn hud_sync_status() -> HudSyncStatus {
+    HUD_SYNC_STATUS
+        .lock()
+        .ok()
+        .and_then(|guard| guard.clone())
+        .unwrap_or_else(offline_hud_status)
 }
 
 /// HUD layout shared by the launcher and the in-game renderer (persisted in SQLite).
@@ -2592,28 +2602,46 @@ fn hud_layout() -> Vec<HudWidgetDto> {
     seed_widgets()
 }
 
-/// Persists a HUD layout locally and reports the stored size.
-///
-/// Nothing is sent over IPC yet: the in-game overlay is not built, so the
-/// status stays `authenticated: false` and `transport: none`.
+/// Persists a HUD layout locally and sends it to the running game over the
+/// authenticated per-launch named pipe when available.
 #[tauri::command]
 fn sync_hud_layout(widgets: Vec<HudWidgetDto>) -> HudSyncStatus {
     let mut stored_bytes = 0;
+    let mut encoded_layout = None;
     if let Ok(services) = services()
         && let Ok(encoded) = serde_json::to_string(&widgets)
     {
         let _ = services.store.set_hud_layout(&encoded);
         sync_hud_layout_file(services, &widgets);
         stored_bytes = u32::try_from(encoded.len()).unwrap_or(u32::MAX);
+        encoded_layout = Some(encoded);
     }
-    HudSyncStatus {
+    let mut status = HudSyncStatus {
         protocol: vantage_ipc::PROTOCOL_VERSION,
         endpoint: "saved locally".to_owned(),
-        transport: "none".to_owned(),
+        transport: "file".to_owned(),
         authenticated: false,
         accepted_widgets: u32::try_from(widgets.len()).unwrap_or(u32::MAX),
         last_message_bytes: stored_bytes,
+    };
+    if RUNNING.load(Ordering::SeqCst)
+        && let Some(encoded) = encoded_layout.as_deref()
+        && let Some(nonce) = HUD_NONCE.lock().ok().and_then(|guard| guard.clone())
+        && let Ok(accepted) = vantage_ipc::send_layout(&nonce, encoded)
+    {
+        status = HudSyncStatus {
+            protocol: vantage_ipc::PROTOCOL_VERSION,
+            endpoint: "live HUD".to_owned(),
+            transport: "named_pipe".to_owned(),
+            authenticated: true,
+            accepted_widgets: accepted,
+            last_message_bytes: stored_bytes,
+        };
     }
+    if let Ok(mut guard) = HUD_SYNC_STATUS.lock() {
+        *guard = Some(status.clone());
+    }
+    status
 }
 
 /// Launches a profile for real: install, provision Java, spawn, stream logs.
@@ -2744,6 +2772,10 @@ async fn launch_inner(profile_id: String) -> Result<ProfileSummary, UiError> {
     let hud_lib = stats_agent.is_some().then(hud_lib_path).flatten();
     sync_hud_layout_file(services, &hud_layout());
     let hud_layout_path = services.paths.root().join("hud-layout.json");
+    let hud_nonce = vantage_ipc::generate_nonce();
+    if let Ok(mut guard) = HUD_NONCE.lock() {
+        *guard = Some(hud_nonce.clone());
+    }
     let prepared = vantage_launch::prepare(
         &services.downloader,
         &services.paths,
@@ -2759,6 +2791,7 @@ async fn launch_inner(profile_id: String) -> Result<ProfileSummary, UiError> {
             config_mod: config_mod.as_deref(),
             hud_lib: hud_lib.as_deref(),
             hud_layout: Some(hud_layout_path.as_path()),
+            hud_nonce: Some(hud_nonce.as_str()),
         },
         &move |progress: vantage_launch::Progress| {
             let _ = progress_app.emit(
@@ -2945,6 +2978,12 @@ fn spawn_game(
             let _ = services.store.touch_profile(&wait_profile, "just now");
         }
         RUNNING.store(false, Ordering::SeqCst);
+        if let Ok(mut guard) = HUD_NONCE.lock() {
+            *guard = None;
+        }
+        if let Ok(mut guard) = HUD_SYNC_STATUS.lock() {
+            *guard = Some(offline_hud_status());
+        }
         let _ = wait_app.emit(
             "game://state",
             GameStateEvent {
