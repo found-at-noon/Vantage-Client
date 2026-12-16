@@ -342,7 +342,13 @@ export default function App() {
           />
         );
       case "stats":
-        return <StatsScreen refreshKey={statsVersion} onNotify={notify} />;
+        return (
+          <StatsScreen
+            refreshKey={statsVersion}
+            reduceMotion={reduceMotion}
+            onNotify={notify}
+          />
+        );
       case "hud":
         return <HudStudioScreen onNotify={notify} />;
       case "console":

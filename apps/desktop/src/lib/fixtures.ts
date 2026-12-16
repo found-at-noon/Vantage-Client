@@ -410,12 +410,12 @@ export const playtimeStats: PlaytimeStats = {
     seconds: index % 4 === 0 ? 0 : [0, 320, 760, 1400, 2100, 2900][index % 6] ?? 0,
   })),
   serverTotalSeconds: 13_200,
-  serverCount: 2,
+  serverCount: 5,
   servers: [
     {
       serverHost: "mc.hypixel.net",
-      seconds: 11_400,
-      sessionCount: 8,
+      seconds: 9600,
+      sessionCount: 7,
       lastPlayedAt: previewNow - 172_800,
     },
     {
@@ -423,6 +423,24 @@ export const playtimeStats: PlaytimeStats = {
       seconds: 1800,
       sessionCount: 2,
       lastPlayedAt: previewNow - 345_600,
+    },
+    {
+      serverHost: "pvp.example.net",
+      seconds: 900,
+      sessionCount: 1,
+      lastPlayedAt: previewNow - 518_400,
+    },
+    {
+      serverHost: "survival.example.net",
+      seconds: 600,
+      sessionCount: 1,
+      lastPlayedAt: previewNow - 864_000,
+    },
+    {
+      serverHost: "build.example.org",
+      seconds: 300,
+      sessionCount: 1,
+      lastPlayedAt: previewNow - 1_296_000,
     },
   ],
 };

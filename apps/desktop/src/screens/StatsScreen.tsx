@@ -1,5 +1,6 @@
 import {
   BarChart3,
+  ChevronDown,
   Clock3,
   FolderOpen,
   Info,
@@ -7,6 +8,7 @@ import {
   Search,
   Server,
 } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useState } from "react";
 import { Pill, StatTile } from "../components/common";
 import {
@@ -17,18 +19,20 @@ import {
   formatShortDate,
 } from "../lib/format";
 import { api } from "../lib/ipc";
-import type { LocalWorldScan, PlaytimeStats } from "../lib/types";
+import type { LocalWorldScan, PlaytimeStats, ServerPlaytime } from "../lib/types";
 
 interface Props {
   refreshKey: number;
+  reduceMotion: boolean;
   onNotify: (message: string) => void;
 }
 
-export function StatsScreen({ refreshKey, onNotify }: Props) {
+export function StatsScreen({ refreshKey, reduceMotion, onNotify }: Props) {
   const [stats, setStats] = useState<PlaytimeStats | null>(null);
   const [loading, setLoading] = useState(true);
   const [scan, setScan] = useState<LocalWorldScan | null>(null);
   const [scanning, setScanning] = useState(false);
+  const [moreServersOpen, setMoreServersOpen] = useState(false);
 
   const loadStats = () => {
     setLoading(true);
@@ -94,10 +98,45 @@ export function StatsScreen({ refreshKey, onNotify }: Props) {
     1,
     ...(stats?.servers.map((server) => server.seconds) ?? [0]),
   );
+  const sortedServers = [...(stats?.servers ?? [])].sort(
+    (left, right) =>
+      right.lastPlayedAt - left.lastPlayedAt ||
+      right.seconds - left.seconds ||
+      left.serverHost.localeCompare(right.serverHost),
+  );
+  const recentServers = sortedServers.slice(0, 3);
+  const additionalServers = sortedServers.slice(3);
   const activityTotal = stats?.activity.reduce((sum, day) => sum + day.seconds, 0) ?? 0;
   const activity = stats?.activity ?? [];
   const firstTrackedYear =
     stats?.firstSessionAt != null ? new Date(stats.firstSessionAt * 1000).getFullYear() : null;
+
+  const renderServerRow = (server: ServerPlaytime) => {
+    const share = (server.seconds / maxServerSeconds) * 100;
+    return (
+      <div key={server.serverHost} className="playtime-row">
+        <div className="playtime-row-top">
+          <div className="min-w-0 flex items-center gap-3">
+            <Server size={15} className="world-icon" />
+            <div className="min-w-0">
+              <div className="row-title mono truncate">{server.serverHost}</div>
+              <div className="row-sub">
+                <span className="num">{server.sessionCount}</span> session
+                {server.sessionCount === 1 ? "" : "s"}
+                {server.lastPlayedAt > 0
+                  ? ` · last ${formatShortDate(server.lastPlayedAt)}`
+                  : ""}
+              </div>
+            </div>
+          </div>
+          <div className="playtime-value mono">{formatDuration(server.seconds)}</div>
+        </div>
+        <div className="meter" aria-hidden="true">
+          <span style={{ width: `${share}%` }} />
+        </div>
+      </div>
+    );
+  };
 
   return (
     <div className="page-wrap stats-page">
@@ -237,39 +276,60 @@ export function StatsScreen({ refreshKey, onNotify }: Props) {
             </Pill>
           </div>
           <div className="card-body flex flex-col gap-4">
-            {stats?.servers.length ? (
+            {recentServers.length > 0 ? (
               <>
                 <div className="profile-playtime-list">
-                  {stats.servers.map((server) => {
-                    const share = (server.seconds / maxServerSeconds) * 100;
-                    return (
-                      <div key={server.serverHost} className="playtime-row">
-                        <div className="playtime-row-top">
-                          <div className="min-w-0 flex items-center gap-3">
-                            <Server size={15} className="world-icon" />
-                            <div className="min-w-0">
-                              <div className="row-title mono truncate">{server.serverHost}</div>
-                              <div className="row-sub">
-                                <span className="num">{server.sessionCount}</span> session
-                                {server.sessionCount === 1 ? "" : "s"}
-                                {server.lastPlayedAt > 0
-                                  ? ` · last ${formatShortDate(server.lastPlayedAt)}`
-                                  : ""}
-                              </div>
-                            </div>
-                          </div>
-                          <div className="playtime-value mono">
-                            {formatDuration(server.seconds)}
-                          </div>
-                        </div>
-                        <div className="meter" aria-hidden="true">
-                          <span style={{ width: `${share}%` }} />
-                        </div>
-                      </div>
-                    );
-                  })}
+                  {recentServers.map(renderServerRow)}
                 </div>
+                {additionalServers.length > 0 ? (
+                  <div className="server-dropdown">
+                    <button
+                      type="button"
+                      className="server-dropdown-trigger"
+                      aria-expanded={moreServersOpen}
+                      aria-controls="more-servers-panel"
+                      onClick={() => setMoreServersOpen((open) => !open)}
+                    >
+                      <span>
+                        {moreServersOpen
+                          ? "Hide older servers"
+                          : `Show ${additionalServers.length} more server${
+                              additionalServers.length === 1 ? "" : "s"
+                            }`}
+                      </span>
+                      <ChevronDown
+                        size={14}
+                        className="server-dropdown-chevron"
+                        data-open={moreServersOpen}
+                        aria-hidden="true"
+                      />
+                    </button>
+                    <AnimatePresence initial={false}>
+                      {moreServersOpen ? (
+                        <motion.div
+                          key="more-servers"
+                          id="more-servers-panel"
+                          className="server-dropdown-panel"
+                          initial={reduceMotion ? false : { opacity: 0, y: -4 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          exit={reduceMotion ? undefined : { opacity: 0, y: -4 }}
+                          transition={{
+                            duration: reduceMotion ? 0 : 0.16,
+                            ease: [0.16, 1, 0.3, 1],
+                          }}
+                        >
+                          <div className="profile-playtime-list">
+                            {additionalServers.map(renderServerRow)}
+                          </div>
+                        </motion.div>
+                      ) : null}
+                    </AnimatePresence>
+                  </div>
+                ) : null}
                 <div className="row-sub">
+                  {additionalServers.length > 0
+                    ? "The 3 most recently played servers are shown first; open the dropdown for older ones. "
+                    : "Servers are ordered by most recently played. "}
                   Time starts when Minecraft logs a connection to the server and stops when the
                   world stops or the game exits. In-game menus count while frames render; stalls
                   over 1 second do not. Only Vantage launches are included.
