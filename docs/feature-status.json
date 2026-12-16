@@ -212,7 +212,7 @@
       "id": "forge-neoforge",
       "name": "Forge and NeoForge installs",
       "status": "partial",
-      "note": "Official installer pipeline for modern versions: SHA-1 verified installer, local version merge and launch. Verified on 1.21.4 with NeoForge 21.4.161 and Forge 54.1.22; NeoForge starts at 1.20.2 and legacy Forge installers are not enabled.",
+      "note": "Official installer pipeline: SHA-1 verified installer, local version merge and launch. Verified on 1.21.4 with NeoForge 21.4.161 and Forge 54.1.22. NeoForge starts at 1.20.2; Forge is now enabled for legacy versions too and runs its installer on the era-matched Java runtime (Temurin 8 for 1.7-1.12 legacy), while Preflight allows legacy Forge profiles. Legacy Forge install/launch awaits live verification.",
       "evidence": {
         "paths": ["crates/vantage-loaders", "crates/vantage-launch"],
         "bindings": ["createProfile", "launchProfile"]

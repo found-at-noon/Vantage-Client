@@ -434,6 +434,10 @@ mod tests {
             expected_version(LoaderKind::Forge, "1.21.4-54.1.22"),
             "1.21.4-forge-54.1.22"
         );
+        assert_eq!(
+            expected_version(LoaderKind::Forge, "1.12.2-14.23.5.2860"),
+            "1.12.2-forge-14.23.5.2860"
+        );
     }
 
     #[test]

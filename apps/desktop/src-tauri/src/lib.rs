@@ -2387,14 +2387,6 @@ fn create_profile(
     ) {
         return Err(HostError::InvalidInput(format!("loader {loader:?}")).into());
     }
-    if matches!(loader, LoaderKind::Forge | LoaderKind::NeoForge)
-        && ease_era(&mc_version) != McEra::Modern
-    {
-        return Err(HostError::InvalidInput(
-            "Forge/NeoForge installer support is modern-only".to_owned(),
-        )
-        .into());
-    }
     if loader == LoaderKind::NeoForge && !vantage_loaders::neoforge_supported(&mc_version) {
         return Err(
             HostError::InvalidInput("NeoForge needs Minecraft 1.20.2 or newer".to_owned()).into(),
@@ -2832,10 +2824,10 @@ fn preflight_loader_check(
             CheckState::Error,
             "Quilt is not supported yet — choose Fabric instead.".to_owned(),
         )
-    } else if matches!(loader, LoaderKind::Forge | LoaderKind::NeoForge) && era != McEra::Modern {
+    } else if loader == LoaderKind::NeoForge && era != McEra::Modern {
         (
             CheckState::Error,
-            "Forge/NeoForge installers are modern-only (1.20+).".to_owned(),
+            "NeoForge installers are modern-only (1.20.2+).".to_owned(),
         )
     } else if loader == LoaderKind::NeoForge && !vantage_loaders::neoforge_supported(mc_version) {
         (
@@ -3726,6 +3718,20 @@ mod tests {
         );
         assert_eq!(legacy.java_major, 8);
         assert!(legacy.can_launch);
+
+        let legacy_forge = preflight_for(
+            &test_profile_with("p", "1.12.2", LoaderKind::Forge, 4),
+            None,
+            0,
+        );
+        assert_eq!(legacy_forge.java_major, 8);
+        assert!(legacy_forge.can_launch);
+        let legacy_forge_loader = legacy_forge
+            .checks
+            .iter()
+            .find(|check| check.id == "loader")
+            .unwrap_or_else(|| panic!("loader check"));
+        assert_eq!(legacy_forge_loader.state, CheckState::Ok);
 
         let ornithe = preflight_for(
             &test_profile_with("p", "1.8.9", LoaderKind::Ornithe, 2),

@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 use thiserror::Error;
-use vantage_core::{LoaderKind, RendererPreference, UiError};
+use vantage_core::{LoaderKind, McEra, RendererPreference, UiError};
 use vantage_downloader::Downloader;
 use vantage_versions::{LaunchContext, LaunchSpec, VersionJson};
 
@@ -499,7 +499,16 @@ where
             vantage_loaders::ornithe_version(downloader, parent, version_id, None).await?
         }
         LoaderKind::Forge | LoaderKind::NeoForge => {
-            let installer_java = vantage_java::ensure(downloader, &paths.java_dir(), 21).await?;
+            // Legacy Forge installers target Java 8; use the era-matched runner
+            // instead of forcing Java 21 onto old installer toolchains.
+            let era = vantage_versions::classify_era(version_id);
+            let installer_major = match era {
+                McEra::LegacyPvp => 8,
+                McEra::Classic => 17,
+                McEra::Modern | McEra::Snapshot => 21,
+            };
+            let installer_java =
+                vantage_java::ensure(downloader, &paths.java_dir(), installer_major).await?;
             let installed = if matches!(loader, LoaderKind::NeoForge) {
                 vantage_loaders::install_neoforge(
                     downloader,
