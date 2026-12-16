@@ -58,6 +58,15 @@ pub struct StoredProfile {
     pub pinned: bool,
 }
 
+/// Aggregated server playtime across recorded multiplayer intervals.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ServerPlaytimeSummary {
+    pub server_host: String,
+    pub seconds: f64,
+    pub session_count: u32,
+    pub last_played_at: i64,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StoredAccount {
     pub uuid: String,
@@ -156,7 +165,18 @@ impl Store {
                 exit_code INTEGER NOT NULL
             );
             CREATE INDEX IF NOT EXISTS session_stats_profile
-                ON session_stats(profile_id, id DESC);",
+                ON session_stats(profile_id, id DESC);
+            CREATE TABLE IF NOT EXISTS server_playtime (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                profile_id TEXT NOT NULL,
+                finished_at INTEGER NOT NULL,
+                server_host TEXT NOT NULL,
+                seconds REAL NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS server_playtime_host
+                ON server_playtime(server_host);
+            CREATE INDEX IF NOT EXISTS server_playtime_profile
+                ON server_playtime(profile_id);",
         )?;
 
         let mut statement = conn.prepare("PRAGMA table_info(profiles)")?;
@@ -337,6 +357,10 @@ impl Store {
             "DELETE FROM session_stats WHERE profile_id = ?1",
             params![id],
         )?;
+        tx.execute(
+            "DELETE FROM server_playtime WHERE profile_id = ?1",
+            params![id],
+        )?;
         tx.execute("DELETE FROM profiles WHERE id = ?1", params![id])?;
         tx.commit()?;
         Ok(())
@@ -457,12 +481,60 @@ impl Store {
         Ok(out)
     }
 
+    /// Stores one detected multiplayer server interval for a session.
+    pub fn insert_server_playtime(
+        &self,
+        profile_id: &str,
+        finished_at: i64,
+        server_host: &str,
+        seconds: f64,
+    ) -> Result<(), Error> {
+        if !seconds.is_finite() || seconds < 1.0 || server_host.is_empty() {
+            return Ok(());
+        }
+        let conn = self.conn()?;
+        conn.execute(
+            "INSERT INTO server_playtime (profile_id, finished_at, server_host, seconds)
+             VALUES (?1, ?2, ?3, ?4)",
+            params![profile_id, finished_at, server_host, seconds],
+        )?;
+        Ok(())
+    }
+
+    /// Aggregated multiplayer playtime per server, most played first.
+    pub fn server_playtime_summary(&self) -> Result<Vec<ServerPlaytimeSummary>, Error> {
+        let conn = self.conn()?;
+        let mut statement = conn.prepare(
+            "SELECT server_host, SUM(seconds), COUNT(*), MAX(finished_at)
+             FROM server_playtime
+             GROUP BY server_host
+             ORDER BY SUM(seconds) DESC, server_host ASC",
+        )?;
+        let rows = statement.query_map([], |row| {
+            Ok(ServerPlaytimeSummary {
+                server_host: row.get(0)?,
+                seconds: row.get(1)?,
+                session_count: u32::try_from(row.get::<_, i64>(2)?).unwrap_or(u32::MAX),
+                last_played_at: row.get(3)?,
+            })
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row?);
+        }
+        Ok(out)
+    }
+
     /// Removes measured session history for a profile without removing the
     /// profile itself (used for explicit resets and custom profile deletion).
     pub fn clear_session_stats(&self, profile_id: &str) -> Result<(), Error> {
         let conn = self.conn()?;
         conn.execute(
             "DELETE FROM session_stats WHERE profile_id = ?1",
+            params![profile_id],
+        )?;
+        conn.execute(
+            "DELETE FROM server_playtime WHERE profile_id = ?1",
             params![profile_id],
         )?;
         Ok(())
@@ -753,6 +825,60 @@ mod tests {
                 .name,
             "Performance 1.21.11 Fabric"
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn aggregates_server_playtime_and_clears_with_profile() {
+        let dir = std::env::temp_dir().join(format!("vantage-server-stats-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let store = Store::open(&dir.join("v.db")).unwrap_or_else(|err| panic!("open: {err}"));
+        let custom = StoredProfile {
+            id: "srv-1".to_owned(),
+            name: "Server profile".to_owned(),
+            mc_version: "1.21.4".to_owned(),
+            loader: LoaderKind::Fabric,
+            ram_gb: 4,
+            hud_preset: "Clean".to_owned(),
+            renderer: RendererPreference::Auto,
+            last_played: "Never".to_owned(),
+            pinned: false,
+        };
+        store
+            .insert_profile(&custom)
+            .unwrap_or_else(|err| panic!("insert profile: {err}"));
+        store
+            .insert_server_playtime("srv-1", 1_700_000_100, "mc.hypixel.net", 300.0)
+            .unwrap_or_else(|err| panic!("server 1: {err}"));
+        store
+            .insert_server_playtime("srv-1", 1_700_000_200, "mc.hypixel.net", 200.0)
+            .unwrap_or_else(|err| panic!("server 2: {err}"));
+        store
+            .insert_server_playtime("srv-1", 1_700_000_300, "play.example.net", 50.0)
+            .unwrap_or_else(|err| panic!("server 3: {err}"));
+        // Sub-second blips and invalid hosts are ignored.
+        store
+            .insert_server_playtime("srv-1", 1_700_000_400, "short.example", 0.4)
+            .unwrap_or_else(|err| panic!("short: {err}"));
+        store
+            .insert_server_playtime("srv-1", 1_700_000_500, "", 50.0)
+            .unwrap_or_else(|err| panic!("empty host: {err}"));
+        let summary = store
+            .server_playtime_summary()
+            .unwrap_or_else(|err| panic!("summary: {err}"));
+        assert_eq!(summary.len(), 2);
+        assert_eq!(summary[0].server_host, "mc.hypixel.net");
+        assert!((summary[0].seconds - 500.0).abs() < f64::EPSILON);
+        assert_eq!(summary[0].session_count, 2);
+        assert_eq!(summary[0].last_played_at, 1_700_000_200);
+        assert_eq!(summary[1].server_host, "play.example.net");
+        store
+            .delete_profile("srv-1")
+            .unwrap_or_else(|err| panic!("delete: {err}"));
+        let after_delete = store
+            .server_playtime_summary()
+            .unwrap_or_else(|err| panic!("summary after delete: {err}"));
+        assert_eq!(after_delete.len(), 0);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -409,6 +409,22 @@ export const playtimeStats: PlaytimeStats = {
     day: previewDay(index - 29),
     seconds: index % 4 === 0 ? 0 : [0, 320, 760, 1400, 2100, 2900][index % 6] ?? 0,
   })),
+  serverTotalSeconds: 13_200,
+  serverCount: 2,
+  servers: [
+    {
+      serverHost: "mc.hypixel.net",
+      seconds: 11_400,
+      sessionCount: 8,
+      lastPlayedAt: previewNow - 172_800,
+    },
+    {
+      serverHost: "play.cubecraft.net",
+      seconds: 1800,
+      sessionCount: 2,
+      lastPlayedAt: previewNow - 345_600,
+    },
+  ],
 };
 
 export const localWorldScan: LocalWorldScan = {

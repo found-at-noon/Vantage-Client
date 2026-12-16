@@ -125,6 +125,8 @@ pub fn run(root: &Path) -> Result<()> {
     let boot_classes = [
         "dev/vantage/agent/FrameCounters.class",
         "dev/vantage/agent/FrameCounters$Snapshot.class",
+        "dev/vantage/agent/FrameCounters$ServerSnapshot.class",
+        "dev/vantage/agent/FrameCounters$ServerLogWatcher.class",
         "dev/vantage/agent/FrameCounters$Report.class",
         "dev/vantage/agent/FrameCounters$Flusher.class",
         "dev/vantage/agent/HudBridge.class",

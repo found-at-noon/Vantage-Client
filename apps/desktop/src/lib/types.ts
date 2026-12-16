@@ -189,6 +189,13 @@ export interface DailyPlaytime {
   seconds: number;
 }
 
+export interface ServerPlaytime {
+  serverHost: string;
+  seconds: number;
+  sessionCount: number;
+  lastPlayedAt: number;
+}
+
 export interface PlaytimeStats {
   totalSeconds: number;
   totalFrames: number;
@@ -203,6 +210,9 @@ export interface PlaytimeStats {
   profiles: PlaytimeProfile[];
   recentSessions: PlaytimeSession[];
   activity: DailyPlaytime[];
+  serverTotalSeconds: number;
+  serverCount: number;
+  servers: ServerPlaytime[];
 }
 
 export interface LocalWorldPlaytime {

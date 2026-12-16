@@ -335,6 +335,9 @@ export type PlaytimeStatsDto_Deserialize = {
 	profiles: PlaytimeProfileDto[],
 	recentSessions: PlaytimeSessionDto[],
 	activity: DailyPlaytimeDto[],
+	serverTotalSeconds: number | null,
+	serverCount: number,
+	servers: ServerPlaytimeDto[],
 };
 
 export type PlaytimeStatsDto_Serialize = {
@@ -351,6 +354,9 @@ export type PlaytimeStatsDto_Serialize = {
 	profiles: PlaytimeProfileDto[],
 	recentSessions: PlaytimeSessionDto[],
 	activity: DailyPlaytimeDto[],
+	serverTotalSeconds: number | null,
+	serverCount: number,
+	servers: ServerPlaytimeDto[],
 };
 
 export type PreflightCheck = {
@@ -421,6 +427,13 @@ export type RendererStatus = {
 	vulkanSupported: boolean,
 	vulkanRuntime: boolean,
 	note: string,
+};
+
+export type ServerPlaytimeDto = {
+	serverHost: string,
+	seconds: number | null,
+	sessionCount: number,
+	lastPlayedAt: number,
 };
 
 export type SessionStatsSummary = {

@@ -304,6 +304,15 @@ struct AgentStats {
     avg_fps: f64,
     p1_low_fps: f64,
     peak_fps: f64,
+    #[serde(default)]
+    servers: Vec<AgentServerPlaytime>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AgentServerPlaytime {
+    host: String,
+    seconds: f64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
@@ -364,6 +373,15 @@ pub struct DailyPlaytimeDto {
 
 #[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
+pub struct ServerPlaytimeDto {
+    pub server_host: String,
+    pub seconds: f64,
+    pub session_count: u32,
+    pub last_played_at: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
 pub struct PlaytimeStatsDto {
     pub total_seconds: f64,
     pub total_frames: u32,
@@ -378,6 +396,9 @@ pub struct PlaytimeStatsDto {
     pub profiles: Vec<PlaytimeProfileDto>,
     pub recent_sessions: Vec<PlaytimeSessionDto>,
     pub activity: Vec<DailyPlaytimeDto>,
+    pub server_total_seconds: f64,
+    pub server_count: u32,
+    pub servers: Vec<ServerPlaytimeDto>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
@@ -1380,6 +1401,10 @@ fn playtime_stats_inner(services: &Services, now_unix: i64) -> Result<PlaytimeSt
         .store
         .list_session_stats()
         .map_err(|err| HostError::Storage(err.to_string()))?;
+    let server_summary = services
+        .store
+        .server_playtime_summary()
+        .map_err(|err| HostError::Storage(err.to_string()))?;
     let profiles_by_id: std::collections::BTreeMap<String, vantage_store::StoredProfile> =
         stored_profiles
             .into_iter()
@@ -1443,6 +1468,18 @@ fn playtime_stats_inner(services: &Services, now_unix: i64) -> Result<PlaytimeSt
         })
         .collect();
 
+    let server_total_seconds = server_summary.iter().map(|server| server.seconds).sum();
+    let server_count = u32::try_from(server_summary.len()).unwrap_or(u32::MAX);
+    let servers = server_summary
+        .into_iter()
+        .map(|server| ServerPlaytimeDto {
+            server_host: server.server_host,
+            seconds: server.seconds,
+            session_count: server.session_count,
+            last_played_at: timestamp_u32(server.last_played_at),
+        })
+        .collect();
+
     Ok(PlaytimeStatsDto {
         total_seconds: summary.total_seconds,
         total_frames: u32::try_from(summary.total_frames).unwrap_or(u32::MAX),
@@ -1457,6 +1494,9 @@ fn playtime_stats_inner(services: &Services, now_unix: i64) -> Result<PlaytimeSt
         profiles,
         recent_sessions,
         activity,
+        server_total_seconds,
+        server_count,
+        servers,
     })
 }
 
@@ -2793,6 +2833,28 @@ fn record_session_stats(services: &Services, profile_id: &str, exit_code: i32) {
             peak_fps: stats.peak_fps,
             exit_code,
         });
+    for server in &stats.servers {
+        let Some(host) = sanitize_server_host(&server.host) else {
+            continue;
+        };
+        let _ =
+            services
+                .store
+                .insert_server_playtime(profile_id, finished_at, &host, server.seconds);
+    }
+}
+
+fn sanitize_server_host(host: &str) -> Option<String> {
+    let trimmed = host.trim();
+    if trimmed.is_empty()
+        || trimmed.len() > 253
+        || trimmed
+            .chars()
+            .any(|ch| ch.is_whitespace() || ch.is_control())
+    {
+        return None;
+    }
+    Some(trimmed.to_ascii_lowercase())
 }
 
 fn spawn_game(
@@ -3328,7 +3390,7 @@ mod tests {
         let record = dir.join("session.json");
         ok_or_panic(std::fs::write(
             &record,
-            br#"{"frames":120000,"seconds":600.5,"avgFps":199.83,"p1LowFps":142.10,"peakFps":420}"#,
+            br#"{"frames":120000,"seconds":600.5,"avgFps":199.83,"p1LowFps":142.10,"peakFps":420,"servers":[{"host":"MC.Hypixel.NET","seconds":412.5},{"host":"bad host","seconds":30.0}]}"#,
         ));
 
         record_session_stats(&services, "p1", 0);
@@ -3338,12 +3400,26 @@ mod tests {
         assert_eq!(latest.frames, 120_000);
         assert!((latest.avg_fps - 199.83).abs() < f64::EPSILON);
         assert_eq!(latest.exit_code, 0);
+        let servers = ok_or_panic(services.store.server_playtime_summary());
+        assert_eq!(servers.len(), 1);
+        assert_eq!(servers[0].server_host, "mc.hypixel.net");
+        assert!((servers[0].seconds - 412.5).abs() < f64::EPSILON);
 
         // A second exit without a fresh report must not duplicate the row.
         record_session_stats(&services, "p1", 0);
         assert_eq!(
             ok_or_panic(services.store.latest_session_stats("p1")).map(|stats| stats.frames),
             Some(120_000)
+        );
+        assert_eq!(
+            ok_or_panic(services.store.server_playtime_summary())
+                .first()
+                .map(|server| server.session_count),
+            Some(1)
+        );
+        assert_eq!(
+            sanitize_server_host("  Example.COM "),
+            Some("example.com".to_owned())
         );
 
         drop(services);
@@ -3377,6 +3453,18 @@ mod tests {
                     }),
             );
         }
+        for (profile_id, finished_at, host, seconds) in [
+            ("hypixel-189", now - 300, "mc.hypixel.net", 300.0),
+            ("hypixel-189", now - 900, "mc.hypixel.net", 200.0),
+            ("smp-1214", now - 100, "play.example.net", 100.0),
+        ] {
+            ok_or_panic(services.store.insert_server_playtime(
+                profile_id,
+                finished_at,
+                host,
+                seconds,
+            ));
+        }
         let stats = ok_or_panic(playtime_stats_inner(&services, now));
         assert!((stats.total_seconds - 5400.0).abs() < f64::EPSILON);
         assert_eq!(stats.session_count, 3);
@@ -3396,6 +3484,12 @@ mod tests {
         assert_eq!(stats.activity.len(), 30);
         assert_eq!(stats.first_session_at, Some(timestamp_u32(now - 900)));
         assert_eq!(stats.last_session_at, Some(timestamp_u32(now - 100)));
+        assert!((stats.server_total_seconds - 600.0).abs() < f64::EPSILON);
+        assert_eq!(stats.server_count, 2);
+        assert_eq!(stats.servers[0].server_host, "mc.hypixel.net");
+        assert_eq!(stats.servers[0].session_count, 2);
+        assert!((stats.servers[0].seconds - 500.0).abs() < f64::EPSILON);
+        assert_eq!(stats.servers[0].last_played_at, timestamp_u32(now - 300));
 
         drop(services);
         let _ = std::fs::remove_dir_all(&root);

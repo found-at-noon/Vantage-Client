@@ -5,6 +5,7 @@ import {
   Info,
   RefreshCw,
   Search,
+  Server,
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Pill, StatTile } from "../components/common";
@@ -88,6 +89,10 @@ export function StatsScreen({ refreshKey, onNotify }: Props) {
   const maxActivitySeconds = Math.max(
     1,
     ...(stats?.activity.map((day) => day.seconds) ?? [0]),
+  );
+  const maxServerSeconds = Math.max(
+    1,
+    ...(stats?.servers.map((server) => server.seconds) ?? [0]),
   );
   const activityTotal = stats?.activity.reduce((sum, day) => sum + day.seconds, 0) ?? 0;
   const activity = stats?.activity ?? [];
@@ -213,6 +218,74 @@ export function StatsScreen({ refreshKey, onNotify }: Props) {
               </>
             ) : (
               <div className="row-sub">No activity recorded yet.</div>
+            )}
+          </div>
+        </section>
+
+        <section className="flat-card" aria-label="Multiplayer server playtime">
+          <div className="card-head profile-card-head">
+            <div>
+              <h2 className="section-title">Multiplayer servers</h2>
+              <p className="page-sub">
+                Active frame-sampled time while connected to a server · detected from Vantage logs
+              </p>
+            </div>
+            <Pill mono>
+              {stats && stats.serverCount > 0
+                ? `${formatDuration(stats.serverTotalSeconds)} tracked`
+                : "No servers"}
+            </Pill>
+          </div>
+          <div className="card-body flex flex-col gap-4">
+            {stats?.servers.length ? (
+              <>
+                <div className="profile-playtime-list">
+                  {stats.servers.map((server) => {
+                    const share = (server.seconds / maxServerSeconds) * 100;
+                    return (
+                      <div key={server.serverHost} className="playtime-row">
+                        <div className="playtime-row-top">
+                          <div className="min-w-0 flex items-center gap-3">
+                            <Server size={15} className="world-icon" />
+                            <div className="min-w-0">
+                              <div className="row-title mono truncate">{server.serverHost}</div>
+                              <div className="row-sub">
+                                <span className="num">{server.sessionCount}</span> session
+                                {server.sessionCount === 1 ? "" : "s"}
+                                {server.lastPlayedAt > 0
+                                  ? ` · last ${formatShortDate(server.lastPlayedAt)}`
+                                  : ""}
+                              </div>
+                            </div>
+                          </div>
+                          <div className="playtime-value mono">
+                            {formatDuration(server.seconds)}
+                          </div>
+                        </div>
+                        <div className="meter" aria-hidden="true">
+                          <span style={{ width: `${share}%` }} />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+                <div className="row-sub">
+                  Time starts when Minecraft logs a connection to the server and stops when the
+                  world stops or the game exits. In-game menus count while frames render; stalls
+                  over 1 second do not. Only Vantage launches are included.
+                </div>
+              </>
+            ) : (
+              <div className="stats-empty">
+                <Server size={18} />
+                <div>
+                  <div className="row-title">No server sessions tracked yet</div>
+                  <div className="row-sub">
+                    Join a multiplayer server from a Vantage launch and its playtime appears here
+                    after the game exits.
+                  </div>
+                </div>
+              </div>
             )}
           </div>
         </section>
