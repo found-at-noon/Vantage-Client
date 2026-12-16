@@ -511,6 +511,31 @@ fn version_matches(version: Option<&str>, constraint: &str) -> bool {
     let Some(version) = version else {
         return false;
     };
+    if constraint.starts_with(['[', '(']) && constraint.ends_with([']', ')']) {
+        let lower_inclusive = constraint.starts_with('[');
+        let upper_inclusive = constraint.ends_with(']');
+        let inner = &constraint[1..constraint.len() - 1];
+        let mut parts = inner.split(',');
+        let lower = parts.next().unwrap_or("").trim();
+        let upper = parts.next().unwrap_or("").trim();
+        if !lower.is_empty() {
+            let Some(ordering) = compare_semver(version, lower) else {
+                return false;
+            };
+            if ordering == Ordering::Less || (!lower_inclusive && ordering == Ordering::Equal) {
+                return false;
+            }
+        }
+        if !upper.is_empty() {
+            let Some(ordering) = compare_semver(version, upper) else {
+                return false;
+            };
+            if ordering == Ordering::Greater || (!upper_inclusive && ordering == Ordering::Equal) {
+                return false;
+            }
+        }
+        return true;
+    }
     let tokens: Vec<&str> = constraint
         .split(|ch: char| ch.is_whitespace() || ch == ',')
         .filter(|token| !token.is_empty())
@@ -605,6 +630,7 @@ struct TomlDependency {
     mandatory: Option<bool>,
     side: Option<String>,
     kind: Option<String>,
+    version_range: Option<String>,
 }
 
 fn toml_value<'a>(line: &'a str, key: &str) -> Option<&'a str> {
@@ -633,7 +659,7 @@ fn toml_bool(line: &str, key: &str) -> Option<bool> {
 fn parse_forge_toml(text: &str, filename: &str) -> Vec<ParsedMod> {
     let mut mods: Vec<TomlMod> = Vec::new();
     let mut deps: BTreeMap<String, Vec<DepRequirement>> = BTreeMap::new();
-    let mut breaks: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let mut breaks: BTreeMap<String, Vec<BreakRequirement>> = BTreeMap::new();
     let mut in_mods = false;
     let mut current_mod: Option<TomlMod> = None;
     let mut dep_owner: Option<String> = None;
@@ -642,7 +668,7 @@ fn parse_forge_toml(text: &str, filename: &str) -> Vec<ParsedMod> {
     let finish_dep = |dep_owner: &mut Option<String>,
                       current_dep: &mut Option<TomlDependency>,
                       deps: &mut BTreeMap<String, Vec<DepRequirement>>,
-                      breaks: &mut BTreeMap<String, Vec<String>>| {
+                      breaks: &mut BTreeMap<String, Vec<BreakRequirement>>| {
         if let (Some(owner), Some(dep)) = (dep_owner.take(), current_dep.take())
             && let Some(target) = dep.mod_id
         {
@@ -652,7 +678,10 @@ fn parse_forge_toml(text: &str, filename: &str) -> Vec<ParsedMod> {
             }
             let kind = dep.kind.unwrap_or_default().to_ascii_lowercase();
             if kind == "incompatible" {
-                breaks.entry(owner).or_default().push(target);
+                breaks.entry(owner).or_default().push(BreakRequirement {
+                    id: target,
+                    constraint: dep.version_range.unwrap_or_else(|| "*".to_owned()),
+                });
                 return;
             }
             let mandatory = dep.mandatory.unwrap_or(true);
@@ -711,6 +740,8 @@ fn parse_forge_toml(text: &str, filename: &str) -> Vec<ParsedMod> {
                 dep.side = Some(value.to_ascii_uppercase());
             } else if let Some(value) = toml_string(line, "type") {
                 dep.kind = Some(value);
+            } else if let Some(value) = toml_string(line, "versionRange") {
+                dep.version_range = Some(value);
             }
         } else if in_mods && let Some(module) = current_mod.as_mut() {
             if let Some(value) = toml_string(line, "modId") {
@@ -735,15 +766,7 @@ fn parse_forge_toml(text: &str, filename: &str) -> Vec<ParsedMod> {
         .map(|module| {
             let key = normalize(&module.id);
             let own_deps = deps.remove(&key).unwrap_or_default();
-            let own_breaks = breaks
-                .remove(&key)
-                .unwrap_or_default()
-                .into_iter()
-                .map(|id| BreakRequirement {
-                    id,
-                    constraint: "*".to_owned(),
-                })
-                .collect();
+            let own_breaks = breaks.remove(&key).unwrap_or_default();
             ParsedMod {
                 filename: filename.to_owned(),
                 id: module.id.clone(),
@@ -884,6 +907,18 @@ mod tests {
         let scan = scan_mods(&root);
         assert_eq!(scan.issues.len(), 0);
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn evaluates_fabric_and_maven_version_constraints() {
+        assert!(!version_matches(Some("0.141.7+1.21.11"), "<0.140.0"));
+        assert!(version_matches(Some("0.139.0"), "<0.140.0"));
+        assert!(!version_matches(Some("0.8.15"), "<0.8.12-beta.1"));
+        assert!(version_matches(Some("0.8.10-beta.1"), "<0.8.12-beta.1"));
+        assert!(version_matches(Some("1.2.0"), "*"));
+        assert!(version_matches(Some("1.5.0"), "[1.0,2.0)"));
+        assert!(!version_matches(Some("2.0.0"), "[1.0,2.0)"));
+        assert!(!version_matches(None, "<1.0"));
     }
 
     #[test]

@@ -150,7 +150,8 @@ public final class SwapTransformer implements ClassFileTransformer {
                                         return;
                                     }
                                     if (site == Site.DISPLAY_UPDATE) {
-                                        super.visitIntInsn(Opcodes.SIPUSH, 42);
+                                        // LWJGL 2 KEY_RSHIFT is 54 (42 is Left Shift).
+                                        super.visitIntInsn(Opcodes.SIPUSH, 54);
                                         super.visitMethodInsn(
                                                 Opcodes.INVOKESTATIC,
                                                 "org/lwjgl/input/Keyboard",
