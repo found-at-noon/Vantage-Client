@@ -33,6 +33,7 @@ export function StatsScreen({ refreshKey, reduceMotion, onNotify }: Props) {
   const [scan, setScan] = useState<LocalWorldScan | null>(null);
   const [scanning, setScanning] = useState(false);
   const [moreServersOpen, setMoreServersOpen] = useState(false);
+  const [moreSessionsOpen, setMoreSessionsOpen] = useState(false);
 
   const loadStats = () => {
     setLoading(true);
@@ -106,6 +107,17 @@ export function StatsScreen({ refreshKey, reduceMotion, onNotify }: Props) {
   );
   const recentServers = sortedServers.slice(0, 3);
   const additionalServers = sortedServers.slice(3);
+  const sortedSessions = [...(stats?.recentSessions ?? [])].sort(
+    (left, right) =>
+      right.finishedAt - left.finishedAt ||
+      right.seconds - left.seconds ||
+      left.profileId.localeCompare(right.profileId),
+  );
+  const visibleSessions = sortedSessions.slice(0, 3);
+  const additionalSessions = sortedSessions.slice(3);
+  const shownSessionCount = moreSessionsOpen
+    ? sortedSessions.length
+    : Math.min(visibleSessions.length, 3);
   const activityTotal = stats?.activity.reduce((sum, day) => sum + day.seconds, 0) ?? 0;
   const activity = stats?.activity ?? [];
   const firstTrackedYear =
@@ -137,6 +149,20 @@ export function StatsScreen({ refreshKey, reduceMotion, onNotify }: Props) {
       </div>
     );
   };
+
+  const sessionRow = (session: PlaytimeStats["recentSessions"][number]) => (
+    <div className="session-row">
+      <span className="session-dot" aria-hidden="true" />
+      <div className="min-w-0 flex-1">
+        <div className="row-title truncate">{session.profileName}</div>
+        <div className="row-sub mono">
+          {formatDateTime(session.finishedAt)} · {session.frames.toLocaleString()} frames ·{" "}
+          {session.avgFps.toFixed(0)} fps
+        </div>
+      </div>
+      <div className="session-duration mono">{formatDuration(session.seconds)}</div>
+    </div>
+  );
 
   return (
     <div className="page-wrap stats-page">
@@ -287,7 +313,7 @@ export function StatsScreen({ refreshKey, reduceMotion, onNotify }: Props) {
                       <motion.div
                         key="more-servers"
                         id="more-servers"
-                        className="server-more-list"
+                        className="more-rows"
                         initial={reduceMotion ? false : { opacity: 0 }}
                         animate={{ opacity: 1 }}
                         exit={reduceMotion ? undefined : { opacity: 0 }}
@@ -317,7 +343,7 @@ export function StatsScreen({ refreshKey, reduceMotion, onNotify }: Props) {
                 {additionalServers.length > 0 ? (
                   <button
                     type="button"
-                    className="text-link server-see-more"
+                    className="text-link see-more-link"
                     aria-expanded={moreServersOpen}
                     aria-controls="more-servers"
                     onClick={() => setMoreServersOpen((open) => !open)}
@@ -327,7 +353,7 @@ export function StatsScreen({ refreshKey, reduceMotion, onNotify }: Props) {
                     </span>
                     <ChevronDown
                       size={13}
-                      className="server-see-more-chevron"
+                      className="see-more-chevron"
                       data-open={moreServersOpen}
                       aria-hidden="true"
                     />
@@ -412,28 +438,71 @@ export function StatsScreen({ refreshKey, reduceMotion, onNotify }: Props) {
           <section className="flat-card" aria-label="Recent sessions">
             <div className="card-head">
               <h2 className="section-title">Recent sessions</h2>
-              <Pill mono>{stats?.recentSessions.length ?? 0} shown</Pill>
+              <Pill mono>{shownSessionCount} shown</Pill>
             </div>
             <div className="card-body recent-session-list">
-              {stats?.recentSessions.length ? (
-                stats.recentSessions.map((session, index) => (
-                  <div
-                    key={`${session.profileId}-${session.finishedAt}-${index}`}
-                    className="session-row"
-                  >
-                    <span className="session-dot" aria-hidden="true" />
-                    <div className="min-w-0 flex-1">
-                      <div className="row-title truncate">{session.profileName}</div>
-                      <div className="row-sub mono">
-                        {formatDateTime(session.finishedAt)} ·{" "}
-                        {session.frames.toLocaleString()} frames · {session.avgFps.toFixed(0)} fps
-                      </div>
+              {visibleSessions.length > 0 ? (
+                <>
+                  {visibleSessions.map((session, index) => (
+                    <div
+                      key={`${session.profileId}-${session.finishedAt}-${index}`}
+                    >
+                      {sessionRow(session)}
                     </div>
-                    <div className="session-duration mono">
-                      {formatDuration(session.seconds)}
-                    </div>
-                  </div>
-                ))
+                  ))}
+                  <AnimatePresence initial={false}>
+                    {moreSessionsOpen ? (
+                      <motion.div
+                        key="more-sessions"
+                        id="more-sessions"
+                        className="more-rows"
+                        initial={reduceMotion ? false : { opacity: 0 }}
+                        animate={{ opacity: 1 }}
+                        exit={reduceMotion ? undefined : { opacity: 0 }}
+                        transition={{
+                          duration: reduceMotion ? 0 : 0.16,
+                          ease: [0.16, 1, 0.3, 1],
+                        }}
+                      >
+                        {additionalSessions.map((session, index) => (
+                          <motion.div
+                            key={`${session.profileId}-${session.finishedAt}-${index}`}
+                            initial={reduceMotion ? false : { opacity: 0, y: -4 }}
+                            animate={{ opacity: 1, y: 0 }}
+                            transition={{
+                              duration: reduceMotion ? 0 : 0.18,
+                              delay: reduceMotion ? 0 : index * 0.035,
+                              ease: [0.16, 1, 0.3, 1],
+                            }}
+                          >
+                            {sessionRow(session)}
+                          </motion.div>
+                        ))}
+                      </motion.div>
+                    ) : null}
+                  </AnimatePresence>
+                  {additionalSessions.length > 0 ? (
+                    <button
+                      type="button"
+                      className="text-link see-more-link"
+                      aria-expanded={moreSessionsOpen}
+                      aria-controls="more-sessions"
+                      onClick={() => setMoreSessionsOpen((open) => !open)}
+                    >
+                      <span>
+                        {moreSessionsOpen
+                          ? "See less"
+                          : `See more (${additionalSessions.length})`}
+                      </span>
+                      <ChevronDown
+                        size={13}
+                        className="see-more-chevron"
+                        data-open={moreSessionsOpen}
+                        aria-hidden="true"
+                      />
+                    </button>
+                  ) : null}
+                </>
               ) : (
                 <div className="stats-empty">
                   <Clock3 size={18} />

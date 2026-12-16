@@ -404,6 +404,22 @@ export const playtimeStats: PlaytimeStats = {
       frames: 360_000,
       avgFps: 192.1,
     },
+    {
+      profileId: "vanilla-204",
+      profileName: "Vanilla+ 1.20.4",
+      finishedAt: previewNow - 432_000,
+      seconds: 1800,
+      frames: 140_000,
+      avgFps: 164.7,
+    },
+    {
+      profileId: "hypixel-189",
+      profileName: "Hypixel 1.8.9 PvP",
+      finishedAt: previewNow - 518_400,
+      seconds: 1200,
+      frames: 110_000,
+      avgFps: 318.2,
+    },
   ],
   activity: Array.from({ length: 30 }, (_, index) => ({
     day: previewDay(index - 29),

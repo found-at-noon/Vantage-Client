@@ -2421,13 +2421,13 @@ a {
   color: var(--text-muted);
 }
 
-.server-more-list {
+.more-rows {
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
 }
 
-.server-see-more {
+.see-more-link {
   align-self: center;
   gap: var(--space-1);
   padding: var(--space-1) var(--space-2);
@@ -2435,12 +2435,12 @@ a {
   transition: color var(--duration-fast) var(--ease-vantage);
 }
 
-.server-see-more-chevron {
+.see-more-chevron {
   flex: 0 0 auto;
   transition: transform var(--duration-fast) var(--ease-vantage);
 }
 
-.server-see-more-chevron[data-open="true"] {
+.see-more-chevron[data-open="true"] {
   transform: rotate(180deg);
 }
 
