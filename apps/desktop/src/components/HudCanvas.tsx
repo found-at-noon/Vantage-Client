@@ -97,8 +97,8 @@ function WidgetPreview({ id }: { id: string }) {
     fps: ["FPS", "248 FPS"],
     cps: ["CPS", "7 CPS"],
     coords: ["XYZ", "128 / 71 / -342"],
-    armor: ["Armor", "◆◆◆◇ 646"],
-    reach: ["Reach", "3.02 m"],
+    armor: ["Armor", "20 / 646"],
+    reach: ["Reach", "3.02 M"],
   };
 
   const [label, value] = presets[id] ?? [id, "—"];

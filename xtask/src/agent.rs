@@ -130,6 +130,7 @@ pub fn run(root: &Path) -> Result<()> {
         "dev/vantage/agent/FrameCounters$Report.class",
         "dev/vantage/agent/FrameCounters$Flusher.class",
         "dev/vantage/agent/HudBridge.class",
+        "dev/vantage/agent/HudBridge$GameStateProbe.class",
     ];
     let mut boot_package = Command::new(&jar);
     boot_package.arg("--create").arg("--file").arg(&boot_output);

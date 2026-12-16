@@ -427,6 +427,21 @@ export const api = {
       },
     ),
 
+  applyHudPreset: (presetName: string) =>
+    live<HudWidget[]>(
+      () => commands.applyHudPreset(presetName),
+      () => {
+        const enabledByPreset: Record<string, string[]> = {
+          "Minimal PvP": ["fps", "keystrokes", "cps"],
+          "Survival Focus": ["fps", "keystrokes"],
+          "Tech Grid": ["fps", "cps"],
+          Clean: ["fps"],
+        };
+        const enabled = new Set(enabledByPreset[presetName] ?? ["fps"]);
+        return fx.widgets.map((widget) => ({ ...widget, enabled: enabled.has(widget.id) }));
+      },
+    ),
+
   restoreSnapshot: (snapshotId: number) =>
     live<SnapshotRestoreResult>(
       () => commands.restoreSnapshot(snapshotId),

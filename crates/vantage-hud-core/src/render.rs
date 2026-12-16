@@ -142,11 +142,23 @@ impl HudLayout {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct GameState {
+    pub valid: bool,
+    pub x: i32,
+    pub y: i32,
+    pub z: i32,
+    pub armor: i32,
+    pub durability: i32,
+    pub reach: f32,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct HudFrame {
     pub fps: f32,
     pub cps: u32,
     pub input_mask: u8,
+    pub game: GameState,
 }
 
 impl Default for HudFrame {
@@ -155,6 +167,7 @@ impl Default for HudFrame {
             fps: 0.0,
             cps: 0,
             input_mask: 0,
+            game: GameState::default(),
         }
     }
 }
@@ -182,14 +195,21 @@ fn glyph(ch: char) -> [u8; 7] {
         'E' => [0x1F, 0x10, 0x10, 0x1E, 0x10, 0x10, 0x1F],
         'F' => [0x1F, 0x10, 0x10, 0x1E, 0x10, 0x10, 0x10],
         'G' => [0x0E, 0x11, 0x10, 0x17, 0x11, 0x11, 0x0E],
+        'H' => [0x11, 0x11, 0x11, 0x1F, 0x11, 0x11, 0x11],
         'L' => [0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x1F],
+        'M' => [0x11, 0x1B, 0x15, 0x15, 0x11, 0x11, 0x11],
         'N' => [0x11, 0x19, 0x15, 0x13, 0x11, 0x11, 0x11],
+        'O' => [0x0E, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0E],
         'P' => [0x1E, 0x11, 0x11, 0x1E, 0x10, 0x10, 0x10],
         'R' => [0x1E, 0x11, 0x11, 0x1E, 0x14, 0x12, 0x11],
         'S' => [0x0F, 0x10, 0x10, 0x0E, 0x01, 0x01, 0x1E],
         'T' => [0x1F, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04],
         'V' => [0x11, 0x11, 0x11, 0x11, 0x11, 0x0A, 0x04],
         'W' => [0x11, 0x11, 0x11, 0x15, 0x15, 0x0A, 0x0A],
+        'X' => [0x11, 0x11, 0x0A, 0x04, 0x0A, 0x11, 0x11],
+        'Y' => [0x11, 0x11, 0x0A, 0x04, 0x04, 0x04, 0x04],
+        'Z' => [0x1F, 0x01, 0x02, 0x04, 0x08, 0x10, 0x1F],
+        '/' => [0x01, 0x02, 0x02, 0x04, 0x08, 0x08, 0x10],
         '0' => [0x0E, 0x11, 0x13, 0x15, 0x19, 0x11, 0x0E],
         '1' => [0x04, 0x0C, 0x04, 0x04, 0x04, 0x04, 0x0E],
         '2' => [0x0E, 0x11, 0x01, 0x02, 0x04, 0x08, 0x1F],
@@ -486,8 +506,19 @@ pub(crate) fn build_rects(
                 draw_stat_panel(&mut rects, widget, "CPS", &value, width, height);
             }
             "keystrokes" => draw_keystrokes(&mut rects, widget, frame.input_mask, width, height),
-            // Coordinates, armor and reach need game-state adapters that are not
-            // available across loaders yet; never draw fabricated values.
+            "coords" if frame.game.valid => {
+                let value = format!("{} / {} / {}", frame.game.x, frame.game.y, frame.game.z);
+                draw_stat_panel(&mut rects, widget, "XYZ", &value, width, height);
+            }
+            "armor" if frame.game.valid => {
+                let value = format!("{} / {}", frame.game.armor, frame.game.durability);
+                draw_stat_panel(&mut rects, widget, "ARMOR", &value, width, height);
+            }
+            "reach" if frame.game.valid => {
+                let value = format!("{:.2} M", frame.game.reach);
+                draw_stat_panel(&mut rects, widget, "REACH", &value, width, height);
+            }
+            // Unsupported loaders never draw fabricated values.
             _ => {}
         }
     }
@@ -1188,9 +1219,63 @@ mod tests {
             fps: 60.0,
             cps: 7,
             input_mask: 0b0000_0101,
+            game: GameState::default(),
         };
         let rects = build_rects(&layout, frame, 1280.0, 720.0);
         assert!(rects.len() > 100);
+        assert!(rects.iter().all(|rect| rect.x >= 0.0 && rect.y >= 0.0));
+        assert!(rects.iter().all(|rect| rect.x + rect.w <= 1280.0));
+        assert!(rects.iter().all(|rect| rect.y + rect.h <= 720.0));
+    }
+
+    #[test]
+    fn draws_game_state_widgets_only_when_valid() {
+        let layout = HudLayout::from_dtos(vec![
+            WidgetDto {
+                id: "coords".to_owned(),
+                enabled: true,
+                anchor: "bottom_center".to_owned(),
+                x: 0.0,
+                y: 48.0,
+                scale: 1.0,
+                opacity: 0.56,
+            },
+            WidgetDto {
+                id: "armor".to_owned(),
+                enabled: true,
+                anchor: "bottom_right".to_owned(),
+                x: 12.0,
+                y: 48.0,
+                scale: 1.0,
+                opacity: 0.56,
+            },
+            WidgetDto {
+                id: "reach".to_owned(),
+                enabled: true,
+                anchor: "middle_left".to_owned(),
+                x: 12.0,
+                y: 32.0,
+                scale: 1.0,
+                opacity: 0.56,
+            },
+        ]);
+        let invalid = build_rects(&layout, HudFrame::default(), 1280.0, 720.0);
+        // Only the implicit default FPS widget can draw while game state is unavailable.
+        assert!(invalid.iter().all(|rect| rect.x < 200.0 || rect.y < 120.0));
+        let valid = HudFrame {
+            game: GameState {
+                valid: true,
+                x: 128,
+                y: 71,
+                z: -342,
+                armor: 20,
+                durability: 646,
+                reach: 3.02,
+            },
+            ..HudFrame::default()
+        };
+        let rects = build_rects(&layout, valid, 1280.0, 720.0);
+        assert!(rects.len() > 400);
         assert!(rects.iter().all(|rect| rect.x >= 0.0 && rect.y >= 0.0));
         assert!(rects.iter().all(|rect| rect.x + rect.w <= 1280.0));
         assert!(rects.iter().all(|rect| rect.y + rect.h <= 720.0));

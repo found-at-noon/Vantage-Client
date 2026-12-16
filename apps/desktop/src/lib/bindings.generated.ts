@@ -88,6 +88,8 @@ export const commands = {
 	autoProfiles: (options?: InvokeOptions) => __TAURI_INVOKE<AutoProfilesStateDto>("auto_profiles", undefined, options),
 	/** Validates and persists auto-profile rules locally. */
 	saveAutoProfiles: (rules: AutoProfileRuleDto[], options?: InvokeOptions) => __TAURI_INVOKE<AutoProfilesStateDto>("save_auto_profiles", { rules }, options),
+	/** Applies one of the built-in HUD presets immediately and returns its layout. */
+	applyHudPreset: (presetName: string, options?: InvokeOptions) => __TAURI_INVOKE<HudWidgetDto[]>("apply_hud_preset", { presetName }, options),
 	/** Launches a profile for real: install, provision Java, spawn, stream logs. */
 	launchProfile: (profileId: string, options?: InvokeOptions) => __TAURI_INVOKE<ProfileSummary_Serialize>("launch_profile", { profileId }, options),
 };

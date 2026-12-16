@@ -1046,23 +1046,14 @@ fn hud_layout_for(services: &Services) -> Vec<HudWidgetDto> {
     seed_widgets()
 }
 
-fn apply_auto_profile_preset(
-    services: &Services,
-    rule: &AutoProfileRuleDto,
-    target: Option<&str>,
-) -> Result<Option<AutoProfileEvent>, UiError> {
-    let next = hud_preset_layout(&rule.preset_name);
-    let current = hud_layout_for(services);
-    if current == next {
-        return Ok(None);
-    }
+fn persist_hud_layout(services: &Services, widgets: &[HudWidgetDto]) -> Result<(), UiError> {
     let encoded =
-        serde_json::to_string(&next).map_err(|err| HostError::Storage(err.to_string()))?;
+        serde_json::to_string(widgets).map_err(|err| HostError::Storage(err.to_string()))?;
     services
         .store
         .set_hud_layout(&encoded)
         .map_err(|err| HostError::Storage(err.to_string()))?;
-    sync_hud_layout_file(services, &next);
+    sync_hud_layout_file(services, widgets);
     if RUNNING.load(Ordering::SeqCst)
         && let Some(nonce) = HUD_NONCE.lock().ok().and_then(|guard| guard.clone())
         && let Ok(accepted) = vantage_ipc::send_layout(&nonce, &encoded)
@@ -1079,6 +1070,20 @@ fn apply_auto_profile_preset(
             *guard = Some(status);
         }
     }
+    Ok(())
+}
+
+fn apply_auto_profile_preset(
+    services: &Services,
+    rule: &AutoProfileRuleDto,
+    target: Option<&str>,
+) -> Result<Option<AutoProfileEvent>, UiError> {
+    let next = hud_preset_layout(&rule.preset_name);
+    let current = hud_layout_for(services);
+    if current == next {
+        return Ok(None);
+    }
+    persist_hud_layout(services, &next)?;
     let trigger = auto_profile_trigger_label(rule, target);
     Ok(Some(AutoProfileEvent {
         rule_id: rule.id.clone(),
@@ -2986,6 +2991,18 @@ fn auto_profiles() -> Result<AutoProfilesStateDto, UiError> {
     Ok(auto_profiles_state(load_auto_profile_rules(services)))
 }
 
+/// Applies one of the built-in HUD presets immediately and returns its layout.
+#[tauri::command]
+fn apply_hud_preset(preset_name: String) -> Result<Vec<HudWidgetDto>, UiError> {
+    let services = services()?;
+    if !hud_preset_names().contains(&preset_name) {
+        return Err(HostError::InvalidInput(format!("unknown HUD preset: {preset_name}")).into());
+    }
+    let layout = hud_preset_layout(&preset_name);
+    persist_hud_layout(services, &layout)?;
+    Ok(layout)
+}
+
 /// Validates and persists auto-profile rules locally.
 #[tauri::command]
 fn save_auto_profiles(mut rules: Vec<AutoProfileRuleDto>) -> Result<AutoProfilesStateDto, UiError> {
@@ -3567,6 +3584,7 @@ pub fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             sync_hud_layout,
             auto_profiles,
             save_auto_profiles,
+            apply_hud_preset,
             launch_profile,
         ])
         .events(tauri_specta::collect_events![

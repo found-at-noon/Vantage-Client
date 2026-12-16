@@ -36,6 +36,19 @@ const anchors: Anchor9[] = [
 ];
 
 const liveWidgetIds = new Set(["fps", "keystrokes", "cps"]);
+const fabricWidgetIds = new Set(["coords", "armor", "reach"]);
+
+function widgetKindLabel(id: string): string {
+  if (liveWidgetIds.has(id)) return "Live";
+  if (fabricWidgetIds.has(id)) return "Fabric live";
+  return "Preview only";
+}
+
+function widgetSuffix(id: string): string {
+  if (liveWidgetIds.has(id)) return "";
+  if (fabricWidgetIds.has(id)) return " · Fabric live";
+  return " · preview only";
+}
 
 const loaderOptions = [
   { value: "fabric", label: "Fabric" },
@@ -173,6 +186,24 @@ export function HudStudioScreen({ onNotify }: Props) {
     setRulesDirty(true);
   };
 
+  const applyPreset = (presetName: string) => {
+    setHistory((current) => [...current.slice(-19), widgets]);
+    void api
+      .applyHudPreset(presetName)
+      .then((layout) => {
+        setWidgets(layout);
+        setSelectedId(
+          layout.find((widget) => widget.enabled)?.id ?? layout[0]?.id ?? selectedId,
+        );
+        onNotify(`Applied ${presetName} preset`);
+        return api.hudSyncStatus();
+      })
+      .then(setStatus)
+      .catch((error: unknown) =>
+        onNotify(error instanceof Error ? error.message : "Could not apply HUD preset"),
+      );
+  };
+
   const saveRules = () => {
     setSavingRules(true);
     void api
@@ -195,7 +226,7 @@ export function HudStudioScreen({ onNotify }: Props) {
         <div>
           <h1 className="page-title">HUD Studio</h1>
           <p className="page-sub">
-            8px magnetic snap · 9-point anchors · live sync for FPS, keystrokes and CPS
+            8px magnetic snap · 9-point anchors · live FPS, keystrokes, CPS and Fabric game-state widgets
           </p>
         </div>
         <div className="chip-row">
@@ -234,6 +265,24 @@ export function HudStudioScreen({ onNotify }: Props) {
             </div>
           </div>
 
+          {presets.length > 0 ? (
+            <div className="hud-preset-row" aria-label="HUD presets">
+              <span className="eyebrow">Presets</span>
+              <div className="chip-row">
+                {presets.map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    className="chip"
+                    onClick={() => applyPreset(preset)}
+                  >
+                    {preset}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : null}
+
           <HudCanvas
             widgets={widgets}
             selectedId={selectedId}
@@ -248,7 +297,7 @@ export function HudStudioScreen({ onNotify }: Props) {
             </Pill>
             <span>OpenGL + Vulkan overlays · Right Shift toggles</span>
             <span>· FPS, keystrokes &amp; CPS live</span>
-            <span>· coords, armor &amp; reach preview-only</span>
+            <span>· coords, armor &amp; reach Fabric live</span>
             <span className="ml-auto inline-flex items-center gap-3 mono">
               <span>
                 {enabledCount}/{widgets.length} modules
@@ -302,7 +351,7 @@ export function HudStudioScreen({ onNotify }: Props) {
                             <div className="row-title truncate">{widget.label}</div>
                             <div className="row-sub mono">
                               {widget.anchor.replace(/_/g, " ")} · {widget.x}/{widget.y}
-                              {liveWidgetIds.has(widget.id) ? "" : " · preview only"}
+                              {widgetSuffix(widget.id)}
                             </div>
                           </div>
                           <span onClick={(event) => event.stopPropagation()}>
@@ -328,10 +377,12 @@ export function HudStudioScreen({ onNotify }: Props) {
                       <Pill>{selected.category}</Pill>
                       {liveWidgetIds.has(selected.id) ? (
                         <Pill tone="ready" dot>
-                          Live
+                          {widgetKindLabel(selected.id)}
                         </Pill>
+                      ) : fabricWidgetIds.has(selected.id) ? (
+                        <Pill tone="guide">{widgetKindLabel(selected.id)}</Pill>
                       ) : (
-                        <Pill tone="warn">Preview only</Pill>
+                        <Pill tone="warn">{widgetKindLabel(selected.id)}</Pill>
                       )}
                     </div>
                   </div>

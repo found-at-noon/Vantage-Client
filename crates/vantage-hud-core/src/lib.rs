@@ -22,7 +22,7 @@ pub mod tokens;
 
 use input::InputState;
 use overlay::OverlayRenderer;
-use render::{HudFrame, HudLayout, Renderer, WidgetDto};
+use render::{GameState, HudFrame, HudLayout, Renderer, WidgetDto};
 
 #[derive(Debug, Error)]
 pub enum Error {
@@ -51,6 +51,7 @@ pub fn make_anchor_update(widget_id: impl Into<String>, anchor: Anchor9) -> HudI
 struct HudState {
     layout: HudLayout,
     input: InputState,
+    game: GameState,
     renderer: Option<Renderer>,
     renderer_attempted: bool,
     overlay: Option<OverlayRenderer>,
@@ -65,6 +66,15 @@ static HUD: Mutex<HudState> = Mutex::new(HudState {
     input: InputState {
         mask: 0,
         clicks: std::collections::VecDeque::new(),
+    },
+    game: GameState {
+        valid: false,
+        x: 0,
+        y: 0,
+        z: 0,
+        armor: 0,
+        durability: 0,
+        reach: 0.0,
     },
     renderer: None,
     renderer_attempted: false,
@@ -141,12 +151,43 @@ pub extern "system" fn Java_dev_vantage_agent_HudBridge_nativeInput(
     }
 }
 
+#[allow(clippy::cast_possible_truncation)]
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_vantage_agent_HudBridge_nativeGameState(
+    _env: JNIEnv,
+    _class: JClass,
+    valid: jboolean,
+    x: jfloat,
+    y: jfloat,
+    z: jfloat,
+    armor: jint,
+    durability: jint,
+    reach: jfloat,
+) {
+    if let Ok(mut state) = HUD.lock() {
+        state.game = if valid != 0 {
+            GameState {
+                valid: true,
+                x: x.floor() as i32,
+                y: y.floor() as i32,
+                z: z.floor() as i32,
+                armor,
+                durability,
+                reach,
+            }
+        } else {
+            GameState::default()
+        };
+    }
+}
+
 fn current_frame(state: &mut HudState, fps: f32) -> HudFrame {
     let now = Instant::now();
     HudFrame {
         fps,
         cps: state.input.cps(now),
         input_mask: state.input.mask(),
+        game: state.game,
     }
 }
 
