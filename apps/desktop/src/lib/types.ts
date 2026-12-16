@@ -250,6 +250,27 @@ export interface HudSyncStatus {
   lastMessageBytes: number;
 }
 
+export interface AutoProfileRule {
+  id: string;
+  triggerKind: string;
+  triggerValue: string;
+  presetName: string;
+  enabled: boolean;
+}
+
+export interface AutoProfilesState {
+  rules: AutoProfileRule[];
+  presets: string[];
+}
+
+export interface AutoProfileEvent {
+  ruleId: string;
+  triggerKind: string;
+  triggerValue: string;
+  presetName: string;
+  message: string;
+}
+
 export interface DownloadProgress {
   phase: string;
   done: number;

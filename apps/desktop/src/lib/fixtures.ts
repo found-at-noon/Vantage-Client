@@ -1,6 +1,7 @@
 import type {
   AccountSummary,
   AppInfo,
+  AutoProfilesState,
   CheckState,
   CrashSignature,
   HudSyncStatus,
@@ -330,6 +331,33 @@ export const hudSync: HudSyncStatus = {
   authenticated: false,
   acceptedWidgets: 0,
   lastMessageBytes: 0,
+};
+
+export const autoProfiles: AutoProfilesState = {
+  rules: [
+    {
+      id: "hypixel",
+      triggerKind: "server",
+      triggerValue: "*.hypixel.net",
+      presetName: "Minimal PvP",
+      enabled: true,
+    },
+    {
+      id: "legacy",
+      triggerKind: "version_max",
+      triggerValue: "1.12.2",
+      presetName: "Tech Grid",
+      enabled: true,
+    },
+    {
+      id: "default",
+      triggerKind: "default",
+      triggerValue: "",
+      presetName: "Survival Focus",
+      enabled: false,
+    },
+  ],
+  presets: ["Minimal PvP", "Survival Focus", "Tech Grid", "Clean"],
 };
 
 const previewNow = Math.floor(Date.now() / 1000);

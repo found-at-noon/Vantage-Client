@@ -73,19 +73,21 @@ export const commands = {
 	/** One-click safe log export: strips usernames and home paths. */
 	redactLog: (text: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("redact_log", { text }, options),
 	/**
-	 * Status of the in-game HUD bridge. The bridge is not built yet, so this is
-	 * explicitly offline rather than reporting a fake authenticated session.
+	 * Status of the in-game HUD bridge, reflecting the latest live pipe sync or
+	 * local file fallback.
 	 */
 	hudSyncStatus: (options?: InvokeOptions) => __TAURI_INVOKE<HudSyncStatus>("hud_sync_status", undefined, options),
 	/** HUD layout shared by the launcher and the in-game renderer (persisted in SQLite). */
 	hudLayout: (options?: InvokeOptions) => __TAURI_INVOKE<HudWidgetDto[]>("hud_layout", undefined, options),
 	/**
-	 * Persists a HUD layout locally and reports the stored size.
-	 * 
-	 * Nothing is sent over IPC yet: the in-game overlay is not built, so the
-	 * status stays `authenticated: false` and `transport: none`.
+	 * Persists a HUD layout locally and sends it to the running game over the
+	 * authenticated per-launch named pipe when available.
 	 */
 	syncHudLayout: (widgets: HudWidgetDto[], options?: InvokeOptions) => __TAURI_INVOKE<HudSyncStatus>("sync_hud_layout", { widgets }, options),
+	/** Persisted contextual auto-profile rules and available HUD preset names. */
+	autoProfiles: (options?: InvokeOptions) => __TAURI_INVOKE<AutoProfilesStateDto>("auto_profiles", undefined, options),
+	/** Validates and persists auto-profile rules locally. */
+	saveAutoProfiles: (rules: AutoProfileRuleDto[], options?: InvokeOptions) => __TAURI_INVOKE<AutoProfilesStateDto>("save_auto_profiles", { rules }, options),
 	/** Launches a profile for real: install, provision Java, spawn, stream logs. */
 	launchProfile: (profileId: string, options?: InvokeOptions) => __TAURI_INVOKE<ProfileSummary_Serialize>("launch_profile", { profileId }, options),
 };
@@ -96,6 +98,7 @@ export const events = {
 	gameDiagnosis: makeEvent<GameDiagnosisEvent_Serialize, GameDiagnosisEvent_Deserialize>("game://diagnosis"),
 	gameLog: makeEvent<GameLogLine, GameLogLine>("game://log"),
 	gameState: makeEvent<GameStateEvent, GameStateEvent>("game://state"),
+	hudAutoProfile: makeEvent<AutoProfileEvent, AutoProfileEvent>("hud://auto-profile"),
 };
 
 /** Built-in Tauri events */
@@ -158,6 +161,27 @@ export type AppInfo = {
 	cacheDir: string,
 	snapshotRetention: number,
 	dataDir: string,
+};
+
+export type AutoProfileEvent = {
+	ruleId: string,
+	triggerKind: string,
+	triggerValue: string,
+	presetName: string,
+	message: string,
+};
+
+export type AutoProfileRuleDto = {
+	id: string,
+	triggerKind: string,
+	triggerValue: string,
+	presetName: string,
+	enabled: boolean,
+};
+
+export type AutoProfilesStateDto = {
+	rules: AutoProfileRuleDto[],
+	presets: string[],
 };
 
 export type BundleExport = {

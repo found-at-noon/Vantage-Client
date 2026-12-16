@@ -3,6 +3,9 @@ import * as fx from "./fixtures";
 import type {
   AccountSummary,
   AppInfo,
+  AutoProfileEvent,
+  AutoProfileRule,
+  AutoProfilesState,
   BundleExport,
   CrashFixResult,
   CrashSignature,
@@ -174,6 +177,24 @@ export const api = {
   hudSyncStatus: () => live<HudSyncStatus>(() => commands.hudSyncStatus(), () => fx.hudSync),
 
   hudLayout: () => live<HudWidget[]>(() => commands.hudLayout(), () => fx.widgets),
+
+  autoProfiles: () =>
+    live<AutoProfilesState>(
+      () => commands.autoProfiles(),
+      () => ({
+        rules: fx.autoProfiles.rules.map((rule) => ({ ...rule })),
+        presets: [...fx.autoProfiles.presets],
+      }),
+    ),
+
+  saveAutoProfiles: (rules: AutoProfileRule[]) =>
+    live<AutoProfilesState>(
+      () => commands.saveAutoProfiles(rules),
+      () => ({
+        rules: rules.map((rule) => ({ ...rule })),
+        presets: [...fx.autoProfiles.presets],
+      }),
+    ),
 
   syncHudLayout: (widgets: HudWidget[]) =>
     live<HudSyncStatus>(
@@ -466,6 +487,15 @@ export async function onGameDiagnosis(
   if (!IS_TAURI) return () => {};
   return events.gameDiagnosis.listen((event) => {
     callback(event.payload as GameDiagnosis);
+  });
+}
+
+export async function onAutoProfile(
+  callback: (event: AutoProfileEvent) => void,
+): Promise<() => void> {
+  if (!IS_TAURI) return () => {};
+  return events.hudAutoProfile.listen((event) => {
+    callback(event.payload as AutoProfileEvent);
   });
 }
 

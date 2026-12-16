@@ -450,7 +450,7 @@ fn signature_dto(sig: &vantage_diagnostics::CrashSignature) -> CrashSignatureDto
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct HudWidgetDto {
     pub id: String,
@@ -462,6 +462,34 @@ pub struct HudWidgetDto {
     pub y: f32,
     pub scale: f32,
     pub opacity: f32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct AutoProfileRuleDto {
+    pub id: String,
+    pub trigger_kind: String,
+    pub trigger_value: String,
+    pub preset_name: String,
+    pub enabled: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct AutoProfilesStateDto {
+    pub rules: Vec<AutoProfileRuleDto>,
+    pub presets: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type, tauri_specta::Event)]
+#[tauri_specta(event_name = "hud://auto-profile")]
+#[serde(rename_all = "camelCase")]
+pub struct AutoProfileEvent {
+    pub rule_id: String,
+    pub trigger_kind: String,
+    pub trigger_value: String,
+    pub preset_name: String,
+    pub message: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
@@ -700,6 +728,378 @@ fn seed_widgets() -> Vec<HudWidgetDto> {
             opacity: 0.56,
         },
     ]
+}
+
+const AUTO_PROFILES_KEY: &str = "auto_profiles";
+
+fn hud_preset_names() -> Vec<String> {
+    ["Minimal PvP", "Survival Focus", "Tech Grid", "Clean"]
+        .into_iter()
+        .map(str::to_owned)
+        .collect()
+}
+
+fn hud_preset_layout(name: &str) -> Vec<HudWidgetDto> {
+    let mut widgets = seed_widgets();
+    for widget in &mut widgets {
+        widget.enabled = false;
+        widget.scale = 1.0;
+        widget.opacity = 0.62;
+        widget.anchor = Anchor9::TopLeft;
+        widget.x = 12.0;
+        widget.y = 12.0;
+    }
+    let enable = |widgets: &mut Vec<HudWidgetDto>,
+                  id: &str,
+                  anchor: Anchor9,
+                  x: f32,
+                  y: f32,
+                  opacity: f32| {
+        if let Some(widget) = widgets.iter_mut().find(|widget| widget.id == id) {
+            widget.enabled = true;
+            widget.anchor = anchor;
+            widget.x = x;
+            widget.y = y;
+            widget.opacity = opacity;
+        }
+    };
+    match name {
+        "Survival Focus" => {
+            enable(&mut widgets, "fps", Anchor9::TopLeft, 12.0, 12.0, 0.62);
+            enable(
+                &mut widgets,
+                "keystrokes",
+                Anchor9::TopRight,
+                12.0,
+                12.0,
+                0.62,
+            );
+        }
+        "Tech Grid" => {
+            enable(&mut widgets, "fps", Anchor9::TopLeft, 12.0, 12.0, 0.62);
+            enable(&mut widgets, "cps", Anchor9::MiddleLeft, 12.0, 96.0, 0.62);
+        }
+        "Clean" => {
+            enable(&mut widgets, "fps", Anchor9::TopLeft, 12.0, 12.0, 0.62);
+        }
+        _ => {
+            enable(&mut widgets, "fps", Anchor9::TopLeft, 12.0, 12.0, 0.56);
+            enable(
+                &mut widgets,
+                "keystrokes",
+                Anchor9::TopRight,
+                12.0,
+                12.0,
+                0.56,
+            );
+            enable(&mut widgets, "cps", Anchor9::MiddleLeft, 12.0, 96.0, 0.56);
+        }
+    }
+    widgets
+}
+
+fn default_auto_profile_rules() -> Vec<AutoProfileRuleDto> {
+    vec![
+        AutoProfileRuleDto {
+            id: "hypixel".to_owned(),
+            trigger_kind: "server".to_owned(),
+            trigger_value: "*.hypixel.net".to_owned(),
+            preset_name: "Minimal PvP".to_owned(),
+            enabled: true,
+        },
+        AutoProfileRuleDto {
+            id: "legacy".to_owned(),
+            trigger_kind: "version_max".to_owned(),
+            trigger_value: "1.12.2".to_owned(),
+            preset_name: "Tech Grid".to_owned(),
+            enabled: true,
+        },
+        AutoProfileRuleDto {
+            id: "default".to_owned(),
+            trigger_kind: "default".to_owned(),
+            trigger_value: String::new(),
+            preset_name: "Survival Focus".to_owned(),
+            enabled: false,
+        },
+    ]
+}
+
+fn auto_profiles_state(rules: Vec<AutoProfileRuleDto>) -> AutoProfilesStateDto {
+    AutoProfilesStateDto {
+        rules,
+        presets: hud_preset_names(),
+    }
+}
+
+fn load_auto_profile_rules(services: &Services) -> Vec<AutoProfileRuleDto> {
+    let Some(encoded) = services.store.setting(AUTO_PROFILES_KEY).ok().flatten() else {
+        return default_auto_profile_rules();
+    };
+    serde_json::from_str(&encoded).unwrap_or_else(|_| default_auto_profile_rules())
+}
+
+fn validate_auto_profile_rules(
+    rules: &mut [AutoProfileRuleDto],
+    presets: &[String],
+) -> Result<(), String> {
+    if rules.len() > 50 {
+        return Err("at most 50 auto-profile rules are allowed".to_owned());
+    }
+    let loader_keys = [
+        "vantage_core",
+        "fabric",
+        "ornithe",
+        "neo_forge",
+        "forge",
+        "quilt",
+        "vanilla",
+    ];
+    let mut ids = std::collections::HashSet::new();
+    for rule in rules {
+        rule.id = rule.id.trim().to_owned();
+        rule.trigger_kind = rule.trigger_kind.trim().to_ascii_lowercase();
+        rule.trigger_value = rule.trigger_value.trim().to_owned();
+        rule.preset_name = rule.preset_name.trim().to_owned();
+        if rule.id.is_empty() || rule.id.len() > 64 || !ids.insert(rule.id.clone()) {
+            return Err("every auto-profile rule needs a unique id".to_owned());
+        }
+        if !presets.contains(&rule.preset_name) {
+            return Err(format!("unknown HUD preset: {}", rule.preset_name));
+        }
+        match rule.trigger_kind.as_str() {
+            "server" => {
+                if rule.trigger_value.is_empty()
+                    || rule.trigger_value.len() > 253
+                    || rule.trigger_value.chars().any(|ch| {
+                        ch.is_whitespace()
+                            || ch.is_control()
+                            || !(ch.is_ascii_alphanumeric()
+                                || matches!(ch, '*' | '.' | '-' | '_' | ':' | '[' | ']'))
+                    })
+                {
+                    return Err(format!("invalid server pattern: {}", rule.trigger_value));
+                }
+            }
+            "version_max" => {
+                if parse_version_parts(&rule.trigger_value).is_none() {
+                    return Err(format!("invalid version limit: {}", rule.trigger_value));
+                }
+            }
+            "loader" => {
+                if !loader_keys.contains(&rule.trigger_value.as_str()) {
+                    return Err(format!("unknown loader: {}", rule.trigger_value));
+                }
+            }
+            "default" => {
+                rule.trigger_value.clear();
+            }
+            other => return Err(format!("unknown trigger kind: {other}")),
+        }
+    }
+    Ok(())
+}
+
+fn parse_version_parts(version: &str) -> Option<Vec<u32>> {
+    let trimmed = version.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let core = trimmed.split(['-', ' ', '+']).next()?;
+    let mut parts = Vec::new();
+    for segment in core.split('.') {
+        parts.push(segment.parse::<u32>().ok()?);
+    }
+    Some(parts)
+}
+
+fn version_le(left: &str, right: &str) -> bool {
+    let (Some(left_parts), Some(right_parts)) =
+        (parse_version_parts(left), parse_version_parts(right))
+    else {
+        return false;
+    };
+    let len = left_parts.len().max(right_parts.len());
+    for index in 0..len {
+        let a = left_parts.get(index).copied().unwrap_or(0);
+        let b = right_parts.get(index).copied().unwrap_or(0);
+        if a != b {
+            return a < b;
+        }
+    }
+    true
+}
+
+fn glob_match(pattern: &str, value: &str) -> bool {
+    let pattern = pattern.to_ascii_lowercase();
+    let value = value.to_ascii_lowercase();
+    let segments: Vec<&str> = pattern.split('*').collect();
+    if segments.len() == 1 {
+        return pattern == value;
+    }
+    let Some(first) = segments.first() else {
+        return true;
+    };
+    let Some(last) = segments.last() else {
+        return true;
+    };
+    if !first.is_empty() && !value.starts_with(first) {
+        return false;
+    }
+    if !last.is_empty() && !value.ends_with(last) {
+        return false;
+    }
+    let mut cursor = first.len();
+    let end_limit = value.len().saturating_sub(last.len());
+    for segment in segments
+        .iter()
+        .skip(1)
+        .take(segments.len().saturating_sub(2))
+    {
+        if segment.is_empty() {
+            continue;
+        }
+        let Some(found) = value
+            .get(cursor..end_limit)
+            .and_then(|slice| slice.find(segment))
+        else {
+            return false;
+        };
+        cursor += found + segment.len();
+        if cursor > end_limit {
+            return false;
+        }
+    }
+    true
+}
+
+fn loader_rule_key(loader: LoaderKind) -> &'static str {
+    match loader {
+        LoaderKind::VantageCore => "vantage_core",
+        LoaderKind::Fabric => "fabric",
+        LoaderKind::Ornithe => "ornithe",
+        LoaderKind::NeoForge => "neo_forge",
+        LoaderKind::Forge => "forge",
+        LoaderKind::Quilt => "quilt",
+        LoaderKind::Vanilla => "vanilla",
+    }
+}
+
+fn evaluate_launch_rule(
+    rules: &[AutoProfileRuleDto],
+    mc_version: &str,
+    loader: LoaderKind,
+) -> Option<AutoProfileRuleDto> {
+    rules
+        .iter()
+        .filter(|rule| rule.enabled)
+        .find(|rule| match rule.trigger_kind.as_str() {
+            "version_max" => version_le(mc_version, &rule.trigger_value),
+            "loader" => loader_rule_key(loader) == rule.trigger_value,
+            "default" => true,
+            _ => false,
+        })
+        .cloned()
+}
+
+fn evaluate_server_rule(rules: &[AutoProfileRuleDto], host: &str) -> Option<AutoProfileRuleDto> {
+    rules
+        .iter()
+        .filter(|rule| rule.enabled && rule.trigger_kind == "server")
+        .find(|rule| glob_match(&rule.trigger_value, host))
+        .cloned()
+}
+
+fn parse_connecting_host(line: &str) -> Option<String> {
+    if line.contains("[CHAT]") {
+        return None;
+    }
+    let index = line.find("Connecting to ")?;
+    let rest = &line[index + "Connecting to ".len()..];
+    let comma = rest.find(',')?;
+    let host = rest[..comma].trim().to_ascii_lowercase();
+    if host.is_empty()
+        || host.len() > 253
+        || host.chars().any(|ch| {
+            !(ch.is_ascii_alphanumeric() || matches!(ch, '.' | '-' | '_' | ':' | '[' | ']'))
+        })
+    {
+        return None;
+    }
+    Some(host)
+}
+
+fn auto_profile_trigger_label(rule: &AutoProfileRuleDto, target: Option<&str>) -> String {
+    match rule.trigger_kind.as_str() {
+        "server" => format!("server {}", target.unwrap_or(&rule.trigger_value)),
+        "version_max" => format!("Minecraft ≤ {}", rule.trigger_value),
+        "loader" => format!("loader {}", rule.trigger_value),
+        _ => "default rule".to_owned(),
+    }
+}
+
+fn hud_layout_for(services: &Services) -> Vec<HudWidgetDto> {
+    if let Ok(Some(encoded)) = services.store.hud_layout()
+        && let Ok(layout) = serde_json::from_str(&encoded)
+    {
+        return layout;
+    }
+    seed_widgets()
+}
+
+fn apply_auto_profile_preset(
+    services: &Services,
+    rule: &AutoProfileRuleDto,
+    target: Option<&str>,
+) -> Result<Option<AutoProfileEvent>, UiError> {
+    let next = hud_preset_layout(&rule.preset_name);
+    let current = hud_layout_for(services);
+    if current == next {
+        return Ok(None);
+    }
+    let encoded =
+        serde_json::to_string(&next).map_err(|err| HostError::Storage(err.to_string()))?;
+    services
+        .store
+        .set_hud_layout(&encoded)
+        .map_err(|err| HostError::Storage(err.to_string()))?;
+    sync_hud_layout_file(services, &next);
+    if RUNNING.load(Ordering::SeqCst)
+        && let Some(nonce) = HUD_NONCE.lock().ok().and_then(|guard| guard.clone())
+        && let Ok(accepted) = vantage_ipc::send_layout(&nonce, &encoded)
+    {
+        let status = HudSyncStatus {
+            protocol: vantage_ipc::PROTOCOL_VERSION,
+            endpoint: "live HUD".to_owned(),
+            transport: "named_pipe".to_owned(),
+            authenticated: true,
+            accepted_widgets: accepted,
+            last_message_bytes: u32::try_from(encoded.len()).unwrap_or(u32::MAX),
+        };
+        if let Ok(mut guard) = HUD_SYNC_STATUS.lock() {
+            *guard = Some(status);
+        }
+    }
+    let trigger = auto_profile_trigger_label(rule, target);
+    Ok(Some(AutoProfileEvent {
+        rule_id: rule.id.clone(),
+        trigger_kind: rule.trigger_kind.clone(),
+        trigger_value: rule.trigger_value.clone(),
+        preset_name: rule.preset_name.clone(),
+        message: format!("Auto-profile applied: {} → {}", trigger, rule.preset_name),
+    }))
+}
+
+fn handle_server_auto_profile(app: &tauri::AppHandle, host: &str) {
+    let Some(services) = SERVICES.get() else {
+        return;
+    };
+    let rules = load_auto_profile_rules(services);
+    let Some(rule) = evaluate_server_rule(&rules, host) else {
+        return;
+    };
+    if let Ok(Some(event)) = apply_auto_profile_preset(services, &rule, Some(host)) {
+        let _ = app.emit("hud://auto-profile", event);
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -2579,6 +2979,29 @@ fn offline_hud_status() -> HudSyncStatus {
     }
 }
 
+/// Persisted contextual auto-profile rules and available HUD preset names.
+#[tauri::command]
+fn auto_profiles() -> Result<AutoProfilesStateDto, UiError> {
+    let services = services()?;
+    Ok(auto_profiles_state(load_auto_profile_rules(services)))
+}
+
+/// Validates and persists auto-profile rules locally.
+#[tauri::command]
+fn save_auto_profiles(mut rules: Vec<AutoProfileRuleDto>) -> Result<AutoProfilesStateDto, UiError> {
+    let services = services()?;
+    let presets = hud_preset_names();
+    validate_auto_profile_rules(&mut rules, &presets)
+        .map_err(|message| UiError::from(HostError::InvalidInput(message)))?;
+    let encoded =
+        serde_json::to_string(&rules).map_err(|err| HostError::Storage(err.to_string()))?;
+    services
+        .store
+        .set_setting(AUTO_PROFILES_KEY, &encoded)
+        .map_err(|err| HostError::Storage(err.to_string()))?;
+    Ok(auto_profiles_state(rules))
+}
+
 /// Status of the in-game HUD bridge, reflecting the latest live pipe sync or
 /// local file fallback.
 #[tauri::command]
@@ -2593,13 +3016,7 @@ fn hud_sync_status() -> HudSyncStatus {
 /// HUD layout shared by the launcher and the in-game renderer (persisted in SQLite).
 #[tauri::command]
 fn hud_layout() -> Vec<HudWidgetDto> {
-    if let Ok(services) = services()
-        && let Ok(Some(encoded)) = services.store.hud_layout()
-        && let Ok(layout) = serde_json::from_str(&encoded)
-    {
-        return layout;
-    }
-    seed_widgets()
+    services().map_or_else(|_| seed_widgets(), hud_layout_for)
 }
 
 /// Persists a HUD layout locally and sends it to the running game over the
@@ -2716,6 +3133,7 @@ async fn ensure_ready_made_performance(
     Ok(())
 }
 
+#[allow(clippy::too_many_lines)]
 async fn launch_inner(profile_id: String) -> Result<ProfileSummary, UiError> {
     let services = services()?;
     let app = app_handle()?;
@@ -2763,6 +3181,13 @@ async fn launch_inner(profile_id: String) -> Result<ProfileSummary, UiError> {
         });
 
     let launch_account = account_for_launch(&account).await?;
+
+    let rules = load_auto_profile_rules(services);
+    if let Some(rule) = evaluate_launch_rule(&rules, &profile.mc_version, profile.loader)
+        && let Ok(Some(event)) = apply_auto_profile_preset(services, &rule, None)
+    {
+        let _ = app.emit("hud://auto-profile", event);
+    }
 
     let progress_app = app.clone();
     // Agent ASM is relocated into dev.vantage.agent.asm, so it can load beside
@@ -2890,6 +3315,7 @@ fn sanitize_server_host(host: &str) -> Option<String> {
     Some(trimmed.to_ascii_lowercase())
 }
 
+#[allow(clippy::too_many_lines)]
 fn spawn_game(
     app: &tauri::AppHandle,
     profile: &vantage_store::StoredProfile,
@@ -2938,10 +3364,20 @@ fn spawn_game(
     let log = Arc::new(Mutex::new(String::new()));
     let mut readers = Vec::new();
     if let Some(stdout) = child.stdout.take() {
-        readers.push(spawn_log_reader(stdout, app.clone(), Arc::clone(&log)));
+        readers.push(spawn_log_reader(
+            stdout,
+            app.clone(),
+            Arc::clone(&log),
+            true,
+        ));
     }
     if let Some(stderr) = child.stderr.take() {
-        readers.push(spawn_log_reader(stderr, app.clone(), Arc::clone(&log)));
+        readers.push(spawn_log_reader(
+            stderr,
+            app.clone(),
+            Arc::clone(&log),
+            false,
+        ));
     }
 
     let _ = app.emit(
@@ -3010,9 +3446,13 @@ fn spawn_log_reader<R: Read + Send + 'static>(
     reader: R,
     app: tauri::AppHandle,
     log: Arc<Mutex<String>>,
+    watch_server: bool,
 ) -> thread::JoinHandle<()> {
     thread::spawn(move || {
         for line in BufReader::new(reader).lines().map_while(Result::ok) {
+            if watch_server && let Some(host) = parse_connecting_host(&line) {
+                handle_server_auto_profile(&app, &host);
+            }
             if let Ok(mut guard) = log.lock() {
                 guard.push_str(&line);
                 guard.push('\n');
@@ -3125,13 +3565,16 @@ pub fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             hud_sync_status,
             hud_layout,
             sync_hud_layout,
+            auto_profiles,
+            save_auto_profiles,
             launch_profile,
         ])
         .events(tauri_specta::collect_events![
             DownloadProgress,
             GameLogLine,
             GameStateEvent,
-            GameDiagnosisEvent
+            GameDiagnosisEvent,
+            AutoProfileEvent
         ])
         .error_handling(tauri_specta::ErrorHandlingMode::Throw)
 }
@@ -3415,6 +3858,104 @@ mod tests {
         assert_eq!(ok_or_panic(services.snapshots.list("p1")).len(), 1);
         assert!(result.message.contains("conflict.jar"));
 
+        drop(services);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn auto_profile_rules_match_servers_and_versions() {
+        assert!(glob_match("*.hypixel.net", "mc.hypixel.net"));
+        assert!(glob_match("*.hypixel.net", "MC.HYPIXEL.NET"));
+        assert!(glob_match("play.example.net", "play.example.net"));
+        assert!(!glob_match("*.hypixel.net", "hypixel.net"));
+        assert!(version_le("1.8.9", "1.12.2"));
+        assert!(version_le("1.12.2", "1.12.2"));
+        assert!(!version_le("1.20.4", "1.12.2"));
+
+        let mut rules = default_auto_profile_rules();
+        let presets = hud_preset_names();
+        ok_or_panic(validate_auto_profile_rules(&mut rules, &presets));
+        assert_eq!(
+            evaluate_launch_rule(&rules, "1.8.9", LoaderKind::VantageCore)
+                .map(|rule| rule.preset_name),
+            Some("Tech Grid".to_owned())
+        );
+        assert_eq!(
+            evaluate_launch_rule(&rules, "1.21.4", LoaderKind::Fabric).map(|rule| rule.id),
+            None
+        );
+        rules[2].enabled = true;
+        assert_eq!(
+            evaluate_launch_rule(&rules, "1.21.4", LoaderKind::Fabric).map(|rule| rule.preset_name),
+            Some("Survival Focus".to_owned())
+        );
+        assert_eq!(
+            evaluate_server_rule(&rules, "mc.hypixel.net").map(|rule| rule.preset_name),
+            Some("Minimal PvP".to_owned())
+        );
+        assert_eq!(
+            parse_connecting_host(
+                "[12:00:00] [Render thread/INFO]: Connecting to MC.Hypixel.NET, 25565"
+            ),
+            Some("mc.hypixel.net".to_owned())
+        );
+        assert_eq!(
+            parse_connecting_host("[12:00:00] [Render thread/INFO]: [CHAT] Connecting to x, 1"),
+            None
+        );
+        let mut invalid = rules.clone();
+        invalid[0].preset_name = "Missing preset".to_owned();
+        assert!(validate_auto_profile_rules(&mut invalid, &presets).is_err());
+    }
+
+    #[test]
+    fn auto_profile_apply_updates_layout_once() {
+        let root =
+            std::env::temp_dir().join(format!("vantage-auto-profile-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let services = test_services(&root);
+        ok_or_panic(std::fs::create_dir_all(services.paths.root()));
+        let rules = default_auto_profile_rules();
+        let rule = rules
+            .iter()
+            .find(|rule| rule.preset_name == "Minimal PvP")
+            .unwrap_or_else(|| panic!("minimal rule"));
+        let event = ok_or_panic(apply_auto_profile_preset(
+            &services,
+            rule,
+            Some("mc.hypixel.net"),
+        ))
+        .unwrap_or_else(|| panic!("first apply should change layout"));
+        assert!(event.message.contains("mc.hypixel.net"));
+        assert!(event.message.contains("Minimal PvP"));
+        let encoded =
+            ok_or_panic(services.store.hud_layout()).unwrap_or_else(|| panic!("persisted layout"));
+        let layout: Vec<HudWidgetDto> =
+            serde_json::from_str(&encoded).unwrap_or_else(|err| panic!("layout json: {err}"));
+        assert!(
+            layout
+                .iter()
+                .any(|widget| widget.id == "fps" && widget.enabled)
+        );
+        assert!(
+            layout
+                .iter()
+                .any(|widget| widget.id == "keystrokes" && widget.enabled)
+        );
+        assert!(
+            layout
+                .iter()
+                .any(|widget| widget.id == "cps" && widget.enabled)
+        );
+        assert!(
+            ok_or_panic(apply_auto_profile_preset(
+                &services,
+                rule,
+                Some("mc.hypixel.net")
+            ))
+            .is_none()
+        );
+        assert!(root.join("data").join("hud-layout.json").is_file());
         drop(services);
         let _ = std::fs::remove_dir_all(&root);
     }

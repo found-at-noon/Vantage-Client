@@ -241,9 +241,16 @@
     {
       "id": "auto-profiles",
       "name": "Contextual auto-profiles",
-      "status": "planned",
-      "note": "Rule UI is a preview; server and version triggers are not wired.",
-      "evidence": { "paths": [], "bindings": [] }
+      "status": "shipped",
+      "note": "HUD Studio Auto-Profiles tab persists ordered rules in SQLite and validates them locally. Triggers: server host glob, Minecraft version max, loader, or default fallback. Actions apply built-in HUD preset layouts (Minimal PvP, Survival Focus, Tech Grid, Clean). Version/loader/default rules run before launch; server rules watch Vantage's game log stream for Connecting to <host> and apply matching presets live over the authenticated HUD pipe (or file fallback), updating the editor and emitting a local notification when the layout changes. First matching rule wins; rules can be added, reordered, toggled and removed. Active-profile switching is not included.",
+      "evidence": {
+        "paths": [
+          "apps/desktop/src-tauri/src/lib.rs",
+          "apps/desktop/src/screens/HudStudioScreen.tsx",
+          "crates/vantage-store/src/lib.rs"
+        ],
+        "bindings": ["autoProfiles", "saveAutoProfiles", "hudAutoProfile"]
+      }
     },
     {
       "id": "in-game-hud",

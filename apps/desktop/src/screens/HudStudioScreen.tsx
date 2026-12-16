@@ -2,8 +2,13 @@ import { Grid3X3, RotateCcw, Sparkles } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { HudCanvas, type HudScene } from "../components/HudCanvas";
 import { Pill, SliderRow, Toggle } from "../components/common";
-import { api } from "../lib/ipc";
-import type { Anchor9, HudSyncStatus, HudWidget } from "../lib/types";
+import { api, onAutoProfile } from "../lib/ipc";
+import type {
+  Anchor9,
+  AutoProfileRule,
+  HudSyncStatus,
+  HudWidget,
+} from "../lib/types";
 
 interface Props {
   onNotify: (message: string) => void;
@@ -32,6 +37,16 @@ const anchors: Anchor9[] = [
 
 const liveWidgetIds = new Set(["fps", "keystrokes", "cps"]);
 
+const loaderOptions = [
+  { value: "fabric", label: "Fabric" },
+  { value: "ornithe", label: "Ornithe" },
+  { value: "forge", label: "Forge" },
+  { value: "neo_forge", label: "NeoForge" },
+  { value: "vantage_core", label: "Vantage Core" },
+  { value: "vanilla", label: "Vanilla" },
+  { value: "quilt", label: "Quilt" },
+];
+
 export function HudStudioScreen({ onNotify }: Props) {
   const [widgets, setWidgets] = useState<HudWidget[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -40,11 +55,11 @@ export function HudStudioScreen({ onNotify }: Props) {
   const [status, setStatus] = useState<HudSyncStatus | null>(null);
   const [history, setHistory] = useState<HudWidget[][]>([]);
   const loaded = useRef(false);
-  const [rules] = useState([
-    { id: "hypixel", when: "Server matches *.hypixel.net", then: "Minimal PvP", enabled: true },
-    { id: "legacy", when: "Minecraft version ≤ 1.12.2", then: "Tech Grid", enabled: true },
-    { id: "default", when: "Otherwise", then: "Survival Focus", enabled: false },
-  ]);
+  const [rules, setRules] = useState<AutoProfileRule[]>([]);
+  const [presets, setPresets] = useState<string[]>([]);
+  const [rulesLoaded, setRulesLoaded] = useState(false);
+  const [rulesDirty, setRulesDirty] = useState(false);
+  const [savingRules, setSavingRules] = useState(false);
 
   useEffect(() => {
     let alive = true;
@@ -57,9 +72,25 @@ export function HudStudioScreen({ onNotify }: Props) {
     void api.hudSyncStatus().then((next) => {
       if (alive) setStatus(next);
     });
+    void api.autoProfiles().then((state) => {
+      if (!alive) return;
+      setRules(state.rules);
+      setPresets(state.presets);
+      setRulesLoaded(true);
+    });
     return () => {
       alive = false;
     };
+  }, []);
+
+  useEffect(() => {
+    let unlisten: (() => void) | undefined;
+    void onAutoProfile(() => {
+      void api.hudLayout().then(setWidgets);
+    }).then((fn) => {
+      unlisten = fn;
+    });
+    return () => unlisten?.();
   }, []);
 
   useEffect(() => {
@@ -88,6 +119,75 @@ export function HudStudioScreen({ onNotify }: Props) {
   const selected = widgets.find((widget) => widget.id === selectedId) ?? null;
   const categories = Array.from(new Set(widgets.map((widget) => widget.category)));
   const enabledCount = widgets.filter((widget) => widget.enabled).length;
+
+  const updateRule = (id: string, patch: Partial<AutoProfileRule>) => {
+    setRules((current) =>
+      current.map((rule) => (rule.id === id ? { ...rule, ...patch } : rule)),
+    );
+    setRulesDirty(true);
+  };
+
+  const changeRuleTrigger = (rule: AutoProfileRule, triggerKind: string) => {
+    let triggerValue = rule.triggerValue;
+    if (triggerKind === "default") triggerValue = "";
+    if (triggerKind === "loader" && !loaderOptions.some((option) => option.value === triggerValue)) {
+      triggerValue = "fabric";
+    }
+    if (triggerKind === "version_max" && !triggerValue.trim()) triggerValue = "1.12.2";
+    if (triggerKind === "server" && !triggerValue.trim()) triggerValue = "*.example.net";
+    updateRule(rule.id, { triggerKind, triggerValue });
+  };
+
+  const addRule = () => {
+    const id = `rule-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+    setRules((current) => [
+      ...current,
+      {
+        id,
+        triggerKind: "server",
+        triggerValue: "*.example.net",
+        presetName: presets[0] ?? "Minimal PvP",
+        enabled: true,
+      },
+    ]);
+    setRulesDirty(true);
+  };
+
+  const moveRule = (index: number, direction: -1 | 1) => {
+    const target = index + direction;
+    if (target < 0 || target >= rules.length) return;
+    setRules((current) => {
+      const next = [...current];
+      const currentRule = next[index];
+      const targetRule = next[target];
+      if (!currentRule || !targetRule) return current;
+      next[index] = targetRule;
+      next[target] = currentRule;
+      return next;
+    });
+    setRulesDirty(true);
+  };
+
+  const removeRule = (id: string) => {
+    setRules((current) => current.filter((rule) => rule.id !== id));
+    setRulesDirty(true);
+  };
+
+  const saveRules = () => {
+    setSavingRules(true);
+    void api
+      .saveAutoProfiles(rules)
+      .then((state) => {
+        setRules(state.rules);
+        setPresets(state.presets);
+        setRulesDirty(false);
+        onNotify("Auto-profiles saved locally");
+      })
+      .catch((error: unknown) =>
+        onNotify(error instanceof Error ? error.message : "Could not save auto-profiles"),
+      )
+      .finally(() => setSavingRules(false));
+  };
 
   return (
     <div className="page-wrap">
@@ -307,22 +407,135 @@ export function HudStudioScreen({ onNotify }: Props) {
                   <Sparkles size={12} /> Contextual Auto-Profiles
                 </div>
                 <p className="row-sub">
-                  Preview only — these rules are not saved and are not applied in-game yet.
+                  Saved locally. Launch checks version, loader and default rules in order; joining a
+                  server applies matching server rules live over HUD IPC. First match wins.
                 </p>
-                {rules.map((rule) => (
-                  <div key={rule.id} className="module-row">
-                    <div className="min-w-0">
-                      <div className="row-title truncate">{rule.when}</div>
-                      <div className="row-sub">→ {rule.then}</div>
-                    </div>
-                    <Toggle
-                      label={`Toggle rule ${rule.when}`}
-                      checked={rule.enabled}
-                      onCheckedChange={() => {}}
-                      disabled
-                    />
+                {!rulesLoaded ? (
+                  <div className="row-sub">Loading rules…</div>
+                ) : rules.length === 0 ? (
+                  <div className="row-sub">
+                    No rules yet. Add one to automatically apply a HUD preset.
                   </div>
-                ))}
+                ) : (
+                  rules.map((rule, index) => (
+                    <div key={rule.id} className="auto-rule">
+                      <div className="auto-rule-head">
+                        <span className="row-title">Rule {index + 1}</span>
+                        <Toggle
+                          label={`Enable rule ${index + 1}`}
+                          checked={rule.enabled}
+                          onCheckedChange={(next) => updateRule(rule.id, { enabled: next })}
+                        />
+                      </div>
+                      <label className="auto-rule-field">
+                        <span className="row-sub">When</span>
+                        <select
+                          className="select auto-rule-control"
+                          value={rule.triggerKind}
+                          onChange={(event) => changeRuleTrigger(rule, event.target.value)}
+                        >
+                          <option value="server">Server matches</option>
+                          <option value="version_max">Minecraft version ≤</option>
+                          <option value="loader">Loader is</option>
+                          <option value="default">Otherwise</option>
+                        </select>
+                      </label>
+                      {rule.triggerKind === "loader" ? (
+                        <label className="auto-rule-field">
+                          <span className="row-sub">Loader</span>
+                          <select
+                            className="select auto-rule-control"
+                            value={rule.triggerValue}
+                            onChange={(event) =>
+                              updateRule(rule.id, { triggerValue: event.target.value })
+                            }
+                          >
+                            {loaderOptions.map((option) => (
+                              <option key={option.value} value={option.value}>
+                                {option.label}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      ) : rule.triggerKind !== "default" ? (
+                        <label className="auto-rule-field">
+                          <span className="row-sub">
+                            {rule.triggerKind === "server" ? "Host pattern" : "Max version"}
+                          </span>
+                          <input
+                            className="input auto-rule-control"
+                            value={rule.triggerValue}
+                            placeholder={
+                              rule.triggerKind === "server" ? "*.hypixel.net" : "1.12.2"
+                            }
+                            onChange={(event) =>
+                              updateRule(rule.id, { triggerValue: event.target.value })
+                            }
+                          />
+                        </label>
+                      ) : null}
+                      <label className="auto-rule-field">
+                        <span className="row-sub">Apply HUD preset</span>
+                        <select
+                          className="select auto-rule-control"
+                          value={rule.presetName}
+                          onChange={(event) =>
+                            updateRule(rule.id, { presetName: event.target.value })
+                          }
+                        >
+                          {presets.map((preset) => (
+                            <option key={preset} value={preset}>
+                              {preset}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <div className="chip-row auto-rule-actions">
+                        <button
+                          type="button"
+                          className="btn btn--ghost btn--sm"
+                          disabled={index === 0}
+                          onClick={() => moveRule(index, -1)}
+                        >
+                          Up
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn--ghost btn--sm"
+                          disabled={index === rules.length - 1}
+                          onClick={() => moveRule(index, 1)}
+                        >
+                          Down
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn--danger btn--sm"
+                          onClick={() => removeRule(rule.id)}
+                        >
+                          Remove
+                        </button>
+                      </div>
+                    </div>
+                  ))
+                )}
+                <div className="chip-row">
+                  <button
+                    type="button"
+                    className="btn btn--sm"
+                    disabled={rules.length >= 50}
+                    onClick={addRule}
+                  >
+                    + Add rule
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn--primary btn--sm"
+                    disabled={!rulesDirty || savingRules}
+                    onClick={saveRules}
+                  >
+                    {savingRules ? "Saving…" : rulesDirty ? "Save rules" : "Saved"}
+                  </button>
+                </div>
               </div>
             ) : null}
           </div>

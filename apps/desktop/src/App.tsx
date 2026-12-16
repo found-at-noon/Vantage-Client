@@ -6,6 +6,7 @@ import { TopHeader } from "./components/TopHeader";
 import {
   api,
   IS_TAURI,
+  onAutoProfile,
   onDownloadProgress,
   onGameDiagnosis,
   onGameState,
@@ -147,6 +148,13 @@ export default function App() {
   useEffect(() => {
     let unState: (() => void) | undefined;
     let unDiagnosis: (() => void) | undefined;
+    let unAutoProfile: (() => void) | undefined;
+
+    void onAutoProfile((event) => {
+      notify(event.message);
+    }).then((fn) => {
+      unAutoProfile = fn;
+    });
 
     void onGameState((state: GameStateEvent) => {
       if (state.state === "running") {
@@ -174,6 +182,7 @@ export default function App() {
     return () => {
       unState?.();
       unDiagnosis?.();
+      unAutoProfile?.();
     };
   }, []);
 

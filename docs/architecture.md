@@ -32,7 +32,7 @@
 2. **Crash Doctor:** `vantage-desktop` pipes JVM stdout/stderr + exit code into `vantage-diagnostics` in real time and emits a structured root cause. `apply_crash_fix` repairs the profile that crashed after capturing a Time-Machine snapshot: heap OOM raises RAM (6 GB, then +2 GB up to 16 GB), mixin conflicts move a user-chosen mod to `mods-disabled`. Signatures without a safe mutation are guidance-only.
 3. **Time-Machine Snapshots:** `vantage-snapshots` captures profile + HUD state, instance config text files (`options.txt`, `optionsof.txt`, `config/**`, legacy config folders, `mods/.vantage-preset.json`) and the enabled/disabled mod inventory with JAR blobs before presets, Crash Doctor repairs, bundle imports and manual captures.
 4. **Vantage Bundles:** `vantage-bundles` exports/imports profile settings, HUD layout and managed mod coordinates + SHA-1 hashes as `.vantage` JSON, without copyrighted JARs.
-5. **Live HUD Sync & Auto-Profiles:** Desktop HUD Studio persists layouts in SQLite, writes `%APPDATA%\Vantage\hud-layout.json` as a fallback, and sends layouts over a per-launch authenticated named pipe (`vantage-ipc`, random nonce verified by `Hello`) when the game is running. FPS, keystrokes and CPS render in-game with real inputs; coordinates, armor durability and reach remain preview-only in the editor. Server/version auto-switching is not built yet; the desktop grid and 9-point anchors are.
+5. **Live HUD Sync & Auto-Profiles:** Desktop HUD Studio persists layouts in SQLite, writes `%APPDATA%\Vantage\hud-layout.json` as a fallback, and sends layouts over a per-launch authenticated named pipe (`vantage-ipc`, random nonce verified by `Hello`) when the game is running. FPS, keystrokes and CPS render in-game with real inputs; coordinates, armor durability and reach remain preview-only in the editor. Auto-Profile rules are stored in SQLite settings and evaluated in order (first match wins): version/loader/default rules apply a HUD preset before launch, while server host glob rules watch the game stdout log for `Connecting to <host>, <port>` and apply the matching HUD preset live through the pipe, emitting a local notification and refreshing HUD Studio. Active-profile switching is not part of the rule action yet.
 
 ### In-game HUD renderer
 
@@ -48,7 +48,7 @@
   - `Home`: full-bleed era-keyed hero backdrop, `48px` display title, Preflight Guard strip, split Launch CTA, conditional Crash Doctor banner, 5-up last-session tiles (average FPS, 1% low, peak FPS, frames, sampled time from the local agent), 3-up 16:9 profile cards, server-address copy strip.
   - `Versions`: era filter chips, 3-column (2-column compact) 16:9 release catalogue + pagination, sticky `360px` detail inspector (`Overview` / `Mods` / `Snapshots` / `Share`).
   - `Stats`: lifetime frame-sampled active playtime, session totals, tracked-since date, 30-day activity chart, multiplayer server playtime totals and per-server breakdown, per-profile playtime meters, recent sessions and an explicit manual local-world singleplayer estimate. Uninstall preserves tracked playtime; custom profile deletion removes it.
-  - `HUD Studio`: 16:9 magnetic snap canvas (`8px` grid, 9-point anchors) + `360px` sectioned inspector (`Modules` / `Style` / `Auto-Profiles`). Saving persists the layout and live-syncs FPS, keystrokes and CPS to a running game over the authenticated named pipe, with file fallback; coordinates, armor durability and reach are clearly labeled preview-only.
+  - `HUD Studio`: 16:9 magnetic snap canvas (`8px` grid, 9-point anchors) + `360px` sectioned inspector (`Modules` / `Style` / `Auto-Profiles`). Saving persists the layout and live-syncs FPS, keystrokes and CPS to a running game over the authenticated named pipe, with file fallback; coordinates, armor durability and reach are clearly labeled preview-only. Auto-Profiles edits ordered server/version/loader/default rules with HUD preset actions, saves them locally and refreshes when a rule fires.
   - `Console`: live JVM stdout/stderr replay (`recent_logs` + `game://log`), pinned Crash Doctor surface with the real RAM repair or a mod picker, default redacted log copy.
   - `Settings`: grouped `208px` left sidebar + `720px` single-column form (Memory persisted via `set_profile_ram`, Temurin runtimes, Reduce Animations, Time-Machine, Privacy, About).
 - **Preview mode:** `lib/ipc.ts` detects `__TAURI_INTERNALS__` and falls back to Rust-shaped fixtures, so every screen is reviewable in a plain browser without the Tauri host.
@@ -77,10 +77,11 @@
 | `scan_local_worlds` | Explicit manual scan of local singleplayer world stats into a separate estimate. |
 | `redact_log` | One-click scrubbing before a log leaves the host. |
 | `hud_layout` / `sync_hud_layout` / `hud_sync_status` | HUD Studio layout persistence, authenticated live named-pipe sync and status. |
+| `auto_profiles` / `save_auto_profiles` | Persisted contextual HUD rule list and validation. |
 | `create_snapshot` / `list_snapshots` / `restore_snapshot` | Time-Machine capture and rollback (profile, HUD, instance configs and mods). |
 | `launch_profile` | Installs if needed, provisions Java, spawns the JVM and streams logs. |
 
-Events: `download://progress`, `game://log`, `game://state`, `game://diagnosis` (the diagnosis carries the crashed `profile_id`).
+Events: `download://progress`, `game://log`, `game://state`, `game://diagnosis` (the diagnosis carries the crashed `profile_id`), `hud://auto-profile` (local notification when an auto-profile changes the HUD layout).
 
 ## 5. Real Launch Pipeline (Milestone 3)
 
