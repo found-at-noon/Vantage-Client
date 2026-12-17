@@ -495,7 +495,216 @@ public final class HudBridge {
             if (initializeOfficial()) {
                 return true;
             }
+            if (initializeObfuscated()) {
+                return true;
+            }
             return initializeOrnithe();
+        }
+
+        /**
+         * Vanilla Mojang jars keep obfuscated class/member names (no Fabric
+         * intermediary names and no Forge/Mojmap names). The benchmark scenes
+         * ship fixed worlds for these versions, so the reflected surface is
+         * pinned to the verified per-version obfuscated table.
+         */
+        private static boolean initializeObfuscated() {
+            String version = System.getProperty("vantage.game.version", "");
+            switch (version) {
+                case "1.20.4":
+                    return bindObfuscated(
+                            "evi",
+                            "fsj",
+                            "elr",
+                            "elq",
+                            "elt",
+                            "bma",
+                            "cmy",
+                            "O",
+                            "s",
+                            "r",
+                            "v",
+                            "dr",
+                            "dt",
+                            "dx",
+                            "dv",
+                            "fq",
+                            "c",
+                            "b",
+                            "l",
+                            "k",
+                            "e",
+                            "c",
+                            "d",
+                            "e",
+                            "a_",
+                            "r",
+                            "s",
+                            "o",
+                            "K",
+                            "L",
+                            "M",
+                            "N",
+                            "O");
+                case "1.21.4":
+                    return bindObfuscated(
+                            "flk",
+                            "gkx",
+                            "faz",
+                            "fay",
+                            "fbb",
+                            "buu",
+                            "cwq",
+                            "Q",
+                            "t",
+                            "s",
+                            "w",
+                            "dA",
+                            "dC",
+                            "dG",
+                            "dE",
+                            "fC",
+                            "a",
+                            "f",
+                            "p",
+                            "o",
+                            "g",
+                            "d",
+                            "e",
+                            "f",
+                            "a_",
+                            "v",
+                            "w",
+                            "n",
+                            "K",
+                            "L",
+                            "M",
+                            "N",
+                            "O");
+                case "1.21.11":
+                    return bindObfuscated(
+                            "gfj",
+                            "hnh",
+                            "ftk",
+                            "ftj",
+                            "ftm",
+                            "cgv",
+                            "dlt",
+                            "V",
+                            "s",
+                            "r",
+                            "u",
+                            "dP",
+                            "dR",
+                            "dV",
+                            "dT",
+                            "gc",
+                            "a",
+                            "f",
+                            "p",
+                            "o",
+                            "g",
+                            "g",
+                            "h",
+                            "i",
+                            "a_",
+                            "v",
+                            "w",
+                            "m",
+                            "Y",
+                            "Z",
+                            "aa",
+                            "ab",
+                            "ac");
+                default:
+                    return false;
+            }
+        }
+
+        private static boolean bindObfuscated(
+                String clientName,
+                String playerName,
+                String hitResultName,
+                String entityHitResultName,
+                String vecName,
+                String slotName,
+                String stackName,
+                String getInstanceName,
+                String playerFieldName,
+                String worldFieldName,
+                String crosshairFieldName,
+                String getXName,
+                String getYName,
+                String getZName,
+                String getEyeYName,
+                String getArmorName,
+                String getEquippedStackName,
+                String emptyName,
+                String maxDamageName,
+                String damageName,
+                String hitPosName,
+                String vecXName,
+                String vecYName,
+                String vecZName,
+                String setPosName,
+                String setYRotName,
+                String setXRotName,
+                String setDeltaMovementName,
+                String prevXName,
+                String prevYName,
+                String prevZName,
+                String prevYRotName,
+                String prevXRotName) {
+            Class<?> clientClass = loadAny(clientName);
+            Class<?> playerClass = loadAny(playerName);
+            Class<?> hitResultClass = loadAny(hitResultName);
+            Class<?> entityHitResult = loadAny(entityHitResultName);
+            Class<?> vecClass = loadAny(vecName);
+            Class<?> slotClass = loadAny(slotName);
+            Class<?> stackClass = loadAny(stackName);
+            if (clientClass == null
+                    || playerClass == null
+                    || hitResultClass == null
+                    || entityHitResult == null
+                    || vecClass == null
+                    || slotClass == null
+                    || stackClass == null) {
+                return false;
+            }
+            return bind(
+                    clientClass,
+                    playerClass,
+                    hitResultClass,
+                    entityHitResult,
+                    vecClass,
+                    slotClass,
+                    stackClass,
+                    getInstanceName,
+                    playerFieldName,
+                    worldFieldName,
+                    crosshairFieldName,
+                    getXName,
+                    getYName,
+                    getZName,
+                    getEyeYName,
+                    getArmorName,
+                    getEquippedStackName,
+                    new String[] {"c", "d", "e", "f"},
+                    emptyName,
+                    maxDamageName,
+                    damageName,
+                    hitPosName,
+                    vecXName,
+                    vecYName,
+                    vecZName,
+                    setPosName,
+                    setYRotName,
+                    setXRotName,
+                    setDeltaMovementName,
+                    prevXName,
+                    prevYName,
+                    prevZName,
+                    prevYRotName,
+                    prevXRotName);
         }
 
         private static boolean initializeFabric() {
@@ -666,6 +875,8 @@ public final class HudBridge {
             }
         }
 
+        private static long lastCameraDebugNanos;
+
         static void applyCamera(float elapsed, float[] params, float durationSeconds) {
             if (params == null) {
                 return;
@@ -750,6 +961,19 @@ public final class HudBridge {
                 }
                 if (prevXRot != null) {
                     prevXRot.setFloat(player, pitch);
+                }
+                if (DEBUG && now - lastCameraDebugNanos >= 1_000_000_000L) {
+                    lastCameraDebugNanos = now;
+                    System.err.println(
+                            String.format(
+                                    java.util.Locale.ROOT,
+                                    "[Vantage] camera t=%.2f pos=(%.2f, %.2f, %.2f) yaw=%.2f pitch=%.2f",
+                                    elapsed,
+                                    x,
+                                    y,
+                                    z,
+                                    yaw,
+                                    pitch));
                 }
             } catch (Throwable error) {
                 if (DEBUG && !failureLogged) {

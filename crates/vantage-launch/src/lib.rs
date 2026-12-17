@@ -803,6 +803,7 @@ where
         launcher_version: request.launcher_version,
     };
     let mut spec = vantage_versions::build_launch(&version, &ctx);
+    apply_version_property(&mut spec.args, version_id);
     apply_benchmark_args(&mut spec.args, request.benchmark, request.benchmark_camera);
     apply_quick_play_args(&mut spec.args, request.quick_play_world);
     apply_java_tuning(&mut spec.args, major, request.ram_gb);
@@ -825,6 +826,10 @@ where
         version,
         renderer,
     })
+}
+
+fn apply_version_property(args: &mut Vec<String>, version_id: &str) {
+    args.insert(0, format!("-Dvantage.game.version={version_id}"));
 }
 
 fn apply_quick_play_args(args: &mut Vec<String>, world: Option<&str>) {
@@ -1166,6 +1171,15 @@ mod tests {
         let mut manual = vec!["-Xmx2G".to_owned(), "Main".to_owned()];
         apply_benchmark_args(&mut manual, true, None);
         assert!(!manual.iter().any(|arg| arg.contains("benchmark.camera")));
+    }
+
+    #[test]
+    fn launch_passes_game_version_to_the_agent() {
+        let mut args = vec!["-Xmx2G".to_owned(), "Main".to_owned()];
+        apply_version_property(&mut args, "1.21.4");
+        assert_eq!(args.len(), 3);
+        assert_eq!(args[0], "-Dvantage.game.version=1.21.4");
+        assert_eq!(args.last().map(String::as_str), Some("Main"));
     }
 
     #[test]
