@@ -1,6 +1,7 @@
 // Hand-written JNI/OpenGL FFI is confined to `vantage-hud-core` (AGENTS.md §1);
 // every unsafe block inside carries its own SAFETY comment.
 #![allow(unsafe_code)]
+#![allow(clippy::large_types_passed_by_value)]
 
 use std::sync::{Mutex, Once};
 use std::time::Instant;
@@ -22,7 +23,9 @@ pub mod tokens;
 
 use input::InputState;
 use overlay::OverlayRenderer;
-use render::{GameState, HudFrame, HudLayout, Renderer, WidgetDto};
+use render::{
+    BENCHMARK_GRAPH_SAMPLES, BenchmarkOverlay, GameState, HudFrame, HudLayout, Renderer, WidgetDto,
+};
 
 #[derive(Debug, Error)]
 pub enum Error {
@@ -52,6 +55,8 @@ struct HudState {
     layout: HudLayout,
     input: InputState,
     game: GameState,
+    benchmark: BenchmarkOverlay,
+    benchmark_last_sample: Option<Instant>,
     renderer: Option<Renderer>,
     renderer_attempted: bool,
     overlay: Option<OverlayRenderer>,
@@ -76,6 +81,21 @@ static HUD: Mutex<HudState> = Mutex::new(HudState {
         durability: 0,
         reach: 0.0,
     },
+    benchmark: BenchmarkOverlay {
+        active: false,
+        recording: false,
+        remaining: 0.0,
+        samples: [0.0; BENCHMARK_GRAPH_SAMPLES],
+        sample_count: 0,
+        avg_fps: 0.0,
+        one_percent_low: 0.0,
+        peak_fps: 0.0,
+        p95_ms: 0.0,
+        p99_ms: 0.0,
+        slow_frame_pct: 0.0,
+        stats_valid: false,
+    },
+    benchmark_last_sample: None,
     renderer: None,
     renderer_attempted: false,
     overlay: None,
@@ -181,6 +201,95 @@ pub extern "system" fn Java_dev_vantage_agent_HudBridge_nativeGameState(
     }
 }
 
+fn finite_non_negative(value: f32) -> f32 {
+    if value.is_finite() {
+        value.max(0.0)
+    } else {
+        0.0
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_vantage_agent_HudBridge_nativeBenchmark(
+    _env: JNIEnv,
+    _class: JClass,
+    active: jboolean,
+    recording: jboolean,
+    remaining: jfloat,
+    fps: jfloat,
+    avg_fps: jfloat,
+    p1_low_fps: jfloat,
+    peak_fps: jfloat,
+    p95_ms: jfloat,
+    p99_ms: jfloat,
+    slow_pct: jfloat,
+    stats_valid: jboolean,
+) {
+    let Ok(mut state) = HUD.lock() else {
+        return;
+    };
+    if active == 0 {
+        state.benchmark = BenchmarkOverlay::default();
+        state.benchmark_last_sample = None;
+        return;
+    }
+    let remaining = finite_non_negative(remaining);
+    if state.benchmark.active {
+        state.benchmark.active = true;
+        state.benchmark.recording = recording != 0;
+        state.benchmark.remaining = remaining;
+    } else {
+        state.benchmark = BenchmarkOverlay {
+            active: true,
+            recording: recording != 0,
+            remaining,
+            ..BenchmarkOverlay::default()
+        };
+        state.benchmark_last_sample = None;
+    }
+    let valid = stats_valid != 0;
+    state.benchmark.stats_valid = valid;
+    state.benchmark.avg_fps = if valid {
+        finite_non_negative(avg_fps)
+    } else {
+        0.0
+    };
+    state.benchmark.one_percent_low = if valid {
+        finite_non_negative(p1_low_fps)
+    } else {
+        0.0
+    };
+    state.benchmark.peak_fps = if valid {
+        finite_non_negative(peak_fps)
+    } else {
+        0.0
+    };
+    state.benchmark.p95_ms = if valid {
+        finite_non_negative(p95_ms)
+    } else {
+        0.0
+    };
+    state.benchmark.p99_ms = if valid {
+        finite_non_negative(p99_ms)
+    } else {
+        0.0
+    };
+    state.benchmark.slow_frame_pct = if valid {
+        finite_non_negative(slow_pct)
+    } else {
+        0.0
+    };
+    let now = Instant::now();
+    let due = state
+        .benchmark_last_sample
+        .is_none_or(|last| now.duration_since(last).as_millis() >= 500);
+    if due && fps.is_finite() && fps > 0.0 {
+        state.benchmark.push_sample(fps);
+        state.benchmark_last_sample = Some(now);
+    }
+}
+
 fn current_frame(state: &mut HudState, fps: f32) -> HudFrame {
     let now = Instant::now();
     HudFrame {
@@ -188,6 +297,7 @@ fn current_frame(state: &mut HudState, fps: f32) -> HudFrame {
         cps: state.input.cps(now),
         input_mask: state.input.mask(),
         game: state.game,
+        benchmark: state.benchmark,
     }
 }
 
@@ -276,6 +386,16 @@ pub extern "system" fn Java_dev_vantage_agent_HudBridge_nativeRightShiftDown(
     _class: JClass,
 ) -> jboolean {
     u8::from(overlay::right_shift_down())
+}
+
+/// Requests a normal window close (`WM_CLOSE`) for the automated benchmark
+/// auto-exit path so the game releases its OpenGL context cleanly.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_vantage_agent_HudBridge_nativeRequestClose(
+    _env: JNIEnv,
+    _class: JClass,
+) -> jboolean {
+    u8::from(overlay::request_game_close())
 }
 
 #[cfg(test)]

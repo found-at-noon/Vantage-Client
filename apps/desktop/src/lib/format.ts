@@ -34,6 +34,23 @@ export function formatDuration(seconds: number): string {
   return `${rest}s`;
 }
 
+export function formatRelativeTime(
+  unixSeconds: number,
+  fallback = "Never",
+  nowSeconds = Math.floor(Date.now() / 1000),
+): string {
+  if (!Number.isFinite(unixSeconds) || unixSeconds <= 0) return fallback;
+  const diff = Math.max(0, nowSeconds - Math.floor(unixSeconds));
+  if (diff < 60) return "just now";
+  if (diff < 3600) return `${Math.floor(diff / 60)}m ago`;
+  if (diff < 86_400) return `${Math.floor(diff / 3600)}h ago`;
+  if (diff < 172_800) return "Yesterday";
+  if (diff < 604_800) return `${Math.floor(diff / 86_400)} days ago`;
+  if (diff < 1_209_600) return "Last week";
+  if (diff < 2_592_000) return `${Math.floor(diff / 604_800)} weeks ago`;
+  return formatShortDate(unixSeconds);
+}
+
 export function formatShortDate(unixSeconds: number): string {
   return new Intl.DateTimeFormat("en", {
     month: "short",

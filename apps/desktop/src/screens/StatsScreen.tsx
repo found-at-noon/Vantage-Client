@@ -11,6 +11,7 @@ import {
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useState } from "react";
 import { Pill, StatTile } from "../components/common";
+import { PerformanceLab } from "../components/PerformanceLab";
 import {
   formatDateTime,
   formatDayLabel,
@@ -19,15 +20,40 @@ import {
   formatShortDate,
 } from "../lib/format";
 import { api } from "../lib/ipc";
-import type { LocalWorldScan, PlaytimeStats, ServerPlaytime } from "../lib/types";
+import type {
+  LocalWorldScan,
+  PlaytimeStats,
+  ProfileSummary,
+  ServerPlaytime,
+} from "../lib/types";
 
 interface Props {
+  profiles: ProfileSummary[];
+  activeProfileId: string;
   refreshKey: number;
   reduceMotion: boolean;
+  onStartBenchmark: (
+    profileId: string,
+    label: string,
+    sceneId: string | null,
+  ) => Promise<void>;
+  onProfileRestored: () => void;
   onNotify: (message: string) => void;
 }
 
-export function StatsScreen({ refreshKey, reduceMotion, onNotify }: Props) {
+type StatsView = "playtime" | "lab";
+
+export function StatsScreen({
+  profiles,
+  activeProfileId,
+  refreshKey,
+  reduceMotion,
+  onStartBenchmark,
+  onProfileRestored,
+  onNotify,
+}: Props) {
+  const [view, setView] = useState<StatsView>("playtime");
+  const [labReload, setLabReload] = useState(0);
   const [stats, setStats] = useState<PlaytimeStats | null>(null);
   const [loading, setLoading] = useState(true);
   const [scan, setScan] = useState<LocalWorldScan | null>(null);
@@ -204,7 +230,7 @@ export function StatsScreen({ refreshKey, reduceMotion, onNotify }: Props) {
         <div>
           <h1 className="page-title">Stats</h1>
           <p className="page-sub">
-            Frame-sampled active playtime · stored locally in SQLite · nothing uploaded
+            Frame-sampled playtime and local performance trials · SQLite only · nothing uploaded
           </p>
         </div>
         <div className="chip-row">
@@ -214,15 +240,55 @@ export function StatsScreen({ refreshKey, reduceMotion, onNotify }: Props) {
           <button
             type="button"
             className="btn btn--sm"
-            disabled={loading}
-            onClick={loadStats}
+            disabled={view === "playtime" && loading}
+            onClick={() => {
+              if (view === "lab") {
+                setLabReload((current) => current + 1);
+              } else {
+                loadStats();
+              }
+            }}
           >
-            <RefreshCw size={13} /> {loading ? "Refreshing…" : "Refresh"}
+            <RefreshCw size={13} />{" "}
+            {view === "playtime" && loading ? "Refreshing…" : "Refresh"}
           </button>
         </div>
       </div>
 
-      <div className="stats-content">
+      <div className="chip-row stats-tabs" role="tablist" aria-label="Stats sections">
+        <button
+          type="button"
+          role="tab"
+          className="chip"
+          aria-selected={view === "playtime"}
+          aria-pressed={view === "playtime"}
+          onClick={() => setView("playtime")}
+        >
+          Playtime
+        </button>
+        <button
+          type="button"
+          role="tab"
+          className="chip"
+          aria-selected={view === "lab"}
+          aria-pressed={view === "lab"}
+          onClick={() => setView("lab")}
+        >
+          Performance Lab
+        </button>
+      </div>
+
+      {view === "lab" ? (
+        <PerformanceLab
+          profiles={profiles}
+          activeProfileId={activeProfileId}
+          refreshKey={refreshKey + labReload}
+          onStartBenchmark={onStartBenchmark}
+          onProfileRestored={onProfileRestored}
+          onNotify={onNotify}
+        />
+      ) : (
+        <div className="stats-content">
         <section className="stats-row" aria-label="Lifetime playtime summary">
           <StatTile
             label="Total active playtime"
@@ -668,7 +734,8 @@ export function StatsScreen({ refreshKey, reduceMotion, onNotify }: Props) {
             ) : null}
           </div>
         </section>
-      </div>
+        </div>
+      )}
     </div>
   );
 }

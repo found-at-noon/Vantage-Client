@@ -40,13 +40,13 @@ const fabricWidgetIds = new Set(["coords", "armor", "reach"]);
 
 function widgetKindLabel(id: string): string {
   if (liveWidgetIds.has(id)) return "Live";
-  if (fabricWidgetIds.has(id)) return "Fabric/Forge live";
+  if (fabricWidgetIds.has(id)) return "Fabric/Forge/Ornithe live";
   return "Preview only";
 }
 
 function widgetSuffix(id: string): string {
   if (liveWidgetIds.has(id)) return "";
-  if (fabricWidgetIds.has(id)) return " · Fabric/Forge live";
+  if (fabricWidgetIds.has(id)) return " · Fabric/Forge/Ornithe live";
   return " · preview only";
 }
 
@@ -226,7 +226,7 @@ export function HudStudioScreen({ onNotify }: Props) {
         <div>
           <h1 className="page-title">HUD Studio</h1>
           <p className="page-sub">
-            8px magnetic snap · 9-point anchors · live FPS, keystrokes, CPS and Fabric/Forge game-state widgets
+            8px magnetic snap · 9-point anchors · live FPS, keystrokes, CPS and Fabric/Forge/NeoForge/Ornithe game-state widgets
           </p>
         </div>
         <div className="chip-row">
@@ -297,7 +297,7 @@ export function HudStudioScreen({ onNotify }: Props) {
             </Pill>
             <span>OpenGL + Vulkan overlays · Right Shift toggles</span>
             <span>· FPS, keystrokes &amp; CPS live</span>
-            <span>· coords, armor &amp; reach Fabric/Forge live</span>
+            <span>· coords, armor &amp; reach Fabric/Forge/NeoForge/Ornithe live</span>
             <span className="ml-auto inline-flex items-center gap-3 mono">
               <span>
                 {enabledCount}/{widgets.length} modules
@@ -342,6 +342,15 @@ export function HudStudioScreen({ onNotify }: Props) {
                           key={widget.id}
                           className="module-row"
                           data-selected={widget.id === selectedId}
+                          role="button"
+                          tabIndex={0}
+                          onKeyDown={(event) => {
+                            if (event.target !== event.currentTarget) return;
+                            if (event.key !== "Enter" && event.key !== " ") return;
+                            event.preventDefault();
+                            setSelectedId(widget.id);
+                            setTab("style");
+                          }}
                           onClick={() => {
                             setSelectedId(widget.id);
                             setTab("style");

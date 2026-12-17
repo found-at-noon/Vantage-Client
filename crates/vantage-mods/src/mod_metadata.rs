@@ -23,6 +23,7 @@ pub struct ModMetadata {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ModIssueKind {
     MissingDependency,
+    VersionMismatch,
     Conflict,
     Duplicate,
 }
@@ -32,6 +33,8 @@ pub struct ModIssue {
     pub kind: ModIssueKind,
     pub dependent: String,
     pub other: String,
+    /// Declared version range for dependency issues, when the mod metadata supplies one.
+    pub requirement: Option<String>,
     pub message: String,
 }
 
@@ -53,6 +56,7 @@ struct DepRequirement {
     id: String,
     mandatory: bool,
     side: Option<String>,
+    constraint: String,
 }
 
 #[derive(Debug, Clone)]
@@ -199,6 +203,7 @@ pub fn scan_mods(mods_dir: &Path) -> ModScan {
                     kind: ModIssueKind::Duplicate,
                     dependent: names.first().cloned().unwrap_or_else(|| id.clone()),
                     other: names.get(1).cloned().unwrap_or_else(|| id.clone()),
+                    requirement: None,
                     message: format!("Duplicate mod id '{id}' provided by {}", names.join(", ")),
                 });
             }
@@ -211,13 +216,49 @@ pub fn scan_mods(mods_dir: &Path) -> ModScan {
                 continue;
             }
             let dep_id = normalize(&dep.id);
-            if is_platform_dependency(&dep_id) || providers.contains_key(&dep_id) {
+            if is_platform_dependency(&dep_id) {
+                continue;
+            }
+            let constraint = dep.constraint.trim();
+            let requirement =
+                (!constraint.is_empty() && constraint != "*").then(|| constraint.to_owned());
+            if let Some(indexes) = providers.get(&dep_id) {
+                // Nested providers (for example Fabric API modules) have no
+                // standalone version; treat the bundle as satisfying the dep.
+                if indexes.is_empty()
+                    || requirement.as_deref().is_none_or(|range| {
+                        indexes
+                            .iter()
+                            .any(|index| version_matches(parsed[*index].version.as_deref(), range))
+                    })
+                {
+                    continue;
+                }
+                let installed: BTreeSet<&str> = indexes
+                    .iter()
+                    .map(|index| parsed[*index].version.as_deref().unwrap_or("unknown"))
+                    .collect();
+                let installed = installed.into_iter().collect::<Vec<_>>().join(", ");
+                issues.push(ModIssue {
+                    kind: ModIssueKind::VersionMismatch,
+                    dependent: item.filename.clone(),
+                    other: dep.id.clone(),
+                    requirement: requirement.clone(),
+                    message: format!(
+                        "{} requires {} {} (installed: {})",
+                        item.label(),
+                        dep.id,
+                        requirement.as_deref().unwrap_or("*"),
+                        installed
+                    ),
+                });
                 continue;
             }
             issues.push(ModIssue {
                 kind: ModIssueKind::MissingDependency,
                 dependent: item.filename.clone(),
                 other: dep.id.clone(),
+                requirement,
                 message: format!("{} requires {} (not installed)", item.label(), dep.id),
             });
         }
@@ -243,6 +284,7 @@ pub fn scan_mods(mods_dir: &Path) -> ModScan {
                 kind: ModIssueKind::Conflict,
                 dependent: item.filename.clone(),
                 other: broken.id.clone(),
+                requirement: None,
                 message: format!(
                     "{} declares incompatibility with {}",
                     item.label(),
@@ -270,8 +312,9 @@ pub fn scan_mods(mods_dir: &Path) -> ModScan {
 fn issue_rank(kind: ModIssueKind) -> u8 {
     match kind {
         ModIssueKind::MissingDependency => 0,
-        ModIssueKind::Conflict => 1,
-        ModIssueKind::Duplicate => 2,
+        ModIssueKind::VersionMismatch => 1,
+        ModIssueKind::Conflict => 2,
+        ModIssueKind::Duplicate => 3,
     }
 }
 
@@ -365,11 +408,12 @@ fn read_mod_jar(path: &Path, filename: &str) -> (Vec<ParsedMod>, Vec<String>) {
     {
         let depends = meta
             .depends
-            .keys()
-            .map(|id| DepRequirement {
+            .iter()
+            .map(|(id, value)| DepRequirement {
                 id: id.clone(),
                 mandatory: true,
                 side: None,
+                constraint: constraint_string(value),
             })
             .collect();
         return (
@@ -402,6 +446,7 @@ fn read_mod_jar(path: &Path, filename: &str) -> (Vec<ParsedMod>, Vec<String>) {
                     id: id.clone(),
                     mandatory: true,
                     side: None,
+                    constraint: "*".to_owned(),
                 }),
                 Value::Object(map) => {
                     if let Some(id) = map.get("id").and_then(Value::as_str) {
@@ -409,10 +454,14 @@ fn read_mod_jar(path: &Path, filename: &str) -> (Vec<ParsedMod>, Vec<String>) {
                             .get("optional")
                             .and_then(Value::as_bool)
                             .unwrap_or(false);
+                        let constraint = map
+                            .get("version")
+                            .map_or_else(|| "*".to_owned(), constraint_string);
                         depends.push(DepRequirement {
                             id: id.to_owned(),
                             mandatory: !optional,
                             side: None,
+                            constraint,
                         });
                     }
                 }
@@ -503,7 +552,7 @@ fn compare_semver(left: &str, right: &str) -> Option<Ordering> {
     }
 }
 
-fn version_matches(version: Option<&str>, constraint: &str) -> bool {
+pub(crate) fn version_matches(version: Option<&str>, constraint: &str) -> bool {
     let constraint = constraint.trim();
     if constraint.is_empty() || constraint == "*" {
         return true;
@@ -691,6 +740,7 @@ fn parse_forge_toml(text: &str, filename: &str) -> Vec<ParsedMod> {
                     id: target,
                     mandatory: true,
                     side: dep.side,
+                    constraint: dep.version_range.unwrap_or_else(|| "*".to_owned()),
                 });
             }
         }
@@ -823,12 +873,24 @@ fn parse_mcmod_info(text: &str, filename: &str) -> Vec<ParsedMod> {
                 items
                     .iter()
                     .filter_map(Value::as_str)
-                    .map(|item| item.split('@').next().unwrap_or(item).trim().to_owned())
-                    .filter(|item| !item.is_empty())
-                    .map(|id| DepRequirement {
-                        id,
-                        mandatory: true,
-                        side: None,
+                    .filter_map(|item| {
+                        let mut parts = item.splitn(2, '@');
+                        let id = parts.next().unwrap_or(item).trim().to_owned();
+                        if id.is_empty() {
+                            return None;
+                        }
+                        let constraint = parts
+                            .next()
+                            .map(str::trim)
+                            .filter(|range| !range.is_empty())
+                            .unwrap_or("*")
+                            .to_owned();
+                        Some(DepRequirement {
+                            id,
+                            mandatory: true,
+                            side: None,
+                            constraint,
+                        })
                     })
                     .collect()
             })
@@ -906,6 +968,44 @@ mod tests {
         );
         let scan = scan_mods(&root);
         assert_eq!(scan.issues.len(), 0);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn reports_incompatible_dependency_versions_with_the_declared_range() {
+        let root =
+            std::env::temp_dir().join(format!("vantage-mod-scan-mismatch-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap_or_else(|err| panic!("mkdir: {err}"));
+        write_jar(
+            &root.join("sodium-extra.jar"),
+            &[(
+                "fabric.mod.json",
+                r#"{"id":"sodium-extra","name":"Sodium Extra","version":"0.6.0","depends":{"minecraft":"*","sodium":">=0.7"}}"#,
+            )],
+        );
+        write_jar(
+            &root.join("sodium.jar"),
+            &[(
+                "fabric.mod.json",
+                r#"{"id":"sodium","name":"Sodium","version":"0.6.13","depends":{"minecraft":"*"}}"#,
+            )],
+        );
+        let scan = scan_mods(&root);
+        assert_eq!(scan.issues.len(), 1);
+        assert_eq!(scan.issues[0].kind, ModIssueKind::VersionMismatch);
+        assert_eq!(scan.issues[0].requirement.as_deref(), Some(">=0.7"));
+        assert!(scan.issues[0].message.contains(">=0.7"));
+        assert!(scan.issues[0].message.contains("0.6.13"));
+
+        write_jar(
+            &root.join("sodium.jar"),
+            &[(
+                "fabric.mod.json",
+                r#"{"id":"sodium","name":"Sodium","version":"0.7.1","depends":{"minecraft":"*"}}"#,
+            )],
+        );
+        assert_eq!(scan_mods(&root).issues.len(), 0);
         let _ = std::fs::remove_dir_all(&root);
     }
 

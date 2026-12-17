@@ -54,6 +54,19 @@ pub fn right_shift_down() -> bool {
     }
 }
 
+/// Posts `WM_CLOSE` to the game window so automated benchmark exits go
+/// through GLFW/Minecraft's normal shutdown and release the GL context cleanly.
+pub fn request_game_close() -> bool {
+    #[cfg(windows)]
+    {
+        win::request_game_close()
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
+}
+
 /// Polls WASD, Space, Shift, LMB and RMB for Vulkan present hooks, which have
 /// no portable LWJGL input API to interrogate.
 pub fn poll_input_mask() -> u8 {
@@ -176,6 +189,8 @@ mod win {
             lparam: isize,
         ) -> i32;
         fn GetWindowThreadProcessId(hwnd: *mut c_void, pid: *mut u32) -> u32;
+        fn GetClassNameW(hwnd: *mut c_void, class: *mut u16, max_count: i32) -> i32;
+        fn PostMessageW(hwnd: *mut c_void, msg: u32, wparam: usize, lparam: isize) -> i32;
         fn IsWindow(hwnd: *mut c_void) -> i32;
         fn IsWindowVisible(hwnd: *mut c_void) -> i32;
         fn IsIconic(hwnd: *mut c_void) -> i32;
@@ -263,6 +278,78 @@ mod win {
         // SAFETY: querying key state has no pointer arguments.
         let state = unsafe { GetAsyncKeyState(VK_RSHIFT) };
         (state as u16 & 0x8000) != 0
+    }
+
+    const WM_CLOSE: u32 = 0x0010;
+
+    struct CloseTarget {
+        pid: u32,
+        best: *mut c_void,
+        best_area: i64,
+    }
+
+    unsafe extern "system" fn close_target_proc(hwnd: *mut c_void, lparam: isize) -> i32 {
+        // SAFETY: lparam is the &mut CloseTarget passed to EnumWindows below.
+        let target = unsafe { &mut *(lparam as *mut CloseTarget) };
+        let mut pid = 0u32;
+        // SAFETY: pid is a valid out pointer; hwnd is supplied by EnumWindows.
+        unsafe { GetWindowThreadProcessId(hwnd, &mut pid) };
+        if pid != target.pid {
+            return 1;
+        }
+        let mut class = [0u16; 64];
+        // SAFETY: class buffer is valid for the supplied length.
+        let len = unsafe { GetClassNameW(hwnd, class.as_mut_ptr(), 64) };
+        if len <= 0 {
+            return 1;
+        }
+        let class_name = String::from_utf16_lossy(&class[..len as usize]);
+        if class_name == "VantageHudOverlay" {
+            return 1;
+        }
+        // SAFETY: all calls take the enumerated window handle and output structs.
+        unsafe {
+            if IsWindowVisible(hwnd) != 0 {
+                let mut rect = Rect {
+                    left: 0,
+                    top: 0,
+                    right: 0,
+                    bottom: 0,
+                };
+                if GetClientRect(hwnd, &mut rect) != 0 {
+                    let area =
+                        i64::from(rect.right - rect.left) * i64::from(rect.bottom - rect.top);
+                    if area > target.best_area {
+                        target.best = hwnd;
+                        target.best_area = area;
+                    }
+                }
+            }
+        }
+        1
+    }
+
+    pub fn request_game_close() -> bool {
+        let mut target = CloseTarget {
+            // SAFETY: querying current process id has no arguments.
+            pid: unsafe { GetCurrentProcessId() },
+            best: ptr::null_mut(),
+            best_area: 0,
+        };
+        let target_ptr = std::ptr::from_mut(&mut target).cast::<c_void>() as isize;
+        // SAFETY: callback receives a pointer to target for the synchronous call.
+        unsafe {
+            EnumWindows(Some(close_target_proc), target_ptr);
+        }
+        if target.best.is_null() {
+            return false;
+        }
+        // SAFETY: target.best is a visible window owned by this process.
+        let posted = unsafe { PostMessageW(target.best, WM_CLOSE, 0, 0) } != 0;
+        if std::env::var_os("VANTAGE_HUD_DEBUG").is_some() {
+            eprintln!("[Vantage HUD] request game close posted={posted}");
+        }
+        posted
     }
 
     pub fn poll_input_mask() -> u8 {

@@ -8,6 +8,8 @@ node_modules/
 dist/
 .pnpm-store/
 apps/desktop/src-tauri/gen/
+apps/desktop/test-results/
+apps/desktop/playwright-report/
 
 # OS & Editors
 .DS_Store

@@ -8,6 +8,16 @@ use vantage_core::{LoaderKind, McEra, RendererPreference, UiError};
 use vantage_downloader::Downloader;
 use vantage_versions::{LaunchContext, LaunchSpec, VersionJson};
 
+mod benchmark_world;
+pub use benchmark_world::{
+    BENCHMARK_SCENES, BENCHMARK_WORLD_FOLDER, BenchmarkScene, benchmark_scene,
+    benchmark_world_supported, install_benchmark_world,
+};
+
+/// Fixed benchmark timing: warm-up before recording, then the measured window.
+pub const BENCHMARK_WARMUP_SECONDS: u32 = 10;
+pub const BENCHMARK_WINDOW_SECONDS: u32 = 90;
+
 #[derive(Debug, Error)]
 pub enum Error {
     #[error(transparent)]
@@ -26,6 +36,8 @@ pub enum Error {
     StatsAgent(String),
     #[error("HUD renderer library is missing at {0}")]
     HudLibrary(String),
+    #[error("benchmark world error: {0}")]
+    BenchmarkWorld(String),
     #[error("VulkanMod does not support Minecraft {0} on this loader")]
     VulkanUnsupported(String),
     #[error("no Vulkan loader was found on this system")]
@@ -408,6 +420,12 @@ pub struct LaunchRequest<'a> {
     pub hud_lib: Option<&'a Path>,
     pub hud_layout: Option<&'a Path>,
     pub hud_nonce: Option<&'a str>,
+    /// Optional official benchmark world folder for `--quickPlaySingleplayer`.
+    pub quick_play_world: Option<&'a str>,
+    /// Enables the agent's timed warm-up/recording/auto-exit benchmark mode.
+    pub benchmark: bool,
+    /// Official scene id for the agent's cinematic benchmark camera path.
+    pub benchmark_camera: Option<&'a str>,
 }
 
 const JAVA_8_TUNING: &[&str] = &[
@@ -580,6 +598,87 @@ fn resolve_hud_paths(
     Ok((lib, layout))
 }
 
+/// Whether the vanilla client jar must be appended to the launch classpath.
+///
+/// Legacy Forge (for example 1.12.2 or 1.8.9) launches through `LaunchWrapper`
+/// and expects the parent vanilla jar on the classpath. Modern Forge profiles
+/// ship a patched `:client` jar instead, and `NeoForge`'s bootstrap locates its
+/// game jars through its own module path.
+fn needs_vanilla_version_jar(loader: LoaderKind, version: &VersionJson) -> bool {
+    match loader {
+        LoaderKind::NeoForge => false,
+        LoaderKind::Forge => !version.libraries.iter().any(|library| {
+            let mut parts = library.name.split(':');
+            let classifier = parts.nth(3);
+            classifier == Some("client")
+        }),
+        _ => true,
+    }
+}
+
+/// Ensures benchmark launches skip Minecraft's first-run narrator onboarding
+/// and do not get artificially capped by `VSync`, the 120 FPS fresh-profile
+/// default, AFK throttling or focus-loss pausing.
+fn ensure_benchmark_options(game_dir: &Path) -> Result<(), Error> {
+    const OVERRIDES: [(&str, &str); 5] = [
+        ("onboardAccessibility", "false"),
+        ("enableVsync", "false"),
+        ("maxFps", "260"),
+        ("inactivityFpsLimit", "\"minimized\""),
+        ("pauseOnLostFocus", "false"),
+    ];
+    let path = game_dir.join("options.txt");
+    let existing = match std::fs::read_to_string(&path) {
+        Ok(text) => text,
+        Err(source) if source.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(source) => {
+            return Err(Error::Io {
+                path: path.display().to_string(),
+                source,
+            });
+        }
+    };
+    let eol = if existing.contains("\r\n") {
+        "\r\n"
+    } else {
+        "\n"
+    };
+    let mut lines: Vec<String> = existing.lines().map(str::to_owned).collect();
+    let mut seen = std::collections::BTreeSet::new();
+    let mut changed = false;
+    for line in &mut lines {
+        if let Some((key, _)) = line.split_once(':') {
+            let trimmed = key.trim();
+            if let Some((_, value)) = OVERRIDES.iter().find(|(name, _)| *name == trimmed) {
+                seen.insert(trimmed.to_owned());
+                let target = format!("{trimmed}:{value}");
+                if line.trim() != target {
+                    *line = target;
+                    changed = true;
+                }
+            }
+        }
+    }
+    for (key, value) in OVERRIDES {
+        if !seen.contains(key) {
+            lines.push(format!("{key}:{value}"));
+            changed = true;
+        }
+    }
+    if !changed {
+        return Ok(());
+    }
+    let had_trailing_newline = existing.is_empty() || existing.ends_with('\n');
+    let mut output = lines.join(eol);
+    if had_trailing_newline {
+        output.push_str(eol);
+    }
+    std::fs::write(&path, output).map_err(|source| Error::Io {
+        path: path.display().to_string(),
+        source,
+    })
+}
+
 /// Ensures the instance's stats directory exists and drops stale reports.
 fn prepare_stats_file(game_dir: &Path, enabled: bool) -> Result<Option<PathBuf>, Error> {
     if !enabled {
@@ -648,6 +747,9 @@ where
         path: game_dir.display().to_string(),
         source,
     })?;
+    if request.benchmark {
+        ensure_benchmark_options(&game_dir)?;
+    }
     std::fs::create_dir_all(paths.assets_dir()).map_err(|source| Error::Io {
         path: paths.assets_dir().display().to_string(),
         source,
@@ -679,8 +781,8 @@ where
     let stats_file = prepare_stats_file(&game_dir, stats_agent.is_some())?;
     let (hud_lib, hud_layout) = resolve_hud_paths(request)?;
 
-    let version_jar = (!matches!(request.loader, LoaderKind::Forge | LoaderKind::NeoForge))
-        .then(|| paths.version_jar(version_id));
+    let version_jar =
+        needs_vanilla_version_jar(request.loader, &version).then(|| paths.version_jar(version_id));
     let ctx = LaunchContext {
         java: &java,
         game_dir: &game_dir,
@@ -701,6 +803,8 @@ where
         launcher_version: request.launcher_version,
     };
     let mut spec = vantage_versions::build_launch(&version, &ctx);
+    apply_benchmark_args(&mut spec.args, request.benchmark, request.benchmark_camera);
+    apply_quick_play_args(&mut spec.args, request.quick_play_world);
     apply_java_tuning(&mut spec.args, major, request.ram_gb);
     if renderer.renderer == RendererPreference::Vulkan {
         // VulkanMod 0.5.x overflows LWJGL's 64 KiB scratch stack while
@@ -721,6 +825,32 @@ where
         version,
         renderer,
     })
+}
+
+fn apply_quick_play_args(args: &mut Vec<String>, world: Option<&str>) {
+    if let Some(world) = world {
+        args.push("--quickPlaySingleplayer".to_owned());
+        args.push(world.to_owned());
+    }
+}
+
+fn apply_benchmark_args(args: &mut Vec<String>, enabled: bool, camera_scene: Option<&str>) {
+    if !enabled {
+        return;
+    }
+    if let Some(scene) = camera_scene {
+        args.insert(0, format!("-Dvantage.benchmark.camera={scene}"));
+    }
+    args.insert(0, "-Dvantage.benchmark.hideHud=true".to_owned());
+    args.insert(0, "-Dvantage.benchmark.autoExit=true".to_owned());
+    args.insert(
+        0,
+        format!("-Dvantage.benchmark.warmup={BENCHMARK_WARMUP_SECONDS}"),
+    );
+    args.insert(
+        0,
+        format!("-Dvantage.benchmark.seconds={BENCHMARK_WINDOW_SECONDS}"),
+    );
 }
 
 fn preset_display(
@@ -941,6 +1071,119 @@ pub fn era_label(era: vantage_core::McEra) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn benchmark_options_disable_narrator_onboarding() {
+        let root = std::env::temp_dir().join(format!(
+            "vantage-benchmark-options-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |value| value.as_nanos())
+        ));
+        std::fs::create_dir_all(&root).unwrap_or_else(|err| panic!("mkdir: {err}"));
+        ensure_benchmark_options(&root).unwrap_or_else(|err| panic!("fresh: {err}"));
+        let fresh = std::fs::read_to_string(root.join("options.txt"))
+            .unwrap_or_else(|err| panic!("read fresh: {err}"));
+        for expected in [
+            "onboardAccessibility:false",
+            "enableVsync:false",
+            "maxFps:260",
+            "inactivityFpsLimit:\"minimized\"",
+            "pauseOnLostFocus:false",
+        ] {
+            assert!(fresh.contains(expected), "missing {expected} in {fresh}");
+        }
+
+        std::fs::write(
+            root.join("options.txt"),
+            "renderDistance:8\r\nonboardAccessibility:true\r\nenableVsync:true\r\nmaxFps:120\r\nmusic:1\r\n",
+        )
+        .unwrap_or_else(|err| panic!("write existing: {err}"));
+        ensure_benchmark_options(&root).unwrap_or_else(|err| panic!("merge: {err}"));
+        let merged = std::fs::read_to_string(root.join("options.txt"))
+            .unwrap_or_else(|err| panic!("read merged: {err}"));
+        assert!(merged.contains("renderDistance:8\r\n"));
+        assert!(merged.contains("music:1\r\n"));
+        assert!(!merged.contains("onboardAccessibility:true"));
+        assert!(!merged.contains("enableVsync:true"));
+        assert!(!merged.contains("maxFps:120"));
+        assert!(merged.contains("onboardAccessibility:false\r\n"));
+        assert!(merged.contains("enableVsync:false\r\n"));
+        assert!(merged.contains("maxFps:260\r\n"));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn legacy_forge_adds_the_vanilla_jar_but_modern_forge_uses_its_client_jar() {
+        let legacy = serde_json::from_str::<VersionJson>(
+            r#"{
+                "id": "1.12.2-forge-14.23.5.2864",
+                "mainClass": "net.minecraft.launchwrapper.Launch",
+                "libraries": [
+                    {"name": "net.minecraftforge:forge:1.12.2-14.23.5.2864"}
+                ]
+            }"#,
+        )
+        .unwrap_or_else(|err| panic!("legacy fixture: {err}"));
+        assert!(needs_vanilla_version_jar(LoaderKind::Forge, &legacy));
+
+        let modern = serde_json::from_str::<VersionJson>(
+            r#"{
+                "id": "1.21.4-forge-54.1.22",
+                "mainClass": "net.minecraftforge.bootstrap.ForgeBootstrap",
+                "libraries": [
+                    {"name": "net.minecraftforge:forge:1.21.4-54.1.22:client"},
+                    {"name": "net.minecraftforge:forge:1.21.4-54.1.22:universal"}
+                ]
+            }"#,
+        )
+        .unwrap_or_else(|err| panic!("modern fixture: {err}"));
+        assert!(!needs_vanilla_version_jar(LoaderKind::Forge, &modern));
+        assert!(!needs_vanilla_version_jar(LoaderKind::NeoForge, &legacy));
+        assert!(needs_vanilla_version_jar(LoaderKind::Fabric, &legacy));
+        assert!(needs_vanilla_version_jar(LoaderKind::Vanilla, &legacy));
+    }
+
+    #[test]
+    fn benchmark_args_set_timed_window_and_leave_normal_launches_alone() {
+        let mut args = vec!["-Xmx2G".to_owned(), "Main".to_owned()];
+        apply_benchmark_args(&mut args, true, Some("village"));
+        assert_eq!(args.len(), 7);
+        assert!(args.contains(&format!(
+            "-Dvantage.benchmark.seconds={BENCHMARK_WINDOW_SECONDS}"
+        )));
+        assert!(args.contains(&format!(
+            "-Dvantage.benchmark.warmup={BENCHMARK_WARMUP_SECONDS}"
+        )));
+        assert!(args.contains(&"-Dvantage.benchmark.autoExit=true".to_owned()));
+        assert!(args.contains(&"-Dvantage.benchmark.hideHud=true".to_owned()));
+        assert!(args.contains(&"-Dvantage.benchmark.camera=village".to_owned()));
+        assert_eq!(args.last().map(String::as_str), Some("Main"));
+        let mut plain = vec!["-Xmx2G".to_owned(), "Main".to_owned()];
+        apply_benchmark_args(&mut plain, false, None);
+        assert_eq!(plain, vec!["-Xmx2G".to_owned(), "Main".to_owned()]);
+        let mut manual = vec!["-Xmx2G".to_owned(), "Main".to_owned()];
+        apply_benchmark_args(&mut manual, true, None);
+        assert!(!manual.iter().any(|arg| arg.contains("benchmark.camera")));
+    }
+
+    #[test]
+    fn quick_play_args_append_only_when_requested() {
+        let mut args = vec!["Minecraft".to_owned()];
+        apply_quick_play_args(&mut args, Some(BENCHMARK_WORLD_FOLDER));
+        assert_eq!(
+            args,
+            vec![
+                "Minecraft".to_owned(),
+                "--quickPlaySingleplayer".to_owned(),
+                BENCHMARK_WORLD_FOLDER.to_owned()
+            ]
+        );
+        let mut plain = vec!["Minecraft".to_owned()];
+        apply_quick_play_args(&mut plain, None);
+        assert_eq!(plain, vec!["Minecraft".to_owned()]);
+    }
 
     #[test]
     fn java_jvm_tuning_scopes_flags_by_major() {

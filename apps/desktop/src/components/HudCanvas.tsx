@@ -216,6 +216,7 @@ export function HudCanvas({ widgets, selectedId, scene, onSelect, onMove }: Prop
               role="button"
               tabIndex={0}
               aria-label={`${widget.label}, anchored ${widget.anchor.replace(/_/g, " ")}, x ${widget.x}, y ${widget.y}`}
+              onFocus={() => onSelect(widget.id)}
               onPointerDown={(event) => beginDrag(event, widget)}
               onPointerMove={moveDrag}
               onPointerUp={endDrag}

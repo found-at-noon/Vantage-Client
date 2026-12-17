@@ -4,9 +4,13 @@ import { Pill } from "../common";
 export function ModsPanel({
   mods,
   loading,
+  busyFile,
+  onToggle,
 }: {
   mods: InstanceMod[];
   loading: boolean;
+  busyFile: string | null;
+  onToggle: (mod: InstanceMod) => void;
 }) {
   return (
     <div className="flex flex-col gap-2">
@@ -30,16 +34,31 @@ export function ModsPanel({
               <Pill tone={mod.enabled ? "ready" : "neutral"} dot>
                 {mod.enabled ? "Enabled" : "Disabled"}
               </Pill>
+              {!mod.managed ? (
+                <button
+                  type="button"
+                  className="btn btn--sm"
+                  disabled={busyFile !== null}
+                  onClick={() => onToggle(mod)}
+                >
+                  {busyFile === mod.filename
+                    ? "Moving..."
+                    : mod.enabled
+                      ? "Disable"
+                      : "Enable"}
+                </button>
+              ) : null}
             </div>
           </div>
         ))
       ) : (
         <div className="row-sub">
-          {loading ? "Loading mods…" : "No mods in this instance yet."}
+          {loading ? "Loading mods..." : "No mods in this instance yet."}
         </div>
       )}
       <div className="row-sub">
-        Managed presets are tracked by Vantage. Manual per-mod toggles are not implemented yet.
+        Vantage moves user-installed jars between mods/ and mods-disabled/ when you toggle
+        them. Managed preset mods follow the preset.
       </div>
     </div>
   );

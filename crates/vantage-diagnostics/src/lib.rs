@@ -43,6 +43,10 @@ pub enum FixKind {
     RaiseRam,
     /// Move a user-chosen mod to `mods-disabled`.
     DisableMod,
+    /// Download missing required dependencies from Modrinth.
+    ResolveDeps,
+    /// Switch a Vulkan-capable profile to the Vulkan renderer.
+    UseVulkan,
     /// No safe automatic mutation exists; show guidance only.
     Guidance,
 }
@@ -53,6 +57,8 @@ impl FixKind {
         match self {
             Self::RaiseRam => "raise_ram",
             Self::DisableMod => "disable_mod",
+            Self::ResolveDeps => "resolve_deps",
+            Self::UseVulkan => "use_vulkan",
             Self::Guidance => "guidance",
         }
     }
@@ -113,9 +119,9 @@ pub const fn common_signatures() -> &'static [CrashSignature] {
             ],
             severity: Severity::Error,
             root_cause: "A mod needs another mod (or a newer compatible version) that is missing from the instance.",
-            fix_kind: FixKind::Guidance,
-            fix_label: "Install the missing dependency",
-            fix_detail: "Preflight scans installed mod JAR metadata before launch and lists missing required mod IDs. Add the missing dependency to the instance, or remove/disable the mod that requires it; if the game still fails, check the log's exact mod id and version range.",
+            fix_kind: FixKind::ResolveDeps,
+            fix_label: "Resolve missing mods",
+            fix_detail: "Vantage saves a Time-Machine snapshot, then downloads missing required dependencies from Modrinth for this Minecraft version and loader, verifies their SHA-1 hashes, and replaces incompatible user-installed dependency jars (moving the old jar to mods-disabled). Managed preset jars are never replaced.",
         },
         CrashSignature {
             id: "mixin-conflict",
@@ -141,9 +147,9 @@ pub const fn common_signatures() -> &'static [CrashSignature] {
             ],
             severity: Severity::Fatal,
             root_cause: "The GPU driver did not provide a hardware OpenGL context. Common on fresh Windows installs using the Microsoft Basic Display Adapter.",
-            fix_kind: FixKind::Guidance,
-            fix_label: "Install a vendor GPU driver",
-            fix_detail: "Install the vendor driver (NVIDIA/AMD/Intel) — not the Windows generic one — then relaunch. Vantage cannot install GPU drivers for you.",
+            fix_kind: FixKind::UseVulkan,
+            fix_label: "Try Vulkan renderer",
+            fix_detail: "Vantage saves a Time-Machine snapshot and switches this profile to Vulkan. VulkanMod downloads on the next launch for Fabric/Quilt 1.18.2+ profiles when a Vulkan loader exists; if Vulkan is unavailable, install the vendor GPU driver (NVIDIA/AMD/Intel) instead.",
         },
         CrashSignature {
             id: "outdated-loader",
@@ -181,7 +187,11 @@ mod tests {
             assert!(
                 matches!(
                     sig.fix_kind,
-                    FixKind::RaiseRam | FixKind::DisableMod | FixKind::Guidance
+                    FixKind::RaiseRam
+                        | FixKind::DisableMod
+                        | FixKind::ResolveDeps
+                        | FixKind::UseVulkan
+                        | FixKind::Guidance
                 ),
                 "{} has no fix kind",
                 sig.id
@@ -195,7 +205,11 @@ mod tests {
         assert_eq!(oom.map(|sig| sig.fix_kind), Some(FixKind::RaiseRam));
         let mixin = detect("MixinApplyError: mixin apply failed");
         assert_eq!(mixin.map(|sig| sig.fix_kind), Some(FixKind::DisableMod));
+        let missing = detect("MissingDependencyException: cloth-config");
+        assert_eq!(missing.map(|sig| sig.fix_kind), Some(FixKind::ResolveDeps));
         let driver = detect("GLFW error 65542: pixel format not accelerated");
-        assert_eq!(driver.map(|sig| sig.fix_kind), Some(FixKind::Guidance));
+        assert_eq!(driver.map(|sig| sig.fix_kind), Some(FixKind::UseVulkan));
+        let java = detect("UnsupportedClassVersionError: compiled by a more recent version");
+        assert_eq!(java.map(|sig| sig.fix_kind), Some(FixKind::Guidance));
     }
 }

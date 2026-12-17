@@ -55,6 +55,7 @@ pub struct StoredProfile {
     pub hud_preset: String,
     pub renderer: RendererPreference,
     pub last_played: String,
+    pub last_played_at: i64,
     pub pinned: bool,
 }
 
@@ -87,6 +88,32 @@ pub struct SessionStats {
     pub avg_fps: f64,
     pub p1_low_fps: f64,
     pub peak_fps: f64,
+    pub exit_code: i32,
+}
+
+/// One labeled Performance Lab run tied to a profile snapshot.
+#[derive(Debug, Clone, PartialEq)]
+pub struct BenchmarkRun {
+    pub id: i64,
+    pub profile_id: String,
+    pub label: String,
+    pub scene_id: Option<String>,
+    pub scene_name: Option<String>,
+    pub finished_at: i64,
+    pub mc_version: String,
+    pub loader: LoaderKind,
+    pub renderer: RendererPreference,
+    pub java_major: u8,
+    pub mod_count: u32,
+    pub snapshot_id: Option<i64>,
+    pub seconds: f64,
+    pub frames: u32,
+    pub avg_fps: f64,
+    pub p1_low_fps: f64,
+    pub peak_fps: f64,
+    pub p95_frame_ms: Option<f64>,
+    pub p99_frame_ms: Option<f64>,
+    pub slow_frame_pct: Option<f64>,
     pub exit_code: i32,
 }
 
@@ -139,6 +166,7 @@ impl Store {
                 hud_preset TEXT NOT NULL DEFAULT 'Minimal PvP',
                 renderer TEXT NOT NULL DEFAULT 'auto',
                 last_played TEXT NOT NULL DEFAULT 'Never',
+                last_played_at INTEGER NOT NULL DEFAULT 0,
                 pinned INTEGER NOT NULL DEFAULT 0,
                 created_at INTEGER NOT NULL DEFAULT 0
             );
@@ -176,22 +204,35 @@ impl Store {
             CREATE INDEX IF NOT EXISTS server_playtime_host
                 ON server_playtime(server_host);
             CREATE INDEX IF NOT EXISTS server_playtime_profile
-                ON server_playtime(profile_id);",
+                ON server_playtime(profile_id);
+            CREATE TABLE IF NOT EXISTS benchmark_runs (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                profile_id TEXT NOT NULL,
+                label TEXT NOT NULL,
+                scene_id TEXT,
+                scene_name TEXT,
+                finished_at INTEGER NOT NULL,
+                mc_version TEXT NOT NULL,
+                loader TEXT NOT NULL,
+                renderer TEXT NOT NULL,
+                java_major INTEGER NOT NULL,
+                mod_count INTEGER NOT NULL,
+                snapshot_id INTEGER,
+                seconds REAL NOT NULL,
+                frames INTEGER NOT NULL,
+                avg_fps REAL NOT NULL,
+                p1_low_fps REAL NOT NULL,
+                peak_fps REAL NOT NULL,
+                p95_frame_ms REAL,
+                p99_frame_ms REAL,
+                slow_frame_pct REAL,
+                exit_code INTEGER NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS benchmark_runs_profile
+                ON benchmark_runs(profile_id, finished_at DESC);",
         )?;
 
-        let mut statement = conn.prepare("PRAGMA table_info(profiles)")?;
-        let columns = statement
-            .query_map([], |row| row.get::<_, String>(1))?
-            .filter_map(Result::ok)
-            .collect::<Vec<_>>();
-        drop(statement);
-        if !columns.iter().any(|column| column == "renderer") {
-            conn.execute(
-                "ALTER TABLE profiles ADD COLUMN renderer TEXT NOT NULL DEFAULT 'auto'",
-                [],
-            )?;
-        }
-
+        ensure_schema_columns(&conn)?;
         Ok(())
     }
 
@@ -211,6 +252,7 @@ impl Store {
                     "auto",
                     "2h ago",
                     1,
+                    7_200_i64,
                 ),
                 (
                     READY_MADE_SMP_ID,
@@ -222,6 +264,7 @@ impl Store {
                     "opengl",
                     "Yesterday",
                     1,
+                    86_400_i64,
                 ),
                 (
                     "vanilla-204",
@@ -233,13 +276,16 @@ impl Store {
                     "auto",
                     "Last week",
                     0,
+                    604_800_i64,
                 ),
             ];
-            for (id, name, version, loader, ram, hud, renderer, played, pinned) in seeds {
+            for (id, name, version, loader, ram, hud, renderer, played, pinned, ago) in seeds {
                 conn.execute(
-                    "INSERT INTO profiles (id, name, mc_version, loader, ram_gb, hud_preset, renderer, last_played, pinned, created_at)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, unixepoch())",
-                    params![id, name, version, loader, ram, hud, renderer, played, pinned],
+                    "INSERT INTO profiles (id, name, mc_version, loader, ram_gb, hud_preset, renderer, last_played, last_played_at, pinned, created_at)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, unixepoch() - ?9, ?10, unixepoch())",
+                    params![
+                        id, name, version, loader, ram, hud, renderer, played, ago, pinned
+                    ],
                 )?;
             }
         }
@@ -281,8 +327,8 @@ impl Store {
     pub fn list_profiles(&self) -> Result<Vec<StoredProfile>, Error> {
         let conn = self.conn()?;
         let mut stmt = conn.prepare(
-            "SELECT id, name, mc_version, loader, ram_gb, hud_preset, renderer, last_played, pinned
-             FROM profiles ORDER BY pinned DESC, created_at DESC",
+            "SELECT id, name, mc_version, loader, ram_gb, hud_preset, renderer, last_played, pinned, last_played_at
+             FROM profiles ORDER BY last_played_at DESC, pinned DESC, created_at DESC",
         )?;
         let rows = stmt.query_map([], |row| {
             Ok(StoredProfile {
@@ -295,6 +341,7 @@ impl Store {
                 renderer: parse_renderer(&row.get::<_, String>(6)?),
                 last_played: row.get(7)?,
                 pinned: row.get::<_, i64>(8)? != 0,
+                last_played_at: row.get(9)?,
             })
         })?;
         let mut out = Vec::new();
@@ -315,8 +362,8 @@ impl Store {
     pub fn insert_profile(&self, profile: &StoredProfile) -> Result<(), Error> {
         let conn = self.conn()?;
         conn.execute(
-            "INSERT INTO profiles (id, name, mc_version, loader, ram_gb, hud_preset, renderer, last_played, pinned, created_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, unixepoch())",
+            "INSERT INTO profiles (id, name, mc_version, loader, ram_gb, hud_preset, renderer, last_played, last_played_at, pinned, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, unixepoch())",
             params![
                 profile.id,
                 profile.name,
@@ -326,6 +373,7 @@ impl Store {
                 profile.hud_preset,
                 renderer_key(profile.renderer),
                 profile.last_played,
+                profile.last_played_at,
                 i64::from(profile.pinned)
             ],
         )?;
@@ -361,6 +409,10 @@ impl Store {
             "DELETE FROM server_playtime WHERE profile_id = ?1",
             params![id],
         )?;
+        tx.execute(
+            "DELETE FROM benchmark_runs WHERE profile_id = ?1",
+            params![id],
+        )?;
         tx.execute("DELETE FROM profiles WHERE id = ?1", params![id])?;
         tx.commit()?;
         Ok(())
@@ -381,7 +433,10 @@ impl Store {
     pub fn touch_profile(&self, id: &str, last_played: &str) -> Result<(), Error> {
         let conn = self.conn()?;
         conn.execute(
-            "UPDATE profiles SET last_played = ?1 WHERE id = ?2",
+            "UPDATE profiles
+             SET last_played = ?1,
+                 last_played_at = CASE WHEN ?1 = 'Never' THEN 0 ELSE unixepoch() END
+             WHERE id = ?2",
             params![last_played, id],
         )?;
         Ok(())
@@ -393,8 +448,9 @@ impl Store {
         let changed = conn.execute(
             "UPDATE profiles
              SET name = ?1, mc_version = ?2, loader = ?3, ram_gb = ?4,
-                 hud_preset = ?5, renderer = ?6, last_played = ?7, pinned = ?8
-             WHERE id = ?9",
+                 hud_preset = ?5, renderer = ?6, last_played = ?7, pinned = ?8,
+                 last_played_at = ?9
+             WHERE id = ?10",
             params![
                 profile.name,
                 profile.mc_version,
@@ -404,6 +460,7 @@ impl Store {
                 renderer_key(profile.renderer),
                 profile.last_played,
                 i64::from(profile.pinned),
+                profile.last_played_at,
                 profile.id
             ],
         )?;
@@ -472,6 +529,90 @@ impl Store {
                 p1_low_fps: row.get(5)?,
                 peak_fps: row.get(6)?,
                 exit_code: row.get(7)?,
+            })
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row?);
+        }
+        Ok(out)
+    }
+
+    /// Stores one Performance Lab run. Runs are linked to the snapshot captured
+    /// before the benchmark launch when available.
+    pub fn insert_benchmark_run(&self, run: &BenchmarkRun) -> Result<i64, Error> {
+        let conn = self.conn()?;
+        conn.execute(
+            "INSERT INTO benchmark_runs
+                (profile_id, label, scene_id, scene_name, finished_at, mc_version,
+                 loader, renderer, java_major, mod_count, snapshot_id, seconds,
+                 frames, avg_fps, p1_low_fps, peak_fps, p95_frame_ms, p99_frame_ms,
+                 slow_frame_pct, exit_code)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14,
+                     ?15, ?16, ?17, ?18, ?19, ?20)",
+            params![
+                run.profile_id,
+                run.label,
+                run.scene_id,
+                run.scene_name,
+                run.finished_at,
+                run.mc_version,
+                loader_key(run.loader),
+                renderer_key(run.renderer),
+                i64::from(run.java_major),
+                i64::from(run.mod_count),
+                run.snapshot_id,
+                run.seconds,
+                i64::from(run.frames),
+                run.avg_fps,
+                run.p1_low_fps,
+                run.peak_fps,
+                run.p95_frame_ms,
+                run.p99_frame_ms,
+                run.slow_frame_pct,
+                run.exit_code,
+            ],
+        )?;
+        Ok(conn.last_insert_rowid())
+    }
+
+    /// Complete Performance Lab history, newest first.
+    pub fn list_benchmark_runs(&self) -> Result<Vec<BenchmarkRun>, Error> {
+        let conn = self.conn()?;
+        let mut statement = conn.prepare(
+            "SELECT id, profile_id, label, scene_id, scene_name, finished_at,
+                    mc_version, loader, renderer, java_major, mod_count, snapshot_id,
+                    seconds, frames, avg_fps, p1_low_fps, peak_fps, p95_frame_ms,
+                    p99_frame_ms, slow_frame_pct, exit_code
+             FROM benchmark_runs ORDER BY finished_at DESC, id DESC",
+        )?;
+        let rows = statement.query_map([], |row| {
+            let loader: String = row.get(7)?;
+            let renderer: String = row.get(8)?;
+            let java_major: i64 = row.get(9)?;
+            let mod_count: i64 = row.get(10)?;
+            Ok(BenchmarkRun {
+                id: row.get(0)?,
+                profile_id: row.get(1)?,
+                label: row.get(2)?,
+                scene_id: row.get(3)?,
+                scene_name: row.get(4)?,
+                finished_at: row.get(5)?,
+                mc_version: row.get(6)?,
+                loader: parse_loader(&loader),
+                renderer: parse_renderer(&renderer),
+                java_major: u8::try_from(java_major).unwrap_or(0),
+                mod_count: u32::try_from(mod_count).unwrap_or(0),
+                snapshot_id: row.get(11)?,
+                seconds: row.get(12)?,
+                frames: u32::try_from(row.get::<_, i64>(13)?).unwrap_or(0),
+                avg_fps: row.get(14)?,
+                p1_low_fps: row.get(15)?,
+                peak_fps: row.get(16)?,
+                p95_frame_ms: row.get(17)?,
+                p99_frame_ms: row.get(18)?,
+                slow_frame_pct: row.get(19)?,
+                exit_code: row.get(20)?,
             })
         })?;
         let mut out = Vec::new();
@@ -681,9 +822,125 @@ fn renderer_key(renderer: RendererPreference) -> &'static str {
     renderer.as_str()
 }
 
+fn table_columns(conn: &Connection, table: &str) -> Result<Vec<String>, Error> {
+    let mut statement = conn.prepare(&format!("PRAGMA table_info({table})"))?;
+    let names = statement
+        .query_map([], |row| row.get::<_, String>(1))?
+        .filter_map(Result::ok)
+        .collect();
+    Ok(names)
+}
+
+fn ensure_schema_columns(conn: &Connection) -> Result<(), Error> {
+    let columns = table_columns(conn, "profiles")?;
+    if !columns.iter().any(|column| column == "renderer") {
+        conn.execute(
+            "ALTER TABLE profiles ADD COLUMN renderer TEXT NOT NULL DEFAULT 'auto'",
+            [],
+        )?;
+    }
+    if !columns.iter().any(|column| column == "last_played_at") {
+        backfill_profile_recency(conn)?;
+    }
+    let benchmark_names = table_columns(conn, "benchmark_runs")?;
+    if !benchmark_names.iter().any(|column| column == "scene_id") {
+        conn.execute("ALTER TABLE benchmark_runs ADD COLUMN scene_id TEXT", [])?;
+    }
+    if !benchmark_names.iter().any(|column| column == "scene_name") {
+        conn.execute("ALTER TABLE benchmark_runs ADD COLUMN scene_name TEXT", [])?;
+    }
+    Ok(())
+}
+
+/// Adds `last_played_at` and backfills it from session history when available,
+/// falling back to legacy seed labels for untouched starter profiles.
+fn backfill_profile_recency(conn: &Connection) -> Result<(), Error> {
+    conn.execute(
+        "ALTER TABLE profiles ADD COLUMN last_played_at INTEGER NOT NULL DEFAULT 0",
+        [],
+    )?;
+    conn.execute(
+        "UPDATE profiles SET last_played_at = COALESCE(
+            (SELECT MAX(finished_at) FROM session_stats
+             WHERE session_stats.profile_id = profiles.id),
+            CASE last_played
+                WHEN 'just now' THEN unixepoch()
+                WHEN '2h ago' THEN unixepoch() - 7200
+                WHEN 'Yesterday' THEN unixepoch() - 86400
+                WHEN 'Last week' THEN unixepoch() - 604800
+                ELSE 0
+            END
+        ) WHERE last_played_at = 0 AND last_played <> 'Never'",
+        [],
+    )?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stores_benchmark_runs_and_removes_them_with_custom_profile() {
+        let dir = std::env::temp_dir().join(format!("vantage-bench-store-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let store = Store::open(&dir.join("v.db")).unwrap_or_else(|err| panic!("open: {err}"));
+        let custom = StoredProfile {
+            id: "bench-custom".to_owned(),
+            name: "Benchmark profile".to_owned(),
+            mc_version: "1.21.11".to_owned(),
+            loader: LoaderKind::Fabric,
+            ram_gb: 6,
+            hud_preset: "Clean".to_owned(),
+            renderer: RendererPreference::Opengl,
+            last_played: "Never".to_owned(),
+            last_played_at: 0,
+            pinned: false,
+        };
+        store
+            .insert_profile(&custom)
+            .unwrap_or_else(|err| panic!("insert profile: {err}"));
+        let run = BenchmarkRun {
+            id: 0,
+            profile_id: "bench-custom".to_owned(),
+            label: "Baseline".to_owned(),
+            scene_id: Some("village".to_owned()),
+            scene_name: Some("Plains Village".to_owned()),
+            finished_at: 1_700_000_000,
+            mc_version: "1.21.11".to_owned(),
+            loader: LoaderKind::Fabric,
+            renderer: RendererPreference::Opengl,
+            java_major: 25,
+            mod_count: 14,
+            snapshot_id: Some(3),
+            seconds: 90.0,
+            frames: 21_000,
+            avg_fps: 233.3,
+            p1_low_fps: 148.2,
+            peak_fps: 390.0,
+            p95_frame_ms: Some(9.8),
+            p99_frame_ms: Some(13.1),
+            slow_frame_pct: Some(0.8),
+            exit_code: 0,
+        };
+        store
+            .insert_benchmark_run(&run)
+            .unwrap_or_else(|err| panic!("insert run: {err}"));
+        let runs = store
+            .list_benchmark_runs()
+            .unwrap_or_else(|err| panic!("list runs: {err}"));
+        assert_eq!(runs.len(), 1);
+        assert_eq!(runs[0].label, "Baseline");
+        assert_eq!(runs[0].scene_id.as_deref(), Some("village"));
+        assert_eq!(runs[0].scene_name.as_deref(), Some("Plains Village"));
+        assert_eq!(runs[0].renderer, RendererPreference::Opengl);
+        assert_eq!(runs[0].p95_frame_ms, Some(9.8));
+        store
+            .delete_profile("bench-custom")
+            .unwrap_or_else(|err| panic!("delete profile: {err}"));
+        assert_eq!(store.list_benchmark_runs().unwrap_or_default().len(), 0);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn seeds_once_and_persists_ram() {
@@ -721,6 +978,7 @@ mod tests {
             hud_preset: "Clean".to_owned(),
             renderer: RendererPreference::Auto,
             last_played: "Never".to_owned(),
+            last_played_at: 0,
             pinned: false,
         };
         store
@@ -842,6 +1100,7 @@ mod tests {
             hud_preset: "Clean".to_owned(),
             renderer: RendererPreference::Auto,
             last_played: "Never".to_owned(),
+            last_played_at: 0,
             pinned: false,
         };
         store
@@ -879,6 +1138,78 @@ mod tests {
             .server_playtime_summary()
             .unwrap_or_else(|err| panic!("summary after delete: {err}"));
         assert_eq!(after_delete.len(), 0);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn backfills_profile_recency_from_sessions_and_touch_updates_it() {
+        let dir = std::env::temp_dir().join(format!("vantage-recency-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap_or_else(|err| panic!("mkdir: {err}"));
+        let path = dir.join("v.db");
+        {
+            let conn = Connection::open(&path).unwrap_or_else(|err| panic!("raw open: {err}"));
+            conn.execute_batch(
+                "CREATE TABLE profiles (
+                    id TEXT PRIMARY KEY,
+                    name TEXT NOT NULL,
+                    mc_version TEXT NOT NULL,
+                    loader TEXT NOT NULL,
+                    ram_gb INTEGER NOT NULL DEFAULT 4,
+                    hud_preset TEXT NOT NULL DEFAULT 'Minimal PvP',
+                    last_played TEXT NOT NULL DEFAULT 'Never',
+                    pinned INTEGER NOT NULL DEFAULT 0,
+                    created_at INTEGER NOT NULL DEFAULT 0
+                );
+                CREATE TABLE session_stats (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    profile_id TEXT NOT NULL,
+                    finished_at INTEGER NOT NULL,
+                    seconds REAL NOT NULL,
+                    frames INTEGER NOT NULL,
+                    avg_fps REAL NOT NULL,
+                    p1_low_fps REAL NOT NULL,
+                    peak_fps REAL NOT NULL,
+                    exit_code INTEGER NOT NULL
+                );
+                INSERT INTO profiles (id, name, mc_version, loader, last_played, pinned)
+                VALUES ('older', 'Older', '1.8.9', 'vanilla', 'just now', 1),
+                       ('newer', 'Newer', '1.21.4', 'vanilla', 'just now', 0),
+                       ('never', 'Never', '1.20.4', 'vanilla', 'Never', 0);
+                INSERT INTO session_stats
+                    (profile_id, finished_at, seconds, frames, avg_fps, p1_low_fps, peak_fps, exit_code)
+                VALUES ('older', 1700000100, 60, 100, 100, 80, 120, 0),
+                       ('newer', 1700000200, 60, 100, 100, 80, 120, 0);",
+            )
+            .unwrap_or_else(|err| panic!("seed old schema: {err}"));
+        }
+        let store = Store::open(&path).unwrap_or_else(|err| panic!("open migrated: {err}"));
+        let ordered = store.list_profiles().unwrap_or_default();
+        assert_eq!(
+            ordered
+                .iter()
+                .map(|profile| profile.id.as_str())
+                .collect::<Vec<_>>(),
+            vec!["newer", "older", "never"]
+        );
+        assert_eq!(ordered[0].last_played_at, 1_700_000_200);
+        assert_eq!(ordered[1].last_played_at, 1_700_000_100);
+        assert_eq!(ordered[2].last_played_at, 0);
+
+        store
+            .touch_profile("never", "just now")
+            .unwrap_or_else(|err| panic!("touch: {err}"));
+        let touched = store.list_profiles().unwrap_or_default();
+        assert_eq!(touched[0].id, "never");
+        assert!(touched[0].last_played_at > 1_700_000_200);
+        store
+            .touch_profile("never", "Never")
+            .unwrap_or_else(|err| panic!("reset: {err}"));
+        let reset = store
+            .profile("never")
+            .unwrap_or_else(|err| panic!("profile: {err}"));
+        assert_eq!(reset.last_played_at, 0);
+        assert_eq!(reset.last_played, "Never");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -13,6 +13,8 @@ use vantage_launch::Paths;
 ///   cargo run -p vantage-launch --bin vantage-install -- 1.8.9 --ornithe --argentum --run
 ///   cargo run -p vantage-launch --bin vantage-install -- 1.21.4 --neoforge --run
 ///   cargo run -p vantage-launch --bin vantage-install -- 1.8.9 --run --stats-agent target/agent/vantage-agent.jar
+///   cargo run -p vantage-launch --bin vantage-install -- 1.12.2 --forge --prepare --root target/smoke-root
+///   cargo run -p vantage-launch --bin vantage-install -- 1.21.11 --fabric --opengl --benchmark village --run --run-seconds 130 --stats-agent apps/desktop/src-tauri/resources/vantage-agent.jar --hud-lib apps/desktop/src-tauri/resources/vantage-hud-core.dll
 #[tokio::main]
 #[allow(clippy::too_many_lines)]
 async fn main() -> Result<()> {
@@ -66,8 +68,34 @@ async fn main() -> Result<()> {
         .and_then(|index| args.get(index + 1))
         .cloned()
         .unwrap_or_else(|| "smoke".to_owned());
+    let root = args
+        .iter()
+        .position(|arg| arg == "--root")
+        .and_then(|index| args.get(index + 1))
+        .map_or_else(Paths::default_root, std::path::PathBuf::from);
+    let benchmark_scene = args
+        .iter()
+        .position(|arg| arg == "--benchmark")
+        .and_then(|index| args.get(index + 1))
+        .map(String::as_str);
+    let run_seconds = args
+        .iter()
+        .position(|arg| arg == "--run-seconds")
+        .and_then(|index| args.get(index + 1))
+        .and_then(|value| value.parse::<u64>().ok())
+        .unwrap_or(25);
+    let benchmark_warmup = args
+        .iter()
+        .position(|arg| arg == "--benchmark-warmup")
+        .and_then(|index| args.get(index + 1))
+        .and_then(|value| value.parse::<u64>().ok());
+    let benchmark_seconds = args
+        .iter()
+        .position(|arg| arg == "--benchmark-seconds")
+        .and_then(|index| args.get(index + 1))
+        .and_then(|value| value.parse::<u64>().ok());
 
-    let paths = Paths::new(Paths::default_root());
+    let paths = Paths::new(root);
     println!("vantage-install {version}");
     println!("  data: {}", paths.root().display());
 
@@ -97,13 +125,40 @@ async fn main() -> Result<()> {
         install_preset(&downloader, &paths, &version, performance, argentum).await?;
     }
 
+    let world_folder = if let Some(scene_id) = benchmark_scene {
+        let scene = vantage_launch::benchmark_scene(scene_id)
+            .ok_or_else(|| anyhow::anyhow!("unknown benchmark scene: {scene_id}"))?;
+        if scene.world_version != version {
+            anyhow::bail!(
+                "benchmark scene {scene_id} requires Minecraft {}, not {version}",
+                scene.world_version
+            );
+        }
+        let worlds_dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join("..")
+            .join("apps")
+            .join("desktop")
+            .join("src-tauri")
+            .join("resources")
+            .join("benchmark-worlds");
+        let game_dir = paths.instances_dir().join(&instance_id);
+        Some(vantage_launch::install_benchmark_world(
+            &worlds_dir,
+            &game_dir,
+            scene_id,
+        )?)
+    } else {
+        None
+    };
+
     let account = vantage_launch::Account {
         name: "Player".to_owned(),
         uuid: "00000000-0000-0000-0000-000000000001".to_owned(),
         access_token: "0".to_owned(),
         user_type: "legacy".to_owned(),
     };
-    let prepared = vantage_launch::prepare(
+    let mut prepared = vantage_launch::prepare(
         &downloader,
         &paths,
         &vantage_launch::LaunchRequest {
@@ -119,12 +174,30 @@ async fn main() -> Result<()> {
             hud_lib: hud_lib.as_deref(),
             hud_layout: hud_layout.as_deref(),
             hud_nonce: hud_nonce.as_deref(),
+            quick_play_world: world_folder.as_deref(),
+            benchmark: benchmark_scene.is_some(),
+            benchmark_camera: benchmark_scene,
         },
         &|progress| {
             println!("  [{}] {}", progress.phase, progress.label);
         },
     )
     .await?;
+
+    if let Some(warmup) = benchmark_warmup {
+        for arg in &mut prepared.spec.args {
+            if arg.starts_with("-Dvantage.benchmark.warmup=") {
+                *arg = format!("-Dvantage.benchmark.warmup={warmup}");
+            }
+        }
+    }
+    if let Some(seconds) = benchmark_seconds {
+        for arg in &mut prepared.spec.args {
+            if arg.starts_with("-Dvantage.benchmark.seconds=") {
+                *arg = format!("-Dvantage.benchmark.seconds={seconds}");
+            }
+        }
+    }
 
     println!("java: {}", prepared.spec.java.display());
     println!(
@@ -138,18 +211,33 @@ async fn main() -> Result<()> {
     }
 
     if run {
-        println!("spawning Minecraft for 25s…");
-        let mut child = Command::new(&prepared.spec.java)
-            .env("ALSOFT_DRIVERS", "null")
+        println!("spawning Minecraft for {run_seconds}s…");
+        let mut command = Command::new(&prepared.spec.java);
+        command
             .args(&prepared.spec.args)
             .current_dir(&prepared.spec.cwd)
             .stdout(Stdio::inherit())
-            .stderr(Stdio::inherit())
-            .spawn()?;
-        tokio::time::sleep(Duration::from_secs(25)).await;
-        let _ = child.kill();
-        let _ = child.wait();
-        println!("smoke window elapsed");
+            .stderr(Stdio::inherit());
+        if std::env::var("ALSOFT_DRIVERS")
+            .is_ok_and(|value| value.trim().eq_ignore_ascii_case("null"))
+        {
+            command.env_remove("ALSOFT_DRIVERS");
+        }
+        let mut child = command.spawn()?;
+        let started = std::time::Instant::now();
+        loop {
+            if let Some(status) = child.try_wait()? {
+                println!("smoke process exited: {status}");
+                break;
+            }
+            if started.elapsed() >= Duration::from_secs(run_seconds) {
+                println!("smoke window elapsed");
+                let _ = child.kill();
+                let _ = child.wait();
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(250)).await;
+        }
     }
 
     Ok(())

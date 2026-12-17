@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use vantage_core::{McEra, UiError};
 
@@ -61,12 +61,12 @@ fn release_major_minor(version: &str) -> Option<(u32, u32)> {
 // Piston Meta v2
 // ---------------------------------------------------------------------------
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct VersionManifest {
     pub versions: Vec<ManifestVersion>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct ManifestVersion {
     pub id: String,
     #[serde(rename = "type")]
@@ -346,7 +346,10 @@ pub fn merge(parent: &VersionJson, child: &VersionJson) -> VersionJson {
         asset_index: parent.asset_index.clone(),
         downloads: parent.downloads.clone(),
         libraries,
-        minecraft_arguments: parent.minecraft_arguments.clone(),
+        minecraft_arguments: child
+            .minecraft_arguments
+            .clone()
+            .or_else(|| parent.minecraft_arguments.clone()),
         arguments,
         java_version: child
             .java_version
@@ -773,6 +776,30 @@ mod tests {
             fabric.url,
             "https://maven.fabricmc.net/net/fabricmc/fabric-loader/0.16.9/fabric-loader-0.16.9.jar"
         );
+    }
+
+    #[test]
+    fn legacy_loader_minecraft_arguments_override_parent_tweaker() {
+        let parent = version(
+            r#"{
+                "id": "1.12.2", "mainClass": "net.minecraft.launchwrapper.Launch",
+                "minecraftArguments": "--username ${auth_player_name} --tweakClass net.minecraft.launchwrapper.VanillaTweaker",
+                "libraries": []
+            }"#,
+        );
+        let child = version(
+            r#"{
+                "id": "1.12.2-forge-14.23.5.2864",
+                "inheritsFrom": "1.12.2",
+                "mainClass": "net.minecraft.launchwrapper.Launch",
+                "minecraftArguments": "--username ${auth_player_name} --tweakClass net.minecraftforge.fml.common.launcher.FMLTweaker",
+                "libraries": []
+            }"#,
+        );
+        let merged = merge(&parent, &child);
+        let args = merged.minecraft_arguments.unwrap_or_default();
+        assert!(args.contains("FMLTweaker"));
+        assert!(!args.contains("VanillaTweaker"));
     }
 
     #[test]

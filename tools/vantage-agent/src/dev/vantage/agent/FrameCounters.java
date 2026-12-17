@@ -23,6 +23,13 @@ public final class FrameCounters {
     private static final int MAX_MS = 1000;
     private static final int[] HISTOGRAM = new int[MAX_MS + 1];
     private static final Map<String, Long> SERVER_ACTIVE_NANOS = new LinkedHashMap<>();
+    private static final long BENCHMARK_WARMUP_NANOS =
+            Math.max(0L, Long.getLong("vantage.benchmark.warmup", 10L)) * 1_000_000_000L;
+    private static final long BENCHMARK_WINDOW_NANOS =
+            Math.max(0L, Long.getLong("vantage.benchmark.seconds", 0L)) * 1_000_000_000L;
+    private static final boolean BENCHMARK_ENABLED = BENCHMARK_WINDOW_NANOS > 0L;
+    private static final boolean BENCHMARK_AUTO_EXIT =
+            Boolean.getBoolean("vantage.benchmark.autoExit");
 
     private static long firstNanos;
     private static long lastNanos;
@@ -35,6 +42,11 @@ public final class FrameCounters {
     private static int lastWindowFps;
     private static String activeServer;
     private static long activeServerStartNanos;
+    private static long benchmarkLoadedAtNanos;
+    private static long benchmarkStartNanos;
+    private static long benchmarkDeadlineNanos;
+    private static boolean benchmarkWindowEnded;
+    private static boolean benchmarkExitScheduled;
 
     private FrameCounters() {}
 
@@ -69,9 +81,161 @@ public final class FrameCounters {
         return new File(new File(gameDir, "logs"), "latest.log");
     }
 
+    /** Marks the moment the benchmark world/player is ready to be measured. */
+    public static synchronized void notifyWorldReady() {
+        if (!BENCHMARK_ENABLED
+                || benchmarkLoadedAtNanos != 0L
+                || benchmarkWindowEnded
+                || benchmarkExitScheduled) {
+            return;
+        }
+        benchmarkLoadedAtNanos = System.nanoTime();
+        if (Boolean.getBoolean("vantage.stats.debug")) {
+            System.err.println("[Vantage] benchmark world ready; warmup starting");
+        }
+    }
+
+    /** Seconds since the benchmark world became ready, or -1 when not timing. */
+    public static synchronized float benchmarkElapsedSeconds() {
+        if (!BENCHMARK_ENABLED || benchmarkLoadedAtNanos == 0L || benchmarkWindowEnded) {
+            return -1.0f;
+        }
+        return (System.nanoTime() - benchmarkLoadedAtNanos) / 1_000_000_000.0f;
+    }
+
+    public static float benchmarkWarmupSeconds() {
+        return BENCHMARK_ENABLED ? BENCHMARK_WARMUP_NANOS / 1_000_000_000.0f : 0.0f;
+    }
+
+    public static float benchmarkTotalSeconds() {
+        return BENCHMARK_ENABLED
+                ? (BENCHMARK_WARMUP_NANOS + BENCHMARK_WINDOW_NANOS) / 1_000_000_000.0f
+                : 0.0f;
+    }
+
+    /**
+     * Live recording metrics for the in-game benchmark overlay. Called at most
+     * twice per second by the bridge, so scanning the millisecond histogram
+     * stays negligible next to frame rendering.
+     */
+    public static synchronized float[] benchmarkLiveStats() {
+        if (!BENCHMARK_ENABLED
+                || benchmarkStartNanos == 0L
+                || benchmarkWindowEnded
+                || intervals <= 0
+                || activeNanos <= 0L) {
+            return null;
+        }
+        double activeSeconds = activeNanos / 1_000_000_000.0;
+        double avgFps = intervals / activeSeconds;
+        int slowFrames = Math.max(1, (int) Math.ceil(intervals * 0.01));
+        int remaining = slowFrames;
+        long slowMillis = 0L;
+        for (int ms = MAX_MS; ms >= 0 && remaining > 0; ms--) {
+            int count = HISTOGRAM[ms];
+            int take = Math.min(count, remaining);
+            if (take > 0) {
+                slowMillis += (long) take * Math.max(1, ms);
+                remaining -= take;
+            }
+        }
+        double p1LowFps =
+                remaining == 0
+                        ? 1000.0 / (slowMillis / (double) slowFrames)
+                        : Math.round(avgFps);
+        int peak = peakFps > 0 ? peakFps : (int) Math.round(avgFps);
+        double p95FrameMs = percentileMillis(intervals, 0.95);
+        double p99FrameMs = percentileMillis(intervals, 0.99);
+        double slowFramePct = slowFrameCount() * 100.0 / intervals;
+        return new float[] {
+            (float) avgFps,
+            (float) p1LowFps,
+            (float) peak,
+            (float) p95FrameMs,
+            (float) p99FrameMs,
+            (float) slowFramePct
+        };
+    }
+
+    private static void beginBenchmarkWindow(long now) {
+        java.util.Arrays.fill(HISTOGRAM, 0);
+        firstNanos = 0L;
+        lastNanos = 0L;
+        windowStartNanos = 0L;
+        activeNanos = 0L;
+        windowFrames = 0;
+        frames = 0;
+        intervals = 0;
+        peakFps = 0;
+        lastWindowFps = 0;
+        SERVER_ACTIVE_NANOS.clear();
+        activeServer = null;
+        activeServerStartNanos = 0L;
+        benchmarkStartNanos = now;
+        benchmarkDeadlineNanos = now + BENCHMARK_WINDOW_NANOS;
+        if (Boolean.getBoolean("vantage.stats.debug")) {
+            System.err.println("[Vantage] benchmark recording started");
+        }
+    }
+
     /** Called once per presented frame on the render thread. */
     public static synchronized void hit() {
         long now = System.nanoTime();
+        if (BENCHMARK_ENABLED) {
+            if (benchmarkWindowEnded || benchmarkExitScheduled) {
+                return;
+            }
+            if (benchmarkStartNanos == 0L) {
+                if (benchmarkLoadedAtNanos == 0L
+                        || now - benchmarkLoadedAtNanos < BENCHMARK_WARMUP_NANOS) {
+                    return;
+                }
+                beginBenchmarkWindow(now);
+            }
+            if (now >= benchmarkDeadlineNanos) {
+                benchmarkWindowEnded = true;
+                if (BENCHMARK_AUTO_EXIT && !benchmarkExitScheduled) {
+                    benchmarkExitScheduled = true;
+                    if (Boolean.getBoolean("vantage.stats.debug")) {
+                        System.err.println("[Vantage] benchmark window complete; exiting");
+                    }
+                    Thread exit =
+                            new Thread(
+                                    () -> {
+                                        try {
+                                            Thread.sleep(250L);
+                                        } catch (InterruptedException ignored) {
+                                            // Exit promptly.
+                                        }
+                                        // Persist the final benchmark summary first,
+                                        // then ask the window to close normally so
+                                        // GLFW/Minecraft release the GL context and
+                                        // exit cleanly. If no native closer is
+                                        // available, halt instead of running
+                                        // Minecraft shutdown hooks mid-frame.
+                                        String output = System.getProperty("vantage.stats.file");
+                                        if (output != null && !output.isEmpty()) {
+                                            Snapshot snapshot = snapshot();
+                                            if (snapshot != null) {
+                                                write(output, snapshot);
+                                            }
+                                        }
+                                        if (HudBridge.requestClose()) {
+                                            try {
+                                                Thread.sleep(15_000L);
+                                            } catch (InterruptedException ignored) {
+                                                // Fall through to halt.
+                                            }
+                                        }
+                                        Runtime.getRuntime().halt(0);
+                                    },
+                                    "vantage-benchmark-exit");
+                    exit.setDaemon(true);
+                    exit.start();
+                }
+                return;
+            }
+        }
         if (firstNanos == 0L) {
             firstNanos = now;
             lastNanos = now;
@@ -193,9 +357,43 @@ public final class FrameCounters {
                         ? 1000.0 / (slowMillis / (double) slowFrames)
                         : Math.round(avgFps);
         int peak = peakFps > 0 ? peakFps : (int) Math.round(avgFps);
+        double p95FrameMs = percentileMillis(intervals, 0.95);
+        double p99FrameMs = percentileMillis(intervals, 0.99);
+        double slowFramePct = slowFrameCount() * 100.0 / intervals;
 
         return new Snapshot(
-                frames, activeSeconds, avgFps, p1LowFps, peak, serverSnapshots());
+                frames,
+                activeSeconds,
+                avgFps,
+                p1LowFps,
+                peak,
+                p95FrameMs,
+                p99FrameMs,
+                slowFramePct,
+                serverSnapshots(),
+                !BENCHMARK_ENABLED || benchmarkWindowEnded);
+    }
+
+    private static double percentileMillis(int intervals, double quantile) {
+        int rank = Math.max(1, (int) Math.ceil(intervals * quantile));
+        int remaining = rank;
+        for (int ms = 0; ms <= MAX_MS; ms++) {
+            int count = HISTOGRAM[ms];
+            if (count >= remaining) {
+                return Math.max(1, ms);
+            }
+            remaining -= count;
+        }
+        return MAX_MS;
+    }
+
+    /** Frames slower than 30 FPS (33.3 ms), rounded up to the millisecond bucket. */
+    private static int slowFrameCount() {
+        int slow = 0;
+        for (int ms = 34; ms <= MAX_MS; ms++) {
+            slow += HISTOGRAM[ms];
+        }
+        return slow;
     }
 
     private static final class Snapshot {
@@ -204,7 +402,11 @@ public final class FrameCounters {
         final double avgFps;
         final double p1LowFps;
         final int peakFps;
+        final double p95FrameMs;
+        final double p99FrameMs;
+        final double slowFramePct;
         final List<ServerSnapshot> servers;
+        final boolean benchmarkComplete;
 
         Snapshot(
                 int frames,
@@ -212,13 +414,21 @@ public final class FrameCounters {
                 double avgFps,
                 double p1LowFps,
                 int peakFps,
-                List<ServerSnapshot> servers) {
+                double p95FrameMs,
+                double p99FrameMs,
+                double slowFramePct,
+                List<ServerSnapshot> servers,
+                boolean benchmarkComplete) {
             this.frames = frames;
             this.seconds = seconds;
             this.avgFps = avgFps;
             this.p1LowFps = p1LowFps;
             this.peakFps = peakFps;
+            this.p95FrameMs = p95FrameMs;
+            this.p99FrameMs = p99FrameMs;
+            this.slowFramePct = slowFramePct;
             this.servers = servers;
+            this.benchmarkComplete = benchmarkComplete;
         }
     }
 
@@ -305,6 +515,11 @@ public final class FrameCounters {
     private static void handleServerLogLine(String line, boolean debug) {
         if (line == null || line.isEmpty() || line.contains("[CHAT]")) {
             return;
+        }
+        if (line.contains(" joined the game")
+                || line.contains("logged in with entity id")
+                || line.contains("Started serving on")) {
+            notifyWorldReady();
         }
         int index = line.indexOf("Connecting to ");
         if (index >= 0) {
@@ -430,12 +645,19 @@ public final class FrameCounters {
                     String.format(
                             Locale.ROOT,
                             "{\"frames\":%d,\"seconds\":%.3f,\"avgFps\":%.2f,"
-                                    + "\"p1LowFps\":%.2f,\"peakFps\":%d,\"servers\":%s}%n",
+                                    + "\"p1LowFps\":%.2f,\"peakFps\":%d,"
+                                    + "\"p95FrameMs\":%.2f,\"p99FrameMs\":%.2f,"
+                                    + "\"slowFramePct\":%.2f,\"benchmarkComplete\":%s,"
+                                    + "\"servers\":%s}%n",
                             snapshot.frames,
                             snapshot.seconds,
                             snapshot.avgFps,
                             snapshot.p1LowFps,
                             snapshot.peakFps,
+                            snapshot.p95FrameMs,
+                            snapshot.p99FrameMs,
+                            snapshot.slowFramePct,
+                            snapshot.benchmarkComplete ? "true" : "false",
                             servers));
         } catch (Throwable ignored) {
             return;

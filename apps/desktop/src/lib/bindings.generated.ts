@@ -8,6 +8,10 @@ import * as __TAURI_EVENT from "@tauri-apps/api/event";
 export const commands = {
 	/** Static build + environment metadata for the About and Settings screens. */
 	appInfo: (options?: InvokeOptions) => __TAURI_INVOKE<AppInfo>("app_info", undefined, options),
+	/** Returns the currently supported local preferences. */
+	appSettings: (options?: InvokeOptions) => __TAURI_INVOKE<AppSettings>("app_settings", undefined, options),
+	/** Persists the Reduce Animations preference in SQLite. */
+	setReduceMotion: (enabled: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_reduce_motion", { enabled }, options),
 	listAccounts: (options?: InvokeOptions) => __TAURI_INVOKE<AccountSummary[]>("list_accounts", undefined, options),
 	/**
 	 * Returns the account's Minecraft face as a PNG data URL (Microsoft accounts
@@ -15,12 +19,35 @@ export const commands = {
 	 * Mojang's session server is temporarily unreachable.
 	 */
 	accountSkin: (uuid: string, options?: InvokeOptions) => __TAURI_INVOKE<string | null>("account_skin", { uuid }, options),
+	/**
+	 * Lists owned capes and skin state for a Microsoft account via Mojang's
+	 * profile API. Only called when the user opens the skin & capes dialog.
+	 */
+	accountTextures: (uuid: string, options?: InvokeOptions) => __TAURI_INVOKE<AccountTexturesDto_Serialize>("account_textures", { uuid }, options),
+	/**
+	 * Uploads a PNG skin and returns an immediate 8x8 face preview cropped from
+	 * the uploaded file. The cached face is cleared so the next open refetches it.
+	 */
+	uploadAccountSkin: (uuid: string, png: number[], variant: string, options?: InvokeOptions) => __TAURI_INVOKE<string | null>("upload_account_skin", { uuid, png, variant }, options),
+	/** Removes the active Minecraft skin for a Microsoft account. */
+	resetAccountSkin: (uuid: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("reset_account_skin", { uuid }, options),
+	/** Equips an owned cape, or removes the active cape when `cape_id` is null. */
+	setAccountCape: (uuid: string, capeId: string | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_account_cape", { uuid, capeId }, options),
 	startMicrosoftLogin: (options?: InvokeOptions) => __TAURI_INVOKE<DeviceCodeDto>("start_microsoft_login", undefined, options),
 	pollMicrosoftLogin: (options?: InvokeOptions) => __TAURI_INVOKE<AccountSummary | null>("poll_microsoft_login", undefined, options),
 	createOfflineAccount: (uuid: string, name: string, skinHue: number, options?: InvokeOptions) => __TAURI_INVOKE<AccountSummary>("create_offline_account", { uuid, name, skinHue }, options),
 	selectAccount: (uuid: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("select_account", { uuid }, options),
 	listProfiles: (options?: InvokeOptions) => __TAURI_INVOKE<ProfileSummary_Serialize[]>("list_profiles", undefined, options),
+	/**
+	 * Offline-first catalogue: reads the cached Piston manifest and falls back to
+	 * bundled popular versions. No network request is made on startup.
+	 */
 	listVersions: (options?: InvokeOptions) => __TAURI_INVOKE<VersionRow[]>("list_versions", undefined, options),
+	/**
+	 * Explicit user action: fetches Mojang's Piston Meta manifest and refreshes
+	 * the local catalogue cache.
+	 */
+	refreshVersions: (options?: InvokeOptions) => __TAURI_INVOKE<VersionRow[]>("refresh_versions", undefined, options),
 	/** Downloads a Minecraft version, its libraries and all asset objects. */
 	installVersion: (version: string, options?: InvokeOptions) => __TAURI_INVOKE<number>("install_version", { version }, options),
 	recentLogs: (options?: InvokeOptions) => __TAURI_INVOKE<GameLogLine[]>("recent_logs", undefined, options),
@@ -35,6 +62,13 @@ export const commands = {
 	lastSessionStats: (profileId: string, options?: InvokeOptions) => __TAURI_INVOKE<SessionStatsSummary | null>("last_session_stats", { profileId }, options),
 	/** Lifetime frame-sampled playtime totals and recent session history. */
 	playtimeStats: (options?: InvokeOptions) => __TAURI_INVOKE<PlaytimeStatsDto_Serialize>("playtime_stats", undefined, options),
+	/** Localized Performance Lab history plus any benchmark currently being recorded. */
+	benchmarkState: (options?: InvokeOptions) => __TAURI_INVOKE<BenchmarkStateDto_Serialize>("benchmark_state", undefined, options),
+	/**
+	 * Captures a rollback snapshot, optionally installs a fresh official benchmark
+	 * world, marks the next launch as a benchmark trial, and launches normally.
+	 */
+	launchBenchmark: (profileId: string, label: string, sceneId: string | null, options?: InvokeOptions) => __TAURI_INVOKE<ProfileSummary_Serialize>("launch_benchmark", { profileId, label, sceneId }, options),
 	/** Scans local singleplayer world stats on explicit user action. */
 	scanLocalWorlds: (options?: InvokeOptions) => __TAURI_INVOKE<LocalWorldScanDto>("scan_local_worlds", undefined, options),
 	/** Reports whether `VulkanMod` can run for this version and what `Auto` resolves to. */
@@ -61,11 +95,18 @@ export const commands = {
 	 */
 	uninstallProfile: (profileId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("uninstall_profile", { profileId }, options),
 	listMods: (profileId: string, options?: InvokeOptions) => __TAURI_INVOKE<InstanceMod[]>("list_mods", { profileId }, options),
+	/** Moves an unmanaged mod jar between `mods/` and `mods-disabled/`. */
+	setModEnabled: (profileId: string, filename: string, enabled: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_mod_enabled", { profileId, filename, enabled }, options),
 	openSnapshotsFolder: (options?: InvokeOptions) => __TAURI_INVOKE<null>("open_snapshots_folder", undefined, options),
 	verifyJava: (major: number, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("verify_java", { major }, options),
 	preflight: (profileId: string, options?: InvokeOptions) => __TAURI_INVOKE<PreflightReport>("preflight", { profileId }, options),
 	/** Preflight for a version/loader being previewed before a profile exists. */
 	preflightDraft: (mcVersion: string, ramGb: number, modCount: number, loader: LoaderKind, options?: InvokeOptions) => __TAURI_INVOKE<PreflightReport>("preflight_draft", { mcVersion, ramGb, modCount, loader }, options),
+	/**
+	 * Explicit user action: downloads missing required mod dependencies from
+	 * Modrinth after snapshotting the profile.
+	 */
+	resolveModDependencies: (profileId: string, options?: InvokeOptions) => __TAURI_INVOKE<DependencyResolveResult>("resolve_mod_dependencies", { profileId }, options),
 	/** The shipped Crash Doctor ruleset, rendered in Console. */
 	crashSignatures: (options?: InvokeOptions) => __TAURI_INVOKE<CrashSignatureDto[]>("crash_signatures", undefined, options),
 	/** Matches a pasted log against the Crash Doctor ruleset. */
@@ -140,12 +181,56 @@ export const tauriEvents = {
 };
 
 /* Types */
+export type AccountCapeDto = AccountCapeDto_Serialize | AccountCapeDto_Deserialize;
+
+export type AccountCapeDto_Deserialize = {
+	id: string,
+	alias: string,
+	active: boolean,
+	preview?: string | null,
+};
+
+export type AccountCapeDto_Serialize = {
+	id: string,
+	alias: string,
+	active: boolean,
+	preview: string | null,
+};
+
+export type AccountSkinDto = AccountSkinDto_Serialize | AccountSkinDto_Deserialize;
+
+export type AccountSkinDto_Deserialize = {
+	id: string,
+	active: boolean,
+	variant: string,
+	preview?: string | null,
+};
+
+export type AccountSkinDto_Serialize = {
+	id: string,
+	active: boolean,
+	variant: string,
+	preview: string | null,
+};
+
 export type AccountSummary = {
 	uuid: string,
 	name: string,
 	kind: string,
 	active: boolean,
 	skinHue: number,
+};
+
+export type AccountTexturesDto = AccountTexturesDto_Serialize | AccountTexturesDto_Deserialize;
+
+export type AccountTexturesDto_Deserialize = {
+	skins: AccountSkinDto_Deserialize[],
+	capes: AccountCapeDto_Deserialize[],
+};
+
+export type AccountTexturesDto_Serialize = {
+	skins: AccountSkinDto_Serialize[],
+	capes: AccountCapeDto_Serialize[],
 };
 
 /**  9-point responsive screen anchoring for resolution-independent HUD widgets. */
@@ -163,6 +248,11 @@ export type AppInfo = {
 	cacheDir: string,
 	snapshotRetention: number,
 	dataDir: string,
+};
+
+/**  Local launcher preferences persisted in the SQLite settings table. */
+export type AppSettings = {
+	reduceMotion: boolean,
 };
 
 export type AutoProfileEvent = {
@@ -184,6 +274,84 @@ export type AutoProfileRuleDto = {
 export type AutoProfilesStateDto = {
 	rules: AutoProfileRuleDto[],
 	presets: string[],
+};
+
+export type BenchmarkRunDto = BenchmarkRunDto_Serialize | BenchmarkRunDto_Deserialize;
+
+export type BenchmarkRunDto_Deserialize = {
+	id: number,
+	profileId: string,
+	profileName: string,
+	label: string,
+	sceneId?: string | null,
+	sceneName?: string | null,
+	finishedAt: number,
+	mcVersion: string,
+	loader: LoaderKind,
+	renderer: RendererPreference,
+	javaMajor: number,
+	modCount: number,
+	snapshotId?: number | null,
+	seconds: number | null,
+	frames: number,
+	avgFps: number | null,
+	p1LowFps: number | null,
+	peakFps: number | null,
+	p95FrameMs?: number | null,
+	p99FrameMs?: number | null,
+	slowFramePct?: number | null,
+	exitCode: number,
+};
+
+export type BenchmarkRunDto_Serialize = {
+	id: number,
+	profileId: string,
+	profileName: string,
+	label: string,
+	sceneId: string | null,
+	sceneName: string | null,
+	finishedAt: number,
+	mcVersion: string,
+	loader: LoaderKind,
+	renderer: RendererPreference,
+	javaMajor: number,
+	modCount: number,
+	snapshotId: number | null,
+	seconds: number | null,
+	frames: number,
+	avgFps: number | null,
+	p1LowFps: number | null,
+	peakFps: number | null,
+	p95FrameMs: number | null,
+	p99FrameMs: number | null,
+	slowFramePct: number | null,
+	exitCode: number,
+};
+
+export type BenchmarkSceneDto = {
+	id: string,
+	name: string,
+	tagline: string,
+	detail: string,
+	worldVersion: string,
+};
+
+export type BenchmarkStateDto = BenchmarkStateDto_Serialize | BenchmarkStateDto_Deserialize;
+
+export type BenchmarkStateDto_Deserialize = {
+	runs: BenchmarkRunDto_Deserialize[],
+	pending?: PendingBenchmarkDto_Deserialize | null,
+	scenes: BenchmarkSceneDto[],
+	warmupSeconds: number,
+	windowSeconds: number,
+};
+
+export type BenchmarkStateDto_Serialize = {
+	runs: BenchmarkRunDto_Serialize[],
+	pending: PendingBenchmarkDto_Serialize | null,
+	scenes: BenchmarkSceneDto[],
+	warmupSeconds: number,
+	windowSeconds: number,
 };
 
 export type BundleExport = {
@@ -212,6 +380,12 @@ export type CrashSignatureDto = {
 export type DailyPlaytimeDto = {
 	day: string,
 	seconds: number | null,
+};
+
+export type DependencyResolveResult = {
+	installed: string[],
+	remainingIssues: string[],
+	message: string,
 };
 
 /**  Saved accounts. Tokens for Microsoft accounts live in the OS keyring only. */
@@ -312,6 +486,36 @@ export type McEra =
 "modern" | 
 /**  Development snapshots */
 "snapshot";
+
+export type PendingBenchmarkDto = PendingBenchmarkDto_Serialize | PendingBenchmarkDto_Deserialize;
+
+export type PendingBenchmarkDto_Deserialize = {
+	profileId: string,
+	profileName: string,
+	label: string,
+	sceneId?: string | null,
+	sceneName?: string | null,
+	snapshotId?: number | null,
+	mcVersion: string,
+	loader: LoaderKind,
+	renderer: RendererPreference,
+	javaMajor: number,
+	modCount: number,
+};
+
+export type PendingBenchmarkDto_Serialize = {
+	profileId: string,
+	profileName: string,
+	label: string,
+	sceneId: string | null,
+	sceneName: string | null,
+	snapshotId: number | null,
+	mcVersion: string,
+	loader: LoaderKind,
+	renderer: RendererPreference,
+	javaMajor: number,
+	modCount: number,
+};
 
 export type PerformancePresetMod = {
 	slug: string,
@@ -417,6 +621,7 @@ export type ProfileSummary_Deserialize = {
 	hudPreset: string,
 	renderer?: RendererPreference,
 	lastPlayed: string,
+	lastPlayedAt?: number,
 	pinned: boolean,
 	readyMade?: boolean,
 	installed?: boolean,
@@ -435,6 +640,7 @@ export type ProfileSummary_Serialize = {
 	hudPreset: string,
 	renderer: RendererPreference,
 	lastPlayed: string,
+	lastPlayedAt: number,
 	pinned: boolean,
 	readyMade: boolean,
 	installed: boolean,

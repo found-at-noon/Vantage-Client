@@ -5,6 +5,7 @@
 // handler runs, so `String`/`Vec` parameters are the correct IPC boundary.
 #![allow(clippy::needless_pass_by_value)]
 
+use std::fmt::Write as _;
 use std::io::{BufRead, BufReader, Read};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -37,6 +38,7 @@ static HUD_NONCE: Mutex<Option<String>> = Mutex::new(None);
 static HUD_SYNC_STATUS: Mutex<Option<HudSyncStatus>> = Mutex::new(None);
 static GAME_LOG: OnceLock<Mutex<Vec<GameLogLine>>> = OnceLock::new();
 static PENDING_LOGIN: OnceLock<Mutex<Option<String>>> = OnceLock::new();
+static PENDING_BENCHMARK: Mutex<Option<PendingBenchmark>> = Mutex::new(None);
 
 fn pending_login() -> &'static Mutex<Option<String>> {
     PENDING_LOGIN.get_or_init(|| Mutex::new(None))
@@ -78,6 +80,8 @@ pub enum HostError {
     InvalidInput(String),
     #[error("storage error: {0}")]
     Storage(String),
+    #[error("could not refresh the version catalogue: {0}")]
+    Catalogue(String),
     #[error("could not start Java: {0}")]
     Spawn(String),
 }
@@ -95,6 +99,7 @@ impl From<HostError> for UiError {
                 HostError::LoaderNotInstalled(_) => "LOADER_NOT_INSTALLED".to_owned(),
                 HostError::InvalidInput(_) => "INVALID_INPUT".to_owned(),
                 HostError::Storage(_) => "STORAGE_ERROR".to_owned(),
+                HostError::Catalogue(_) => "CATALOGUE_ERROR".to_owned(),
                 HostError::Spawn(_) => "LAUNCH_SPAWN_FAILED".to_owned(),
             },
             message: vantage_core::redact(&err.to_string()),
@@ -122,6 +127,10 @@ impl From<HostError> for UiError {
                 HostError::Storage(_) => {
                     Some("Check that the Vantage data folder is writable.".to_owned())
                 }
+                HostError::Catalogue(_) => Some(
+                    "Check your connection and retry, or keep using the cached catalogue."
+                        .to_owned(),
+                ),
                 HostError::Spawn(_) => {
                     Some("Java could not be started. Re-verify the runtime in Settings.".to_owned())
                 }
@@ -150,6 +159,13 @@ pub struct AppInfo {
     pub data_dir: String,
 }
 
+/// Local launcher preferences persisted in the SQLite settings table.
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct AppSettings {
+    pub reduce_motion: bool,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct AccountSummary {
@@ -176,6 +192,8 @@ pub struct ProfileSummary {
     #[serde(default)]
     pub renderer: RendererPreference,
     pub last_played: String,
+    #[serde(default)]
+    pub last_played_at: u32,
     pub pinned: bool,
     #[serde(default)]
     pub ready_made: bool,
@@ -298,6 +316,14 @@ pub struct CrashFixResult {
     pub snapshot: SnapshotSummary,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct DependencyResolveResult {
+    pub installed: Vec<String>,
+    pub remaining_issues: Vec<String>,
+    pub message: String,
+}
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct AgentStats {
@@ -306,6 +332,14 @@ struct AgentStats {
     avg_fps: f64,
     p1_low_fps: f64,
     peak_fps: f64,
+    #[serde(default)]
+    p95_frame_ms: Option<f64>,
+    #[serde(default)]
+    p99_frame_ms: Option<f64>,
+    #[serde(default)]
+    slow_frame_pct: Option<f64>,
+    #[serde(default)]
+    benchmark_complete: Option<bool>,
     #[serde(default)]
     servers: Vec<AgentServerPlaytime>,
 }
@@ -341,6 +375,83 @@ fn session_summary(stats: vantage_store::SessionStats) -> SessionStatsSummary {
         peak_fps: stats.peak_fps,
         exit_code: stats.exit_code,
     }
+}
+
+#[derive(Debug, Clone)]
+struct PendingBenchmark {
+    profile_id: String,
+    label: String,
+    scene_id: Option<String>,
+    scene_name: Option<String>,
+    snapshot_id: Option<u32>,
+    mc_version: String,
+    loader: LoaderKind,
+    renderer: RendererPreference,
+    java_major: u8,
+    mod_count: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct BenchmarkSceneDto {
+    pub id: String,
+    pub name: String,
+    pub tagline: String,
+    pub detail: String,
+    pub world_version: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct PendingBenchmarkDto {
+    pub profile_id: String,
+    pub profile_name: String,
+    pub label: String,
+    pub scene_id: Option<String>,
+    pub scene_name: Option<String>,
+    pub snapshot_id: Option<u32>,
+    pub mc_version: String,
+    pub loader: LoaderKind,
+    pub renderer: RendererPreference,
+    pub java_major: u8,
+    pub mod_count: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct BenchmarkRunDto {
+    pub id: u32,
+    pub profile_id: String,
+    pub profile_name: String,
+    pub label: String,
+    pub scene_id: Option<String>,
+    pub scene_name: Option<String>,
+    pub finished_at: u32,
+    pub mc_version: String,
+    pub loader: LoaderKind,
+    pub renderer: RendererPreference,
+    pub java_major: u8,
+    pub mod_count: u32,
+    pub snapshot_id: Option<u32>,
+    pub seconds: f64,
+    pub frames: u32,
+    pub avg_fps: f64,
+    pub p1_low_fps: f64,
+    pub peak_fps: f64,
+    pub p95_frame_ms: Option<f64>,
+    pub p99_frame_ms: Option<f64>,
+    pub slow_frame_pct: Option<f64>,
+    pub exit_code: i32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct BenchmarkStateDto {
+    pub runs: Vec<BenchmarkRunDto>,
+    pub pending: Option<PendingBenchmarkDto>,
+    pub scenes: Vec<BenchmarkSceneDto>,
+    pub warmup_seconds: u32,
+    pub window_seconds: u32,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
@@ -641,18 +752,29 @@ fn sort_version_rows(rows: &mut [VersionRow]) {
     });
 }
 
-fn seed_versions() -> Vec<VersionRow> {
+fn seed_versions(services: Option<&Services>) -> Vec<VersionRow> {
+    let profiles = services
+        .and_then(|services| services.store.list_profiles().ok())
+        .unwrap_or_default();
+    let installed = |version: &str| {
+        services.is_some_and(|services| services.paths.version_jar(version).exists())
+    };
+    let pinned = |version: &str| {
+        profiles
+            .iter()
+            .any(|profile| profile.pinned && profile.mc_version == version)
+    };
     let mut rows = vec![
-        version_row("1.21.4", "Dec 2024", true, true),
-        version_row("1.21.1", "Aug 2024", false, false),
-        version_row("1.20.6", "Apr 2024", false, false),
-        version_row("1.20.4", "Dec 2023", true, true),
-        version_row("1.19.4", "Mar 2023", false, false),
-        version_row("1.18.2", "Feb 2022", false, false),
-        version_row("1.16.5", "Jan 2021", false, false),
-        version_row("1.12.2", "Sep 2017", true, true),
-        version_row("1.8.9", "Dec 2015", true, true),
-        version_row("1.7.10", "Jun 2014", false, false),
+        version_row("1.21.4", "Dec 2024", installed("1.21.4"), pinned("1.21.4")),
+        version_row("1.21.1", "Aug 2024", installed("1.21.1"), pinned("1.21.1")),
+        version_row("1.20.6", "Apr 2024", installed("1.20.6"), pinned("1.20.6")),
+        version_row("1.20.4", "Dec 2023", installed("1.20.4"), pinned("1.20.4")),
+        version_row("1.19.4", "Mar 2023", installed("1.19.4"), pinned("1.19.4")),
+        version_row("1.18.2", "Feb 2022", installed("1.18.2"), pinned("1.18.2")),
+        version_row("1.16.5", "Jan 2021", installed("1.16.5"), pinned("1.16.5")),
+        version_row("1.12.2", "Sep 2017", installed("1.12.2"), pinned("1.12.2")),
+        version_row("1.8.9", "Dec 2015", installed("1.8.9"), pinned("1.8.9")),
+        version_row("1.7.10", "Jun 2014", installed("1.7.10"), pinned("1.7.10")),
     ];
     sort_version_rows(&mut rows);
     rows
@@ -1150,6 +1272,7 @@ fn summary_from(profile: &vantage_store::StoredProfile) -> ProfileSummary {
         hud_preset: profile.hud_preset.clone(),
         renderer: profile.renderer,
         last_played: profile.last_played.clone(),
+        last_played_at: timestamp_u32(profile.last_played_at),
         pinned: profile.pinned,
         ready_made: vantage_store::is_ready_made_profile(&profile.id),
         installed,
@@ -1275,6 +1398,32 @@ fn apply_189_performance_files(
     .map_err(|err| HostError::Storage(err.to_string()).into())
 }
 
+const REDUCE_MOTION_SETTING: &str = "reduce_motion";
+
+/// Returns the currently supported local preferences.
+#[tauri::command]
+fn app_settings() -> AppSettings {
+    let reduce_motion = services()
+        .ok()
+        .and_then(|services| services.store.setting(REDUCE_MOTION_SETTING).ok().flatten())
+        .is_some_and(|value| value == "true");
+    AppSettings { reduce_motion }
+}
+
+/// Persists the Reduce Animations preference in SQLite.
+#[tauri::command]
+fn set_reduce_motion(enabled: bool) -> Result<(), UiError> {
+    let services = services()?;
+    services
+        .store
+        .set_setting(
+            REDUCE_MOTION_SETTING,
+            if enabled { "true" } else { "false" },
+        )
+        .map_err(|err| HostError::Storage(err.to_string()))?;
+    Ok(())
+}
+
 /// Static build + environment metadata for the About and Settings screens.
 #[tauri::command]
 fn app_info() -> AppInfo {
@@ -1302,6 +1451,31 @@ pub struct DeviceCodeDto {
     pub message: String,
     pub interval: u32,
     pub expires_in: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct AccountSkinDto {
+    pub id: String,
+    pub active: bool,
+    pub variant: String,
+    pub preview: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct AccountCapeDto {
+    pub id: String,
+    pub alias: String,
+    pub active: bool,
+    pub preview: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct AccountTexturesDto {
+    pub skins: Vec<AccountSkinDto>,
+    pub capes: Vec<AccountCapeDto>,
 }
 
 #[tauri::command]
@@ -1455,6 +1629,118 @@ fn write_skin_cache(path: &std::path::Path, bytes: &[u8]) {
     }
 }
 
+fn account_skin_cache_path(services: &Services, account_uuid: &str) -> Option<std::path::PathBuf> {
+    let id: String = account_uuid.chars().filter(|ch| *ch != '-').collect();
+    if id.len() != 32 || !id.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return None;
+    }
+    Some(
+        services
+            .paths
+            .root()
+            .join("cache")
+            .join("skins")
+            .join(format!("{id}.png")),
+    )
+}
+
+fn invalidate_skin_cache(services: &Services, account_uuid: &str) {
+    if let Some(path) = account_skin_cache_path(services, account_uuid) {
+        let _ = std::fs::remove_file(path);
+    }
+}
+
+fn require_microsoft_account(services: &Services, account_uuid: &str) -> Result<(), UiError> {
+    let accounts = services
+        .store
+        .list_accounts()
+        .map_err(|err| HostError::Storage(err.to_string()))?;
+    let Some(account) = accounts
+        .into_iter()
+        .find(|account| account.uuid == account_uuid)
+    else {
+        return Err(HostError::InvalidInput("unknown account".to_owned()).into());
+    };
+    if account.kind != "microsoft" {
+        return Err(HostError::InvalidInput(
+            "skin and cape changes require a Microsoft account".to_owned(),
+        )
+        .into());
+    }
+    Ok(())
+}
+
+/// Lists owned capes and skin state for a Microsoft account via Mojang's
+/// profile API. Only called when the user opens the skin & capes dialog.
+#[tauri::command]
+async fn account_textures(uuid: String) -> Result<AccountTexturesDto, UiError> {
+    let services = services()?;
+    require_microsoft_account(services, &uuid)?;
+    let textures = vantage_auth::account_textures(&uuid)
+        .await
+        .map_err(UiError::from)?;
+    let mut capes = Vec::with_capacity(textures.capes.len());
+    for cape in textures.capes {
+        let preview = vantage_auth::fetch_texture_data_url(&cape.url).await.ok();
+        capes.push(AccountCapeDto {
+            id: cape.id,
+            alias: cape.alias,
+            active: cape.active,
+            preview,
+        });
+    }
+    let mut skins = Vec::with_capacity(textures.skins.len());
+    for skin in textures.skins {
+        let preview = vantage_auth::fetch_texture_data_url(&skin.url).await.ok();
+        skins.push(AccountSkinDto {
+            id: skin.id,
+            active: skin.active,
+            variant: skin.variant,
+            preview,
+        });
+    }
+    Ok(AccountTexturesDto { skins, capes })
+}
+
+/// Uploads a PNG skin and returns an immediate 8x8 face preview cropped from
+/// the uploaded file. The cached face is cleared so the next open refetches it.
+#[tauri::command]
+async fn upload_account_skin(
+    uuid: String,
+    png: Vec<u8>,
+    variant: String,
+) -> Result<Option<String>, UiError> {
+    let services = services()?;
+    require_microsoft_account(services, &uuid)?;
+    vantage_auth::upload_skin(&uuid, &png, &variant)
+        .await
+        .map_err(UiError::from)?;
+    invalidate_skin_cache(services, &uuid);
+    Ok(vantage_auth::skin_face_data_url_from_png(&png).ok())
+}
+
+/// Removes the active Minecraft skin for a Microsoft account.
+#[tauri::command]
+async fn reset_account_skin(uuid: String) -> Result<(), UiError> {
+    let services = services()?;
+    require_microsoft_account(services, &uuid)?;
+    vantage_auth::reset_skin(&uuid)
+        .await
+        .map_err(UiError::from)?;
+    invalidate_skin_cache(services, &uuid);
+    Ok(())
+}
+
+/// Equips an owned cape, or removes the active cape when `cape_id` is null.
+#[tauri::command]
+async fn set_account_cape(uuid: String, cape_id: Option<String>) -> Result<(), UiError> {
+    let services = services()?;
+    require_microsoft_account(services, &uuid)?;
+    vantage_auth::set_active_cape(&uuid, cape_id.as_deref())
+        .await
+        .map_err(UiError::from)
+}
+
 /// Returns the account's Minecraft face as a PNG data URL (Microsoft accounts
 /// only). Results are cached locally for six hours; stale cache is used if
 /// Mojang's session server is temporarily unreachable.
@@ -1517,19 +1803,44 @@ fn list_profiles() -> Vec<ProfileSummary> {
     }
 }
 
-#[tauri::command]
-async fn list_versions() -> Vec<VersionRow> {
-    let Ok(services) = services() else {
-        return seed_versions();
-    };
-    let Ok(Ok(manifest)) = tokio::time::timeout(
-        std::time::Duration::from_secs(8),
-        vantage_versions::fetch_manifest(&services.downloader),
-    )
-    .await
-    else {
-        return seed_versions();
-    };
+const VERSION_MANIFEST_CACHE: &str = "version_manifest_v2.json";
+
+fn manifest_cache_path(services: &Services) -> std::path::PathBuf {
+    services
+        .paths
+        .root()
+        .join("cache")
+        .join(VERSION_MANIFEST_CACHE)
+}
+
+fn read_cached_manifest(services: &Services) -> Option<vantage_versions::VersionManifest> {
+    let bytes = std::fs::read(manifest_cache_path(services)).ok()?;
+    serde_json::from_slice(&bytes).ok()
+}
+
+fn write_cached_manifest(
+    services: &Services,
+    manifest: &vantage_versions::VersionManifest,
+) -> Result<(), UiError> {
+    let path = manifest_cache_path(services);
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|err| HostError::Storage(err.to_string()))?;
+    }
+    let encoded =
+        serde_json::to_vec(manifest).map_err(|err| HostError::Storage(err.to_string()))?;
+    let temp = path.with_extension("json.tmp");
+    std::fs::write(&temp, &encoded).map_err(|err| HostError::Storage(err.to_string()))?;
+    if path.exists() {
+        let _ = std::fs::remove_file(&path);
+    }
+    std::fs::rename(&temp, &path).map_err(|err| HostError::Storage(err.to_string()))?;
+    Ok(())
+}
+
+fn version_rows_from_manifest(
+    services: &Services,
+    manifest: &vantage_versions::VersionManifest,
+) -> Vec<VersionRow> {
     let profiles = services.store.list_profiles().unwrap_or_default();
     let mut rows: Vec<VersionRow> = manifest
         .versions
@@ -1553,6 +1864,38 @@ async fn list_versions() -> Vec<VersionRow> {
     // snapshots. The manifest order is preserved inside each group.
     sort_version_rows(&mut rows);
     rows
+}
+
+/// Offline-first catalogue: reads the cached Piston manifest and falls back to
+/// bundled popular versions. No network request is made on startup.
+#[tauri::command]
+fn list_versions() -> Vec<VersionRow> {
+    let Ok(services) = services() else {
+        return seed_versions(None);
+    };
+    if let Some(manifest) = read_cached_manifest(services) {
+        return version_rows_from_manifest(services, &manifest);
+    }
+    seed_versions(Some(services))
+}
+
+/// Explicit user action: fetches Mojang's Piston Meta manifest and refreshes
+/// the local catalogue cache.
+#[tauri::command]
+async fn refresh_versions() -> Result<Vec<VersionRow>, UiError> {
+    let services = services()?;
+    let manifest = match tokio::time::timeout(
+        std::time::Duration::from_secs(8),
+        vantage_versions::fetch_manifest(&services.downloader),
+    )
+    .await
+    {
+        Ok(Ok(manifest)) => manifest,
+        Ok(Err(err)) => return Err(HostError::Catalogue(err.to_string()).into()),
+        Err(_) => return Err(HostError::Catalogue("request timed out".to_owned()).into()),
+    };
+    write_cached_manifest(services, &manifest)?;
+    Ok(version_rows_from_manifest(services, &manifest))
 }
 
 /// Downloads a Minecraft version, its libraries and all asset objects.
@@ -1675,6 +2018,7 @@ fn restore_snapshot(snapshot_id: u32) -> Result<SnapshotRestoreResult, UiError> 
         hud_preset: summary.hud_preset,
         renderer: summary.renderer,
         last_played: summary.last_played,
+        last_played_at: i64::from(summary.last_played_at),
         pinned: summary.pinned,
     };
     services
@@ -1763,14 +2107,131 @@ fn is_plain_file_name(name: &str) -> bool {
         && name != ".."
 }
 
+async fn resolve_missing_dependencies_for(
+    services: &Services,
+    profile: &vantage_store::StoredProfile,
+    reason: &str,
+) -> Result<(SnapshotSummary, vantage_mods::DependencyResolution), UiError> {
+    let mods_dir = mods_dir_for(services, profile);
+    let scan = vantage_mods::scan_mods(&mods_dir);
+    if !scan.issues.iter().any(|issue| {
+        matches!(
+            issue.kind,
+            vantage_mods::ModIssueKind::MissingDependency
+                | vantage_mods::ModIssueKind::VersionMismatch
+        )
+    }) {
+        return Err(HostError::InvalidInput(
+            "no missing or incompatible mod dependencies were detected in mods/".to_owned(),
+        )
+        .into());
+    }
+    let snapshot = capture_profile_snapshot(services, profile, reason)?;
+    let resolution = vantage_mods::resolve_dependency_issues(
+        &services.downloader,
+        &mods_dir,
+        &profile.mc_version,
+        profile.loader,
+    )
+    .await
+    .map_err(UiError::from)?;
+    Ok((snapshot, resolution))
+}
+
+fn installed_dependency_list(resolution: &vantage_mods::DependencyResolution) -> Vec<String> {
+    resolution
+        .installed
+        .iter()
+        .map(|item| format!("{} {} ({})", item.id, item.version, item.filename))
+        .collect()
+}
+
+fn dependency_resolution_message(
+    prefix: &str,
+    snapshot_id: u32,
+    resolution: &vantage_mods::DependencyResolution,
+) -> String {
+    let installed = installed_dependency_list(resolution);
+    let mut message = if installed.is_empty() {
+        format!("{prefix} · no new dependency jars were installed · snapshot #{snapshot_id} saved")
+    } else {
+        format!(
+            "{prefix}: {} · snapshot #{snapshot_id} saved",
+            installed.join(", ")
+        )
+    };
+    if !resolution.remaining_issues.is_empty() {
+        let _ = write!(
+            message,
+            " · {} unresolved mod issue(s) remain in Preflight",
+            resolution.remaining_issues.len()
+        );
+    }
+    message
+}
+
+/// Explicit user action: downloads missing required mod dependencies from
+/// Modrinth after snapshotting the profile.
+#[tauri::command]
+async fn resolve_mod_dependencies(profile_id: String) -> Result<DependencyResolveResult, UiError> {
+    if RUNNING.load(Ordering::SeqCst) {
+        return Err(HostError::AlreadyRunning.into());
+    }
+    let services = services()?;
+    let profile = services
+        .store
+        .profile(&profile_id)
+        .map_err(|err| HostError::Storage(err.to_string()))?;
+    let (snapshot, resolution) =
+        resolve_missing_dependencies_for(services, &profile, "Before dependency resolution")
+            .await?;
+    Ok(DependencyResolveResult {
+        installed: installed_dependency_list(&resolution),
+        remaining_issues: resolution
+            .remaining_issues
+            .iter()
+            .map(|issue| issue.message.clone())
+            .collect(),
+        message: dependency_resolution_message(
+            "Resolved missing dependencies",
+            snapshot.id,
+            &resolution,
+        ),
+    })
+}
+
 /// Applies a Crash Doctor repair to the crashed profile, snapshotting first.
 #[tauri::command]
-fn apply_crash_fix(
+async fn apply_crash_fix(
     profile_id: String,
     signature_id: String,
     mod_file: Option<String>,
 ) -> Result<CrashFixResult, UiError> {
-    apply_crash_fix_inner(services()?, &profile_id, &signature_id, mod_file)
+    if RUNNING.load(Ordering::SeqCst) {
+        return Err(HostError::AlreadyRunning.into());
+    }
+    let services = services()?;
+    if signature_id == "missing-dependency" {
+        let profile = services
+            .store
+            .profile(&profile_id)
+            .map_err(|err| HostError::Storage(err.to_string()))?;
+        let (snapshot, resolution) = resolve_missing_dependencies_for(
+            services,
+            &profile,
+            "Before Crash Doctor dependency resolve",
+        )
+        .await?;
+        return Ok(CrashFixResult {
+            message: dependency_resolution_message(
+                "Resolved missing mods",
+                snapshot.id,
+                &resolution,
+            ),
+            snapshot,
+        });
+    }
+    apply_crash_fix_inner(services, &profile_id, &signature_id, mod_file)
 }
 
 /// Last measured session for a profile (local agent only).
@@ -1789,6 +2250,105 @@ fn last_session_stats(profile_id: String) -> Result<Option<SessionStatsSummary>,
 fn playtime_stats() -> Result<PlaytimeStatsDto, UiError> {
     let services = services()?;
     playtime_stats_inner(services, unix_now())
+}
+
+fn normalize_benchmark_label(label: &str) -> Result<String, UiError> {
+    let trimmed = label.trim();
+    if trimmed.is_empty() || trimmed.len() > 80 || trimmed.chars().any(char::is_control) {
+        return Err(HostError::InvalidInput("benchmark label".to_owned()).into());
+    }
+    Ok(trimmed.to_owned())
+}
+
+fn benchmark_run_dto(run: vantage_store::BenchmarkRun, profile_name: &str) -> BenchmarkRunDto {
+    BenchmarkRunDto {
+        id: u32::try_from(run.id).unwrap_or(u32::MAX),
+        profile_id: run.profile_id,
+        profile_name: profile_name.to_owned(),
+        label: run.label,
+        scene_id: run.scene_id,
+        scene_name: run.scene_name,
+        finished_at: timestamp_u32(run.finished_at),
+        mc_version: run.mc_version,
+        loader: run.loader,
+        renderer: run.renderer,
+        java_major: run.java_major,
+        mod_count: run.mod_count,
+        snapshot_id: run.snapshot_id.and_then(|id| u32::try_from(id).ok()),
+        seconds: run.seconds,
+        frames: run.frames,
+        avg_fps: run.avg_fps,
+        p1_low_fps: run.p1_low_fps,
+        peak_fps: run.peak_fps,
+        p95_frame_ms: run.p95_frame_ms,
+        p99_frame_ms: run.p99_frame_ms,
+        slow_frame_pct: run.slow_frame_pct,
+        exit_code: run.exit_code,
+    }
+}
+
+/// Localized Performance Lab history plus any benchmark currently being recorded.
+#[tauri::command]
+fn benchmark_state() -> Result<BenchmarkStateDto, UiError> {
+    let services = services()?;
+    let stored_profiles = services
+        .store
+        .list_profiles()
+        .map_err(|err| HostError::Storage(err.to_string()))?;
+    let names: std::collections::BTreeMap<String, String> = stored_profiles
+        .into_iter()
+        .map(|profile| (profile.id, profile.name))
+        .collect();
+    let profile_name = |profile_id: &str| {
+        names
+            .get(profile_id)
+            .cloned()
+            .unwrap_or_else(|| profile_id.to_owned())
+    };
+    let runs = services
+        .store
+        .list_benchmark_runs()
+        .map_err(|err| HostError::Storage(err.to_string()))?
+        .into_iter()
+        .map(|run| {
+            let name = profile_name(&run.profile_id);
+            benchmark_run_dto(run, &name)
+        })
+        .collect();
+    let pending = PENDING_BENCHMARK
+        .lock()
+        .ok()
+        .and_then(|guard| guard.clone())
+        .map(|pending| PendingBenchmarkDto {
+            profile_name: profile_name(&pending.profile_id),
+            profile_id: pending.profile_id,
+            label: pending.label,
+            scene_id: pending.scene_id,
+            scene_name: pending.scene_name,
+            snapshot_id: pending.snapshot_id,
+            mc_version: pending.mc_version,
+            loader: pending.loader,
+            renderer: pending.renderer,
+            java_major: pending.java_major,
+            mod_count: pending.mod_count,
+        });
+    let scenes = vantage_launch::BENCHMARK_SCENES
+        .iter()
+        .map(|scene| BenchmarkSceneDto {
+            id: scene.id.to_owned(),
+            name: scene.name.to_owned(),
+            tagline: scene.tagline.to_owned(),
+            detail: scene.detail.to_owned(),
+            world_version: scene.world_version.to_owned(),
+        })
+        .collect();
+    Ok(BenchmarkStateDto {
+        runs,
+        pending,
+        scenes,
+        warmup_seconds: vantage_launch::BENCHMARK_WARMUP_SECONDS,
+        window_seconds: vantage_launch::BENCHMARK_WINDOW_SECONDS,
+    })
 }
 
 /// Scans local singleplayer world stats on explicit user action.
@@ -1957,6 +2517,7 @@ fn scan_local_worlds_inner(
     })
 }
 
+#[allow(clippy::too_many_lines)]
 fn apply_crash_fix_inner(
     services: &Services,
     profile_id: &str,
@@ -2014,6 +2575,56 @@ fn apply_crash_fix_inner(
             Ok(CrashFixResult {
                 message: format!(
                     "Disabled {file} · moved to mods-disabled · snapshot #{} saved",
+                    snapshot.id
+                ),
+                snapshot,
+            })
+        }
+        "opengl-unsupported" => {
+            if profile.renderer == RendererPreference::Vulkan {
+                return Err(HostError::InvalidInput(
+                    "this profile is already set to Vulkan; install a vendor GPU driver or try OpenGL again"
+                        .to_owned(),
+                )
+                .into());
+            }
+            if !vantage_mods::vulkan_supported(&profile.mc_version, profile.loader) {
+                return Err(HostError::InvalidInput(
+                    "VulkanMod supports Fabric/Quilt 1.18.2+ only; install a vendor GPU driver instead"
+                        .to_owned(),
+                )
+                .into());
+            }
+            if !vantage_mods::vulkan_runtime_available() {
+                return Err(HostError::InvalidInput(
+                    "no Vulkan loader was found on this system; install a vendor GPU driver instead"
+                        .to_owned(),
+                )
+                .into());
+            }
+            let mods_dir = mods_dir_for(services, &profile);
+            if vantage_mods::preset_status(&mods_dir)
+                .ok()
+                .flatten()
+                .is_some_and(|preset| {
+                    preset.active && vantage_mods::preset_manages_rendering(&preset.preset)
+                })
+            {
+                return Err(HostError::InvalidInput(
+                    "a managed performance preset owns this profile's renderer; set the preset to None first"
+                        .to_owned(),
+                )
+                .into());
+            }
+            let snapshot =
+                capture_profile_snapshot(services, &profile, "Before Crash Doctor Vulkan switch")?;
+            services
+                .store
+                .set_renderer(&profile.id, RendererPreference::Vulkan)
+                .map_err(|err| HostError::Storage(err.to_string()))?;
+            Ok(CrashFixResult {
+                message: format!(
+                    "Switched renderer to Vulkan · VulkanMod installs on next launch · snapshot #{} saved",
                     snapshot.id
                 ),
                 snapshot,
@@ -2192,6 +2803,7 @@ fn create_ornithe_profile() -> Result<ProfileSummary, UiError> {
         hud_preset: "Minimal PvP".to_owned(),
         renderer: RendererPreference::Auto,
         last_played: "Never".to_owned(),
+        last_played_at: 0,
         pinned: true,
     };
     services
@@ -2262,9 +2874,39 @@ fn export_bundle(profile_id: String) -> Result<BundleExport, UiError> {
         .ok()
         .flatten()
         .and_then(|encoded| serde_json::from_str(&encoded).ok());
-    let preset = vantage_mods::preset_status(&mods_dir_for(services, &profile))
-        .ok()
-        .flatten();
+    let mods_dir = mods_dir_for(services, &profile);
+    let preset = vantage_mods::preset_status(&mods_dir).ok().flatten();
+    let managed: std::collections::BTreeSet<String> =
+        preset
+            .as_ref()
+            .map_or_else(std::collections::BTreeSet::new, |status| {
+                status
+                    .mods
+                    .iter()
+                    .map(|item| item.filename.clone())
+                    .collect()
+            });
+    let mut mods: Vec<vantage_bundles::BundleMod> =
+        preset.as_ref().map_or_else(Vec::new, |status| {
+            status
+                .mods
+                .iter()
+                .map(|item| vantage_bundles::BundleMod {
+                    slug: item.slug.clone(),
+                    version: item.version.clone(),
+                    filename: item.filename.clone(),
+                    sha1: item.sha1.clone(),
+                })
+                .collect()
+        });
+    for item in vantage_mods::exportable_user_mods(&mods_dir, &managed).map_err(UiError::from)? {
+        mods.push(vantage_bundles::BundleMod {
+            slug: item.slug,
+            version: item.version,
+            filename: item.filename,
+            sha1: item.sha1,
+        });
+    }
     let bundle = vantage_bundles::Bundle {
         schema: vantage_bundles::BUNDLE_SCHEMA,
         name: profile.name,
@@ -2275,18 +2917,7 @@ fn export_bundle(profile_id: String) -> Result<BundleExport, UiError> {
         hud_preset: profile.hud_preset,
         hud,
         preset: preset.as_ref().map(|status| status.preset.clone()),
-        mods: preset.map_or_else(Vec::new, |status| {
-            status
-                .mods
-                .into_iter()
-                .map(|item| vantage_bundles::BundleMod {
-                    slug: item.slug,
-                    version: item.version,
-                    filename: item.filename,
-                    sha1: item.sha1,
-                })
-                .collect()
-        }),
+        mods,
     };
     let (code, json) = vantage_bundles::export(&bundle).map_err(UiError::from)?;
     Ok(BundleExport { code, json })
@@ -2356,6 +2987,7 @@ fn import_bundle(json: String) -> Result<ProfileSummary, UiError> {
         hud_preset,
         renderer,
         last_played: "Never".to_owned(),
+        last_played_at: 0,
         pinned: true,
     };
     services
@@ -2430,6 +3062,7 @@ fn create_profile(
         },
         renderer: RendererPreference::Auto,
         last_played: "Never".to_owned(),
+        last_played_at: 0,
         pinned: true,
     };
     services
@@ -2558,6 +3191,66 @@ fn list_mods(profile_id: String) -> Result<Vec<InstanceMod>, UiError> {
     Ok(mods)
 }
 
+fn set_mod_enabled_inner(
+    services: &Services,
+    profile_id: &str,
+    filename: &str,
+    enabled: bool,
+) -> Result<(), UiError> {
+    let profile = services
+        .store
+        .profile(profile_id)
+        .map_err(|err| HostError::Storage(err.to_string()))?;
+    if !is_plain_file_name(filename) || !filename.to_ascii_lowercase().ends_with(".jar") {
+        return Err(HostError::InvalidInput("mod filename".to_owned()).into());
+    }
+    let mods_dir = mods_dir_for(services, &profile);
+    let managed = vantage_mods::preset_status(&mods_dir)
+        .ok()
+        .flatten()
+        .is_some_and(|preset| preset.mods.iter().any(|item| item.filename == filename));
+    if managed {
+        return Err(HostError::InvalidInput(
+            "this mod is managed by a Vantage preset; change or remove the preset instead"
+                .to_owned(),
+        )
+        .into());
+    }
+    let enabled_path = mods_dir.join(filename);
+    let disabled_dir = mods_dir.with_file_name("mods-disabled");
+    let disabled_path = disabled_dir.join(filename);
+    let (source, dest) = if enabled {
+        (disabled_path, enabled_path)
+    } else {
+        (enabled_path, disabled_path)
+    };
+    if !source.is_file() {
+        let state = if enabled { "disabled" } else { "enabled" };
+        return Err(HostError::InvalidInput(format!("mod is not {state}")).into());
+    }
+    if dest.exists() {
+        return Err(HostError::InvalidInput(
+            "another mod with that filename already exists in the destination folder".to_owned(),
+        )
+        .into());
+    }
+    if let Some(parent) = dest.parent() {
+        std::fs::create_dir_all(parent).map_err(|err| HostError::Storage(err.to_string()))?;
+    }
+    std::fs::rename(&source, &dest).map_err(|err| HostError::Storage(err.to_string()))?;
+    Ok(())
+}
+
+/// Moves an unmanaged mod jar between `mods/` and `mods-disabled/`.
+#[tauri::command]
+fn set_mod_enabled(profile_id: String, filename: String, enabled: bool) -> Result<(), UiError> {
+    if RUNNING.load(Ordering::SeqCst) {
+        return Err(HostError::AlreadyRunning.into());
+    }
+    let services = services()?;
+    set_mod_enabled_inner(services, &profile_id, &filename, enabled)
+}
+
 fn read_mod_dir(
     path: &std::path::Path,
     enabled: bool,
@@ -2646,6 +3339,7 @@ fn preview_profile(id: String) -> vantage_store::StoredProfile {
         hud_preset: "Minimal PvP".to_owned(),
         renderer: RendererPreference::Auto,
         last_played: "Never".to_owned(),
+        last_played_at: 0,
         pinned: true,
     }
 }
@@ -2680,6 +3374,7 @@ fn preflight_draft(
         hud_preset: "Clean".to_owned(),
         renderer: RendererPreference::Auto,
         last_played: "Never".to_owned(),
+        last_played_at: 0,
         pinned: true,
     };
     preflight_for(&profile, None, mod_count)
@@ -3098,6 +3793,122 @@ async fn launch_profile(profile_id: String) -> Result<ProfileSummary, UiError> {
     result
 }
 
+fn benchmark_worlds_dir() -> Option<std::path::PathBuf> {
+    if let Some(app) = APP.get()
+        && let Ok(dir) = app.path().resource_dir()
+    {
+        for candidate in [
+            dir.join("resources").join("benchmark-worlds"),
+            dir.join("benchmark-worlds"),
+        ] {
+            if candidate.is_dir() {
+                return Some(candidate);
+            }
+        }
+    }
+    let source = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("resources")
+        .join("benchmark-worlds");
+    source.is_dir().then_some(source)
+}
+
+/// Captures a rollback snapshot, optionally installs a fresh official benchmark
+/// world, marks the next launch as a benchmark trial, and launches normally.
+#[tauri::command]
+async fn launch_benchmark(
+    profile_id: String,
+    label: String,
+    scene_id: Option<String>,
+) -> Result<ProfileSummary, UiError> {
+    let label = normalize_benchmark_label(&label)?;
+    if RUNNING.load(Ordering::SeqCst) {
+        return Err(HostError::AlreadyRunning.into());
+    }
+    let services = services()?;
+    let profile = profile_for_edit(services, &profile_id)?;
+    let scene = match scene_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    {
+        Some(id) => {
+            let scene = vantage_launch::benchmark_scene(id)
+                .ok_or_else(|| HostError::InvalidInput("unknown benchmark scene".to_owned()))?;
+            if profile.mc_version != scene.world_version {
+                return Err(HostError::InvalidInput(format!(
+                    "official benchmark world requires Minecraft {} (profile is {})",
+                    scene.world_version, profile.mc_version
+                ))
+                .into());
+            }
+            Some(scene)
+        }
+        None => None,
+    };
+    if let Some(scene) = scene {
+        let worlds_dir = benchmark_worlds_dir().ok_or_else(|| {
+            HostError::Storage("official benchmark world resources are missing".to_owned())
+        })?;
+        let game_dir = services.paths.instances_dir().join(&profile.id);
+        vantage_launch::install_benchmark_world(&worlds_dir, &game_dir, scene.id)
+            .map_err(UiError::from)?;
+    }
+    let snapshot =
+        capture_profile_snapshot(services, &profile, &format!("Before benchmark: {label}"))?;
+    let era = ease_era(&profile.mc_version);
+    let pending = PendingBenchmark {
+        profile_id: profile.id.clone(),
+        label,
+        scene_id: scene.map(|scene| scene.id.to_owned()),
+        scene_name: scene.map(|scene| scene.name.to_owned()),
+        snapshot_id: Some(snapshot.id),
+        mc_version: profile.mc_version.clone(),
+        loader: profile.loader,
+        renderer: profile.renderer,
+        java_major: profile_java_major(profile.loader, &profile.mc_version, era),
+        mod_count: summary_from(&profile).mod_count,
+    };
+    if let Ok(mut guard) = PENDING_BENCHMARK.lock() {
+        *guard = Some(pending);
+    }
+    let result = launch_profile(profile_id).await;
+    if result.is_err() {
+        clear_pending_benchmark_for(&profile.id);
+    }
+    result
+}
+
+fn clear_pending_benchmark_for(profile_id: &str) {
+    if let Ok(mut guard) = PENDING_BENCHMARK.lock()
+        && guard
+            .as_ref()
+            .is_some_and(|pending| pending.profile_id == profile_id)
+    {
+        *guard = None;
+    }
+}
+
+fn update_pending_benchmark_context(
+    profile: &vantage_store::StoredProfile,
+    renderer: RendererPreference,
+    mod_count: u32,
+) {
+    if let Ok(mut guard) = PENDING_BENCHMARK.lock()
+        && let Some(pending) = guard.as_mut()
+        && pending.profile_id == profile.id
+    {
+        pending.renderer = renderer;
+        pending.mod_count = mod_count;
+        pending.mc_version.clone_from(&profile.mc_version);
+        pending.loader = profile.loader;
+        pending.java_major = profile_java_major(
+            profile.loader,
+            &profile.mc_version,
+            ease_era(&profile.mc_version),
+        );
+    }
+}
+
 /// Resolves an active stored account into launch arguments (refreshing MSA tokens when needed).
 async fn account_for_launch(
     account: &vantage_store::StoredAccount,
@@ -3225,6 +4036,29 @@ async fn launch_inner(profile_id: String) -> Result<ProfileSummary, UiError> {
     if let Ok(mut guard) = HUD_NONCE.lock() {
         *guard = Some(hud_nonce.clone());
     }
+    let benchmark_active = PENDING_BENCHMARK.lock().is_ok_and(|guard| {
+        guard
+            .as_ref()
+            .is_some_and(|pending| pending.profile_id == profile.id)
+    });
+    let (benchmark_camera, quick_play_world) = PENDING_BENCHMARK
+        .lock()
+        .ok()
+        .and_then(|guard| {
+            guard
+                .as_ref()
+                .filter(|pending| pending.profile_id == profile.id)
+                .map(|pending| {
+                    (
+                        pending.scene_id.clone(),
+                        pending
+                            .scene_id
+                            .as_ref()
+                            .map(|_| vantage_launch::BENCHMARK_WORLD_FOLDER),
+                    )
+                })
+        })
+        .unwrap_or((None, None));
     let prepared = vantage_launch::prepare(
         &services.downloader,
         &services.paths,
@@ -3241,6 +4075,9 @@ async fn launch_inner(profile_id: String) -> Result<ProfileSummary, UiError> {
             hud_lib: hud_lib.as_deref(),
             hud_layout: Some(hud_layout_path.as_path()),
             hud_nonce: Some(hud_nonce.as_str()),
+            quick_play_world,
+            benchmark: benchmark_active,
+            benchmark_camera: benchmark_camera.as_deref(),
         },
         &move |progress: vantage_launch::Progress| {
             let _ = progress_app.emit(
@@ -3267,7 +4104,13 @@ async fn launch_inner(profile_id: String) -> Result<ProfileSummary, UiError> {
         install_preset_configs(&game_dir);
     }
 
+    update_pending_benchmark_context(
+        &profile,
+        prepared.renderer.renderer,
+        summary_from(&profile).mod_count,
+    );
     spawn_game(&app, &profile, prepared)?;
+    let _ = services.store.touch_profile(&profile.id, "just now");
     Ok(summary_from(&profile))
 }
 
@@ -3315,6 +4158,21 @@ fn record_session_stats(services: &Services, profile_id: &str, exit_code: i32) {
             peak_fps: stats.peak_fps,
             exit_code,
         });
+    let pending = PENDING_BENCHMARK.lock().ok().and_then(|mut guard| {
+        if guard
+            .as_ref()
+            .is_some_and(|pending| pending.profile_id == profile_id)
+        {
+            guard.take()
+        } else {
+            None
+        }
+    });
+    if let Some(pending) = pending
+        && stats.benchmark_complete != Some(false)
+    {
+        record_benchmark_run(services, &pending, &stats, finished_at, exit_code);
+    }
     for server in &stats.servers {
         let Some(host) = sanitize_server_host(&server.host) else {
             continue;
@@ -3324,6 +4182,39 @@ fn record_session_stats(services: &Services, profile_id: &str, exit_code: i32) {
                 .store
                 .insert_server_playtime(profile_id, finished_at, &host, server.seconds);
     }
+}
+
+fn record_benchmark_run(
+    services: &Services,
+    pending: &PendingBenchmark,
+    stats: &AgentStats,
+    finished_at: i64,
+    exit_code: i32,
+) {
+    let run = vantage_store::BenchmarkRun {
+        id: 0,
+        profile_id: pending.profile_id.clone(),
+        label: pending.label.clone(),
+        scene_id: pending.scene_id.clone(),
+        scene_name: pending.scene_name.clone(),
+        finished_at,
+        mc_version: pending.mc_version.clone(),
+        loader: pending.loader,
+        renderer: pending.renderer,
+        java_major: pending.java_major,
+        mod_count: pending.mod_count,
+        snapshot_id: pending.snapshot_id.map(i64::from),
+        seconds: stats.seconds,
+        frames: stats.frames,
+        avg_fps: stats.avg_fps,
+        p1_low_fps: stats.p1_low_fps,
+        peak_fps: stats.peak_fps,
+        p95_frame_ms: stats.p95_frame_ms,
+        p99_frame_ms: stats.p99_frame_ms,
+        slow_frame_pct: stats.slow_frame_pct,
+        exit_code,
+    };
+    let _ = services.store.insert_benchmark_run(&run);
 }
 
 fn sanitize_server_host(host: &str) -> Option<String> {
@@ -3347,14 +4238,19 @@ fn spawn_game(
 ) -> Result<(), UiError> {
     gpu_pref::ensure_high_performance(&prepared.spec.java);
     let mut command = Command::new(&prepared.spec.java);
-    // Temporary: keep Minecraft launches silent via OpenAL Soft's null backend.
-    command.env("ALSOFT_DRIVERS", "null");
     command
         .args(&prepared.spec.args)
         .current_dir(&prepared.spec.cwd)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
+    // OpenAL Soft honours ALSOFT_DRIVERS. A stale `null` value from the
+    // environment makes Minecraft log "OpenAL initialized on device No Output"
+    // and start completely silent, so never pass that value to the game.
+    if std::env::var("ALSOFT_DRIVERS").is_ok_and(|value| value.trim().eq_ignore_ascii_case("null"))
+    {
+        command.env_remove("ALSOFT_DRIVERS");
+    }
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -3435,6 +4331,7 @@ fn spawn_game(
         // screen reload triggered by `exited` already includes this session.
         if let Some(services) = SERVICES.get() {
             record_session_stats(services, &wait_profile, code);
+            clear_pending_benchmark_for(&wait_profile);
             let _ = services.store.touch_profile(&wait_profile, "just now");
         }
         RUNNING.store(false, Ordering::SeqCst);
@@ -3473,10 +4370,13 @@ fn spawn_log_reader<R: Read + Send + 'static>(
     watch_server: bool,
 ) -> thread::JoinHandle<()> {
     thread::spawn(move || {
-        for line in BufReader::new(reader).lines().map_while(Result::ok) {
-            if watch_server && let Some(host) = parse_connecting_host(&line) {
+        for raw_line in BufReader::new(reader).lines().map_while(Result::ok) {
+            if watch_server && let Some(host) = parse_connecting_host(&raw_line) {
                 handle_server_auto_profile(&app, &host);
             }
+            // Scrub credentials, usernames and home paths before the line enters
+            // in-memory logs, Crash Doctor input or the UI event stream.
+            let line = vantage_core::redact(&raw_line);
             if let Ok(mut guard) = log.lock() {
                 guard.push_str(&line);
                 guard.push('\n');
@@ -3546,14 +4446,21 @@ pub fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
     tauri_specta::Builder::<tauri::Wry>::new()
         .commands(tauri_specta::collect_commands![
             app_info,
+            app_settings,
+            set_reduce_motion,
             list_accounts,
             account_skin,
+            account_textures,
+            upload_account_skin,
+            reset_account_skin,
+            set_account_cape,
             start_microsoft_login,
             poll_microsoft_login,
             create_offline_account,
             select_account,
             list_profiles,
             list_versions,
+            refresh_versions,
             install_version,
             recent_logs,
             create_snapshot,
@@ -3564,6 +4471,8 @@ pub fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             apply_crash_fix,
             last_session_stats,
             playtime_stats,
+            benchmark_state,
+            launch_benchmark,
             scan_local_worlds,
             renderer_status,
             performance_preset_status,
@@ -3579,10 +4488,12 @@ pub fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             delete_profile,
             uninstall_profile,
             list_mods,
+            set_mod_enabled,
             open_snapshots_folder,
             verify_java,
             preflight,
             preflight_draft,
+            resolve_mod_dependencies,
             crash_signatures,
             analyze_log,
             redact_log,
@@ -3710,6 +4621,33 @@ mod tests {
     }
 
     #[test]
+    fn manifest_cache_round_trips_locally() {
+        let root =
+            std::env::temp_dir().join(format!("vantage-manifest-cache-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let services = test_services(&root);
+        let manifest = vantage_versions::VersionManifest {
+            versions: vec![vantage_versions::ManifestVersion {
+                id: "1.8.9".to_owned(),
+                kind: "release".to_owned(),
+                url: "https://example.invalid/1.8.9.json".to_owned(),
+                released: "2015-12-03T10:00:00+00:00".to_owned(),
+            }],
+        };
+        ok_or_panic(write_cached_manifest(&services, &manifest));
+        let cached = read_cached_manifest(&services)
+            .unwrap_or_else(|| panic!("cached manifest should parse"));
+        assert_eq!(cached.versions.len(), 1);
+        assert_eq!(cached.versions[0].id, "1.8.9");
+        let rows = version_rows_from_manifest(&services, &cached);
+        assert!(
+            rows.iter()
+                .any(|row| row.id == "1.8.9" && row.released == "2015-12-03")
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
     fn preflight_matches_era_rules() {
         let legacy = preflight_for(
             &test_profile_with("p", "1.8.9", LoaderKind::VantageCore, 2),
@@ -3778,6 +4716,7 @@ mod tests {
                 kind: vantage_mods::ModIssueKind::MissingDependency,
                 dependent: "sodium-extra.jar".to_owned(),
                 other: "cloth-config".to_owned(),
+                requirement: None,
                 message: "Sodium Extra (sodium-extra) requires cloth-config (not installed)"
                     .to_owned(),
             }],
@@ -3877,6 +4816,7 @@ mod tests {
             hud_preset: "Clean".to_owned(),
             renderer: RendererPreference::Auto,
             last_played: "Never".to_owned(),
+            last_played_at: 0,
             pinned: true,
         }
     }
@@ -3919,6 +4859,68 @@ mod tests {
         assert!(instance.join("mods-disabled").join("conflict.jar").exists());
         assert_eq!(ok_or_panic(services.snapshots.list("p1")).len(), 1);
         assert!(result.message.contains("conflict.jar"));
+
+        drop(services);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn crash_fix_switches_opengl_failure_to_vulkan_when_available() {
+        let root =
+            std::env::temp_dir().join(format!("vantage-crash-vulkan-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let services = test_services(&root);
+        ok_or_panic(services.store.insert_profile(&test_profile("p1", 4)));
+        let result = apply_crash_fix_inner(&services, "p1", "opengl-unsupported", None);
+        if vantage_mods::vulkan_supported("1.21.4", LoaderKind::Fabric)
+            && vantage_mods::vulkan_runtime_available()
+        {
+            let result = ok_or_panic(result);
+            assert_eq!(
+                ok_or_panic(services.store.profile("p1")).renderer,
+                RendererPreference::Vulkan
+            );
+            assert_eq!(ok_or_panic(services.snapshots.list("p1")).len(), 1);
+            assert!(result.message.contains("Vulkan"));
+            assert!(apply_crash_fix_inner(&services, "p1", "opengl-unsupported", None).is_err());
+        } else {
+            assert!(result.is_err());
+        }
+        drop(services);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn mod_toggle_moves_unmanaged_jars_only() {
+        let root = std::env::temp_dir().join(format!("vantage-mod-toggle-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let services = test_services(&root);
+        ok_or_panic(services.store.insert_profile(&test_profile("p1", 4)));
+        let instance = services.paths.instances_dir().join("p1");
+        let mods = instance.join("mods");
+        ok_or_panic(std::fs::create_dir_all(&mods));
+        ok_or_panic(std::fs::write(mods.join("custom.jar"), b"jar"));
+        ok_or_panic(std::fs::write(mods.join("managed.jar"), b"jar"));
+        ok_or_panic(vantage_mods::write_owned(
+            &mods,
+            Some("performance"),
+            &[vantage_mods::PresetMod {
+                slug: "managed".to_owned(),
+                version: "1".to_owned(),
+                filename: "managed.jar".to_owned(),
+                sha1: "a".repeat(40),
+            }],
+        ));
+
+        assert!(set_mod_enabled_inner(&services, "p1", "managed.jar", false).is_err());
+        assert!(set_mod_enabled_inner(&services, "p1", "../custom.jar", false).is_err());
+        ok_or_panic(set_mod_enabled_inner(&services, "p1", "custom.jar", false));
+        assert!(!mods.join("custom.jar").exists());
+        assert!(instance.join("mods-disabled").join("custom.jar").exists());
+        assert!(set_mod_enabled_inner(&services, "p1", "custom.jar", false).is_err());
+        ok_or_panic(set_mod_enabled_inner(&services, "p1", "custom.jar", true));
+        assert!(mods.join("custom.jar").exists());
+        assert!(!instance.join("mods-disabled").join("custom.jar").exists());
 
         drop(services);
         let _ = std::fs::remove_dir_all(&root);
@@ -4063,6 +5065,64 @@ mod tests {
             sanitize_server_host("  Example.COM "),
             Some("example.com".to_owned())
         );
+
+        drop(services);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn benchmark_labels_and_recorded_runs_are_validated() {
+        assert!(normalize_benchmark_label("  Sodium OpenGL  ").is_ok());
+        assert_eq!(
+            normalize_benchmark_label("  Sodium OpenGL  ").unwrap_or_default(),
+            "Sodium OpenGL"
+        );
+        assert!(normalize_benchmark_label("").is_err());
+        assert!(normalize_benchmark_label("line\nbreak").is_err());
+
+        let root = std::env::temp_dir().join(format!("vantage-benchmark-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let services = test_services(&root);
+        let pending = PendingBenchmark {
+            profile_id: "smp-1214".to_owned(),
+            label: "Polydium Vulkan".to_owned(),
+            scene_id: Some("village".to_owned()),
+            scene_name: Some("Plains Village".to_owned()),
+            snapshot_id: Some(7),
+            mc_version: "1.21.11".to_owned(),
+            loader: LoaderKind::Fabric,
+            renderer: RendererPreference::Opengl,
+            java_major: 25,
+            mod_count: 14,
+        };
+        let stats = AgentStats {
+            frames: 21_600,
+            seconds: 90.0,
+            avg_fps: 240.0,
+            p1_low_fps: 150.0,
+            peak_fps: 380.0,
+            p95_frame_ms: Some(9.4),
+            p99_frame_ms: Some(12.8),
+            slow_frame_pct: Some(0.7),
+            benchmark_complete: Some(true),
+            servers: Vec::new(),
+        };
+        record_benchmark_run(&services, &pending, &stats, 1_700_000_000, 0);
+        let runs = ok_or_panic(services.store.list_benchmark_runs());
+        assert_eq!(runs.len(), 1);
+        assert_eq!(runs[0].label, "Polydium Vulkan");
+        assert_eq!(runs[0].scene_id.as_deref(), Some("village"));
+        assert_eq!(runs[0].scene_name.as_deref(), Some("Plains Village"));
+        assert_eq!(runs[0].snapshot_id, Some(7));
+        assert_eq!(runs[0].loader, LoaderKind::Fabric);
+        assert_eq!(runs[0].java_major, 25);
+        assert_eq!(runs[0].mod_count, 14);
+        assert_eq!(runs[0].p95_frame_ms, Some(9.4));
+        assert_eq!(runs[0].p99_frame_ms, Some(12.8));
+        assert_eq!(runs[0].slow_frame_pct, Some(0.7));
+        let dto = benchmark_run_dto(runs[0].clone(), "Performance 1.21.11 Fabric");
+        assert_eq!(dto.profile_name, "Performance 1.21.11 Fabric");
+        assert_eq!(dto.snapshot_id, Some(7));
 
         drop(services);
         let _ = std::fs::remove_dir_all(&root);

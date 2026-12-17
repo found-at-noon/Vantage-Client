@@ -1,14 +1,25 @@
 import { commands, events } from "./bindings.generated";
 import * as fx from "./fixtures";
+import {
+  DEMO_CAPE_TEXTURE,
+  DEMO_CAPE_TEXTURE_ALT,
+  DEMO_SKIN_TEXTURE,
+} from "./previewAssets";
 import type {
   AccountSummary,
+  AccountTextures,
   AppInfo,
+  AppSettings,
   AutoProfileEvent,
   AutoProfileRule,
   AutoProfilesState,
+  BenchmarkRun,
+  BenchmarkScene,
+  BenchmarkState,
   BundleExport,
   CrashFixResult,
   CrashSignature,
+  DependencyResolveResult,
   DeviceCodeInfo,
   DownloadProgress,
   GameDiagnosis,
@@ -61,6 +72,98 @@ function simulateInstall(onProgress?: (progress: DownloadProgress) => void): Pro
   });
 }
 
+const mockBenchmarkSceneBases = [
+  {
+    id: "village",
+    name: "Plains Village",
+    tagline: "Natural plains village",
+    detail: "A naturally generated plains village with villagers, cats, an iron golem and livestock.",
+  },
+  {
+    id: "reef",
+    name: "Coral Reef",
+    tagline: "Natural coral reef",
+    detail: "A naturally generated warm-ocean coral reef with coral gardens, sea pickles, kelp and seagrass.",
+  },
+  {
+    id: "cherry",
+    name: "Cherry Grove",
+    tagline: "Natural cherry grove",
+    detail: "A naturally generated cherry grove with blossom canopy, pink petals and hillside terrain.",
+  },
+  {
+    id: "meadow",
+    name: "Flower Meadow",
+    tagline: "Natural flower meadow",
+    detail: "A naturally generated flower meadow with flowers, grasses, trees and grazing animals.",
+  },
+];
+
+const mockBenchmarkVersions = [
+  { version: "1.21.11", suffix: "" },
+  { version: "1.21.4", suffix: "-1214" },
+  { version: "1.20.4", suffix: "-1204" },
+];
+
+const mockBenchmarkScenes: BenchmarkScene[] = mockBenchmarkVersions.flatMap(({ version, suffix }) =>
+  mockBenchmarkSceneBases.map((scene) => ({
+    id: `${scene.id}${suffix}`,
+    name: scene.name,
+    tagline: scene.tagline,
+    detail: scene.detail,
+    worldVersion: version,
+  })),
+);
+
+function mockBenchmarkRun(
+  id: number,
+  profileId: string,
+  label: string,
+  finishedAt: number,
+  avgFps: number,
+  p1LowFps: number,
+  p95FrameMs: number,
+  slowFramePct: number,
+  sceneId: string | null = "village",
+): BenchmarkRun {
+  const profile = fx.profiles.find((item) => item.id === profileId) ?? fx.profiles[0];
+  const scene = mockBenchmarkScenes.find((item) => item.id === sceneId) ?? null;
+  return {
+    id,
+    profileId,
+    profileName: profile.name,
+    label,
+    sceneId: scene?.id ?? null,
+    sceneName: scene?.name ?? null,
+    finishedAt,
+    mcVersion: profile.mcVersion,
+    loader: profile.loader,
+    renderer: profile.renderer,
+    javaMajor: profile.javaMajor,
+    modCount: profile.modCount,
+    snapshotId: id,
+    seconds: 90,
+    frames: Math.round(avgFps * 90),
+    avgFps,
+    p1LowFps,
+    peakFps: Math.round(avgFps * 1.55),
+    p95FrameMs,
+    p99FrameMs: p95FrameMs * 1.32,
+    slowFramePct,
+    exitCode: 0,
+  };
+}
+
+const now = Math.floor(Date.now() / 1000);
+let mockBenchmarkRuns: BenchmarkRun[] = [
+  mockBenchmarkRun(6, "smp-1214", "Polydium Vulkan", now - 5400, 246.4, 151.8, 9.4, 0.72),
+  mockBenchmarkRun(5, "smp-1214", "Polydium Vulkan", now - 7200, 239.1, 147.2, 10.1, 0.81),
+  mockBenchmarkRun(4, "smp-1214", "Polydium Vulkan", now - 9000, 243.7, 149.6, 9.8, 0.76),
+  mockBenchmarkRun(3, "smp-1214", "OpenGL baseline", now - 14400, 201.3, 142.9, 11.8, 1.14),
+  mockBenchmarkRun(2, "smp-1214", "OpenGL baseline", now - 16200, 198.8, 140.6, 12.2, 1.20),
+  mockBenchmarkRun(1, "smp-1214", "OpenGL baseline", now - 18000, 203.5, 144.1, 11.5, 1.08),
+];
+
 let mockSnapshots: SnapshotSummary[] = [
   {
     id: 2,
@@ -81,10 +184,60 @@ let mockSnapshots: SnapshotSummary[] = [
 export const api = {
   appInfo: () => live<AppInfo>(() => commands.appInfo(), () => fx.appInfo),
 
+  appSettings: () =>
+    live<AppSettings>(() => commands.appSettings(), () => ({ reduceMotion: false })),
+
+  setReduceMotion: (enabled: boolean) =>
+    live<null>(
+      () => commands.setReduceMotion(enabled),
+      () => null,
+    ),
+
   accounts: () => live<AccountSummary[]>(() => commands.listAccounts(), () => fx.accounts),
 
   accountSkin: (uuid: string) =>
     live<string | null>(() => commands.accountSkin(uuid), () => null),
+
+  accountTextures: (uuid: string) =>
+    live<AccountTextures>(
+      () => commands.accountTextures(uuid),
+      () => ({
+        skins: [
+          {
+            id: "preview-skin",
+            active: true,
+            variant: "classic",
+            preview: DEMO_SKIN_TEXTURE,
+          },
+        ],
+        capes: [
+          {
+            id: "preview-migrator",
+            alias: "Migrator Cape",
+            active: true,
+            preview: DEMO_CAPE_TEXTURE,
+          },
+          {
+            id: "preview-vanilla",
+            alias: "Vanilla Cape",
+            active: false,
+            preview: DEMO_CAPE_TEXTURE_ALT,
+          },
+        ],
+      }),
+    ),
+
+  uploadAccountSkin: (uuid: string, png: Uint8Array, variant: string) =>
+    live<string | null>(
+      () => commands.uploadAccountSkin(uuid, Array.from(png), variant),
+      () => null,
+    ),
+
+  resetAccountSkin: (uuid: string) =>
+    live<null>(() => commands.resetAccountSkin(uuid), () => null),
+
+  setAccountCape: (uuid: string, capeId: string | null) =>
+    live<null>(() => commands.setAccountCape(uuid, capeId), () => null),
 
   startMicrosoftLogin: () =>
     live<DeviceCodeInfo>(
@@ -133,6 +286,9 @@ export const api = {
 
   versions: () => live<VersionRow[]>(() => commands.listVersions(), () => fx.versions),
 
+  refreshVersions: () =>
+    live<VersionRow[]>(() => commands.refreshVersions(), () => fx.versions),
+
   preflight: (profileId: string) =>
     live<PreflightReport>(
       () => commands.preflight(profileId),
@@ -150,6 +306,29 @@ export const api = {
       () => fx.preflight(mcVersion, ramGb, modCount, loader),
     ),
 
+  resolveModDependencies: (profileId: string) =>
+    live<DependencyResolveResult>(
+      () => commands.resolveModDependencies(profileId),
+      () => ({
+        installed: ["cloth-config 15.0.0 (cloth-config-15.0.0.jar)"],
+        remainingIssues: [],
+        message:
+          "Resolved missing dependencies: cloth-config 15.0.0 (cloth-config-15.0.0.jar) · snapshot #43 saved",
+      }),
+    ),
+
+  setModEnabled: (profileId: string, filename: string, enabled: boolean) =>
+    live<null>(
+      () => commands.setModEnabled(profileId, filename, enabled),
+      () => {
+        const profile = fx.profiles.find((item) => item.id === profileId);
+        if (profile) {
+          profile.modCount = Math.max(0, profile.modCount + (enabled ? 1 : -1));
+        }
+        return null;
+      },
+    ),
+
   crashSignatures: () =>
     live<CrashSignature[]>(() => commands.crashSignatures(), () => fx.crashSignatures),
 
@@ -164,6 +343,41 @@ export const api = {
 
   playtimeStats: () =>
     live<PlaytimeStats>(() => commands.playtimeStats(), () => fx.playtimeStats),
+
+  benchmarkState: () =>
+    live<BenchmarkState>(() => commands.benchmarkState(), () => ({
+      runs: mockBenchmarkRuns.map((run) => ({ ...run })),
+      pending: null,
+      scenes: mockBenchmarkScenes.map((scene) => ({ ...scene })),
+      warmupSeconds: 10,
+      windowSeconds: 90,
+    })),
+
+  launchBenchmark: (profileId: string, label: string, sceneId: string | null) =>
+    live<ProfileSummary>(
+      () => commands.launchBenchmark(profileId, label, sceneId),
+      () => {
+        const profile = fx.profiles.find((item) => item.id === profileId);
+        if (!profile) throw new Error(`unknown profile ${profileId}`);
+        const id =
+          mockBenchmarkRuns.reduce((highest, run) => Math.max(highest, run.id), 0) + 1;
+        mockBenchmarkRuns = [
+          mockBenchmarkRun(
+            id,
+            profileId,
+            label,
+            Math.floor(Date.now() / 1000),
+            215.2,
+            146.3,
+            11.0,
+            0.98,
+            sceneId,
+          ),
+          ...mockBenchmarkRuns,
+        ];
+        return profile;
+      },
+    ),
 
   scanLocalWorlds: () =>
     live<LocalWorldScan>(() => commands.scanLocalWorlds(), () => fx.localWorldScan),
@@ -243,6 +457,17 @@ export const api = {
           const profile = fx.profiles.find((item) => item.id === profileId);
           if (profile) profile.ramGb = Math.min(16, Math.max(6, profile.ramGb + 2));
           return { message: "Allocated RAM raised · snapshot saved", snapshot };
+        }
+        if (signatureId === "missing-dependency") {
+          return {
+            message: "Resolved missing mods: cloth-config 15.0.0 · snapshot saved",
+            snapshot,
+          };
+        }
+        if (signatureId === "opengl-unsupported") {
+          const profile = fx.profiles.find((item) => item.id === profileId);
+          if (profile) profile.renderer = "vulkan";
+          return { message: "Switched renderer to Vulkan · snapshot saved", snapshot };
         }
         return { message: `Disabled ${modFile ?? "mod"} · snapshot saved`, snapshot };
       },
@@ -349,6 +574,7 @@ export const api = {
           profile.installed = false;
           profile.modCount = 0;
           profile.lastPlayed = "Never";
+          profile.lastPlayedAt = 0;
         }
         return null;
       },
@@ -467,7 +693,9 @@ export const api = {
     live<ProfileSummary>(() => commands.launchProfile(profileId), () => {
       const profile = fx.profiles.find((item) => item.id === profileId);
       if (!profile) throw new Error(`unknown profile ${profileId}`);
-      return profile;
+      profile.lastPlayed = "just now";
+      profile.lastPlayedAt = Math.floor(Date.now() / 1000);
+      return { ...profile };
     }),
 };
 

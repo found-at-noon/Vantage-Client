@@ -60,6 +60,9 @@ pub const VANTAGE_CONFIG_SLUG: &str = "vantage-config";
 pub const VANTAGE_CONFIG_FILENAME: &str = "vantage-config.jar";
 const VANTAGE_CONFIG_VERSION: &str = "1.11.3";
 const WINDOWS_PRIORITY_SLUG: &str = "windows-priority-boost";
+/// Marker slug prefix for user-installed bundle jars that are re-resolved by
+/// their Modrinth SHA-1 file hash instead of a project slug/version pair.
+pub const SHA1_SLUG_PREFIX: &str = "sha1-";
 
 /// Modrinth projects installed by the Ornithe/Argentum preset.
 pub const ARGENTUM_SLUGS: &[&str] = &["osl", "argentum", "pylon"];
@@ -87,6 +90,27 @@ pub enum Error {
         mc_version: String,
         loader: LoaderKind,
     },
+    #[error(
+        "{project} has no build matching {constraint} for Minecraft {mc_version} on {loader:?}"
+    )]
+    NoCompatibleBuild {
+        project: String,
+        constraint: String,
+        mc_version: String,
+        loader: LoaderKind,
+    },
+    #[error("no Modrinth project found for required dependency '{0}'")]
+    NoProject(String),
+    #[error("unsafe Modrinth project reference: {0}")]
+    UnsafeProject(String),
+    #[error("dependency resolution is not available for {0:?} profiles")]
+    DependencyUnsupported(LoaderKind),
+    #[error("invalid SHA-1 hash: {0}")]
+    InvalidHash(String),
+    #[error("no Modrinth file matches SHA-1 {0}; copy this jar to the other PC manually")]
+    HashNotFound(String),
+    #[error("cannot replace managed dependency {project}: {filename} belongs to the active preset")]
+    ManagedDependency { project: String, filename: String },
     #[error("preset manifest has no mods")]
     EmptyPreset,
     #[error("VulkanMod is not available for this version or loader")]
@@ -181,6 +205,35 @@ struct ModrinthFile {
 struct ModrinthHashes {
     #[serde(default)]
     sha1: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct ModrinthSearchResponse {
+    #[serde(default)]
+    hits: Vec<ModrinthSearchHit>,
+}
+
+#[derive(Deserialize)]
+struct ModrinthSearchHit {
+    project_id: String,
+    slug: String,
+    title: String,
+}
+
+/// A dependency or compatibility jar downloaded while resolving mod metadata.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ResolvedDependency {
+    pub id: String,
+    pub version: String,
+    pub filename: String,
+    pub sha1: String,
+}
+
+/// Result of resolving missing required mod dependencies from Modrinth.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DependencyResolution {
+    pub installed: Vec<ResolvedDependency>,
+    pub remaining_issues: Vec<ModIssue>,
 }
 
 /// True when `VulkanMod` publishes builds for this Minecraft version and loader.
@@ -309,21 +362,136 @@ pub async fn latest_vulkan(
     Ok(build)
 }
 
+fn modrinth_loader_key(loader: LoaderKind) -> Option<&'static str> {
+    match loader {
+        LoaderKind::Fabric => Some("fabric"),
+        LoaderKind::Quilt => Some("quilt"),
+        LoaderKind::Ornithe => Some("ornithe"),
+        LoaderKind::Forge => Some("forge"),
+        LoaderKind::NeoForge => Some("neoforge"),
+        LoaderKind::Vanilla | LoaderKind::VantageCore => None,
+    }
+}
+
+fn is_safe_project_ref(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 64
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
+}
+
+fn exact_project_hit<'a>(
+    hits: &'a [ModrinthSearchHit],
+    query: &str,
+) -> Option<&'a ModrinthSearchHit> {
+    hits.iter()
+        .find(|hit| hit.slug.eq_ignore_ascii_case(query))
+        .or_else(|| {
+            hits.iter()
+                .find(|hit| hit.project_id.eq_ignore_ascii_case(query))
+        })
+        .or_else(|| {
+            hits.iter()
+                .find(|hit| hit.title.eq_ignore_ascii_case(query))
+        })
+        .or_else(|| {
+            hits.iter().find(|hit| {
+                hit.slug
+                    .to_ascii_lowercase()
+                    .strip_prefix(&query.to_ascii_lowercase())
+                    .is_some_and(|suffix| {
+                        matches!(suffix, "-api" | "-fabric" | "-forge" | "-neoforge")
+                    })
+            })
+        })
+}
+
 async fn project_entries(
     downloader: &vantage_downloader::Downloader,
     slug: &str,
     mc_version: &str,
     loader: LoaderKind,
 ) -> Result<Vec<ModrinthVersion>, Error> {
-    let loader_key = match loader {
-        LoaderKind::Ornithe => "ornithe",
-        LoaderKind::Quilt => "quilt",
-        _ => "fabric",
-    };
+    let loader_key = modrinth_loader_key(loader).ok_or(Error::DependencyUnsupported(loader))?;
+    if !is_safe_project_ref(slug) {
+        return Err(Error::UnsafeProject(slug.to_owned()));
+    }
     let url = format!(
         "{MODRINTH}/project/{slug}/version?game_versions=%5B%22{mc_version}%22%5D&loaders=%5B%22{loader_key}%22%5D"
     );
     Ok(downloader.json(&url).await?)
+}
+
+/// Resolves a Modrinth project for a mod id, falling back to search when the
+/// metadata id is not itself a project slug (common for Forge/NeoForge mods).
+async fn dependency_entries(
+    downloader: &vantage_downloader::Downloader,
+    id: &str,
+    mc_version: &str,
+    loader: LoaderKind,
+) -> Result<(String, Vec<ModrinthVersion>), Error> {
+    let normalized = id.trim().to_ascii_lowercase();
+    if !is_safe_project_ref(&normalized) {
+        return Err(Error::UnsafeProject(id.to_owned()));
+    }
+    // A direct slug hit is authoritative. An empty version list means the
+    // project exists but has no build for this game version/loader pair.
+    if let Ok(entries) = project_entries(downloader, &normalized, mc_version, loader).await {
+        return Ok((normalized, entries));
+    }
+    let url = format!("{MODRINTH}/search?query={normalized}&limit=10");
+    let response: ModrinthSearchResponse = downloader.json(&url).await?;
+    let Some(hit) = exact_project_hit(&response.hits, &normalized) else {
+        return Err(Error::NoProject(id.to_owned()));
+    };
+    let slug = hit.slug.to_ascii_lowercase();
+    if !is_safe_project_ref(&slug) {
+        return Err(Error::UnsafeProject(slug));
+    }
+    let entries = project_entries(downloader, &slug, mc_version, loader).await?;
+    Ok((slug, entries))
+}
+
+async fn dependency_build(
+    downloader: &vantage_downloader::Downloader,
+    id: &str,
+    mc_version: &str,
+    loader: LoaderKind,
+    constraints: &[String],
+) -> Result<ModBuild, Error> {
+    let (project, entries) = dependency_entries(downloader, id, mc_version, loader).await?;
+    let has_compatible_game = entries
+        .iter()
+        .any(|entry| matches_version(entry, mc_version, loader));
+    if !has_compatible_game {
+        return Err(Error::NoBuild {
+            project: id.to_owned(),
+            mc_version: mc_version.to_owned(),
+            loader,
+        });
+    }
+    let selected = entries
+        .into_iter()
+        .filter(|entry| matches_version(entry, mc_version, loader))
+        .find(|entry| {
+            constraints.iter().all(|constraint| {
+                mod_metadata::version_matches(Some(&entry.version_number), constraint)
+            })
+        });
+    let Some(entry) = selected else {
+        return Err(Error::NoCompatibleBuild {
+            project: project.clone(),
+            constraint: constraints.join(" & "),
+            mc_version: mc_version.to_owned(),
+            loader,
+        });
+    };
+    entry_build(id, entry, None).ok_or_else(|| Error::NoBuild {
+        project: id.to_owned(),
+        mc_version: mc_version.to_owned(),
+        loader,
+    })
 }
 
 fn entry_build(slug: &str, entry: ModrinthVersion, filename: Option<&str>) -> Option<ModBuild> {
@@ -344,10 +512,8 @@ fn entry_build(slug: &str, entry: ModrinthVersion, filename: Option<&str>) -> Op
 }
 
 fn matches_version(entry: &ModrinthVersion, mc_version: &str, loader: LoaderKind) -> bool {
-    let loader_key = match loader {
-        LoaderKind::Ornithe => "ornithe",
-        LoaderKind::Quilt => "quilt",
-        _ => "fabric",
+    let Some(loader_key) = modrinth_loader_key(loader) else {
+        return false;
     };
     entry
         .game_versions
@@ -395,8 +561,7 @@ async fn exact_project(
         })
 }
 
-/// Downloads and verifies a build into `<instance>/mods`.
-pub async fn install(
+async fn install_jar(
     downloader: &vantage_downloader::Downloader,
     mods_dir: &Path,
     build: &ModBuild,
@@ -412,9 +577,195 @@ pub async fn install(
     downloader
         .fetch_sha1(&build.url, &build.sha1, &dest)
         .await?;
+    Ok(dest)
+}
+
+/// Downloads and verifies a build into `<instance>/mods`, moving conflicting
+/// `VulkanMod` jars aside so the renderer stack never mixes.
+pub async fn install(
+    downloader: &vantage_downloader::Downloader,
+    mods_dir: &Path,
+    build: &ModBuild,
+) -> Result<PathBuf, Error> {
+    let dest = install_jar(downloader, mods_dir, build).await?;
     remove_other_vulkan_jars(mods_dir, &build.filename)?;
     remove_disabled_vulkan_jars(mods_dir)?;
     Ok(dest)
+}
+
+struct PendingDependency {
+    display: String,
+    constraints: Vec<String>,
+    providers: Vec<String>,
+}
+
+fn unique_disabled_path(disabled_dir: &Path, filename: &str, force_suffix: bool) -> PathBuf {
+    let mut dest = disabled_dir.join(filename);
+    if !force_suffix && !dest.exists() {
+        return dest;
+    }
+    let stem = filename
+        .strip_suffix(".jar")
+        .or_else(|| filename.strip_suffix(".JAR"))
+        .unwrap_or(filename);
+    let mut index = 1_u32;
+    loop {
+        dest = disabled_dir.join(format!("{stem}-disabled-{index}.jar"));
+        if !dest.exists() {
+            return dest;
+        }
+        index = index.saturating_add(1);
+    }
+}
+
+/// Resolves missing required dependencies and incompatible dependency versions
+/// reported by `scan_mods` from Modrinth, respecting declared version ranges.
+///
+/// Resolved jars are downloaded through the launcher's SHA-1-verifying
+/// downloader. Callers take a Time-Machine snapshot before invoking this on a
+/// user profile; replaced user-installed jars are moved to `mods-disabled`.
+#[allow(clippy::too_many_lines)]
+pub async fn resolve_dependency_issues(
+    downloader: &vantage_downloader::Downloader,
+    mods_dir: &Path,
+    mc_version: &str,
+    loader: LoaderKind,
+) -> Result<DependencyResolution, Error> {
+    if modrinth_loader_key(loader).is_none() {
+        return Err(Error::DependencyUnsupported(loader));
+    }
+    let mut installed = Vec::new();
+    let mut attempted = std::collections::BTreeSet::new();
+    for _ in 0..24 {
+        let scan = scan_mods(mods_dir);
+        let mut pending: std::collections::BTreeMap<String, PendingDependency> =
+            std::collections::BTreeMap::new();
+        for issue in &scan.issues {
+            let replace = match issue.kind {
+                ModIssueKind::MissingDependency => false,
+                ModIssueKind::VersionMismatch => true,
+                ModIssueKind::Conflict | ModIssueKind::Duplicate => continue,
+            };
+            let key = issue.other.trim().to_ascii_lowercase();
+            if key.is_empty() || attempted.contains(&key) {
+                continue;
+            }
+            let entry = pending.entry(key).or_insert_with(|| PendingDependency {
+                display: issue.other.trim().to_owned(),
+                constraints: Vec::new(),
+                providers: Vec::new(),
+            });
+            if let Some(requirement) = &issue.requirement
+                && !entry.constraints.contains(requirement)
+            {
+                entry.constraints.push(requirement.clone());
+            }
+            if replace {
+                let wanted = issue.other.trim();
+                for module in &scan.mods {
+                    let matches_id = module.id.eq_ignore_ascii_case(wanted);
+                    let provides = module
+                        .provides
+                        .iter()
+                        .any(|alias| alias.eq_ignore_ascii_case(wanted));
+                    if (matches_id || provides) && !entry.providers.contains(&module.filename) {
+                        entry.providers.push(module.filename.clone());
+                    }
+                }
+            }
+        }
+        if pending.is_empty() {
+            break;
+        }
+        let managed: std::collections::BTreeSet<String> = preset_status(mods_dir)
+            .ok()
+            .flatten()
+            .map_or_else(std::collections::BTreeSet::new, |preset| {
+                preset.mods.into_iter().map(|item| item.filename).collect()
+            });
+        for (key, pending) in pending {
+            attempted.insert(key);
+            let build = dependency_build(
+                downloader,
+                &pending.display,
+                mc_version,
+                loader,
+                &pending.constraints,
+            )
+            .await?;
+            if pending.providers.is_empty() {
+                install_jar(downloader, mods_dir, &build).await?;
+            } else {
+                if let Some(managed_file) = pending
+                    .providers
+                    .iter()
+                    .find(|filename| managed.contains(*filename))
+                {
+                    return Err(Error::ManagedDependency {
+                        project: pending.display,
+                        filename: managed_file.clone(),
+                    });
+                }
+                let staging = mods_dir.parent().map_or_else(
+                    || mods_dir.join(".vantage-staging"),
+                    |parent| parent.join(".vantage").join("mod-staging"),
+                );
+                install_jar(downloader, &staging, &build).await?;
+                let disabled = disabled_dir(mods_dir);
+                std::fs::create_dir_all(&disabled).map_err(|source| Error::Io {
+                    path: disabled.display().to_string(),
+                    source,
+                })?;
+                for filename in &pending.providers {
+                    let source = mods_dir.join(filename);
+                    if !source.is_file() {
+                        continue;
+                    }
+                    let dest =
+                        unique_disabled_path(&disabled, filename, filename == &build.filename);
+                    std::fs::rename(&source, &dest).map_err(|source| Error::Io {
+                        path: dest.display().to_string(),
+                        source,
+                    })?;
+                }
+                std::fs::create_dir_all(mods_dir).map_err(|source| Error::Io {
+                    path: mods_dir.display().to_string(),
+                    source,
+                })?;
+                let staged = staging.join(&build.filename);
+                let dest = mods_dir.join(&build.filename);
+                if dest.exists() {
+                    std::fs::remove_file(&staged).map_err(|source| Error::Io {
+                        path: staged.display().to_string(),
+                        source,
+                    })?;
+                    return Err(Error::Io {
+                        path: dest.display().to_string(),
+                        source: std::io::Error::new(
+                            std::io::ErrorKind::AlreadyExists,
+                            "another mod with the replacement filename is still enabled",
+                        ),
+                    });
+                }
+                std::fs::rename(&staged, &dest).map_err(|source| Error::Io {
+                    path: dest.display().to_string(),
+                    source,
+                })?;
+                let _ = std::fs::remove_dir_all(&staging);
+            }
+            installed.push(ResolvedDependency {
+                id: pending.display,
+                version: build.version,
+                filename: build.filename,
+                sha1: build.sha1,
+            });
+        }
+    }
+    let remaining_issues = scan_mods(mods_dir).issues;
+    Ok(DependencyResolution {
+        installed,
+        remaining_issues,
+    })
 }
 
 /// Downloads the performance preset, verifies every jar, and records ownership.
@@ -575,6 +926,111 @@ pub fn cleanup_legacy_oneconfig(game_dir: &Path) -> Result<(), Error> {
     remove_if_exists(&game_dir.join("config").join("oneconfig.json"))
 }
 
+/// Hashes enabled user-installed jars so bundles can re-resolve those exact
+/// files from Modrinth by SHA-1 on another machine. Managed preset jars are
+/// already represented by their own preset entries and are skipped.
+pub fn exportable_user_mods(
+    mods_dir: &Path,
+    managed: &std::collections::BTreeSet<String>,
+) -> Result<Vec<PresetMod>, Error> {
+    let Ok(entries) = std::fs::read_dir(mods_dir) else {
+        return Ok(Vec::new());
+    };
+    let mut files: Vec<String> = entries
+        .filter_map(Result::ok)
+        .filter_map(|entry| {
+            let path = entry.path();
+            let name = entry.file_name().to_string_lossy().into_owned();
+            (path.is_file()
+                && name.to_ascii_lowercase().ends_with(".jar")
+                && is_safe_jar_name(&name)
+                && !managed.contains(&name))
+            .then_some(name)
+        })
+        .collect();
+    files.sort();
+    let mut mods = Vec::with_capacity(files.len());
+    for filename in files {
+        let path = mods_dir.join(&filename);
+        let sha1 = sha1_file(&path)?;
+        mods.push(PresetMod {
+            slug: format!("{SHA1_SLUG_PREFIX}{sha1}"),
+            version: sha1.clone(),
+            filename,
+            sha1,
+        });
+    }
+    Ok(mods)
+}
+
+fn sha1_file(path: &Path) -> Result<String, Error> {
+    use std::io::Read as _;
+    let mut file = std::fs::File::open(path).map_err(|source| Error::Io {
+        path: path.display().to_string(),
+        source,
+    })?;
+    let mut hasher = Sha1::new();
+    let mut buffer = vec![0_u8; 64 * 1024];
+    loop {
+        let read = file.read(&mut buffer).map_err(|source| Error::Io {
+            path: path.display().to_string(),
+            source,
+        })?;
+        if read == 0 {
+            break;
+        }
+        hasher.update(&buffer[..read]);
+    }
+    Ok(hex::encode(hasher.finalize()))
+}
+
+async fn lookup_by_sha1(
+    downloader: &vantage_downloader::Downloader,
+    sha1: &str,
+    mc_version: &str,
+    loader: LoaderKind,
+) -> Result<ModBuild, Error> {
+    let hash = sha1.trim().to_ascii_lowercase();
+    if hash.len() != 40 || !hash.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return Err(Error::InvalidHash(sha1.to_owned()));
+    }
+    let url = format!("{MODRINTH}/version_file/{hash}?algorithm=sha1");
+    let entry: ModrinthVersion = match downloader.json(&url).await {
+        Ok(entry) => entry,
+        Err(vantage_downloader::Error::Status { status: 404, .. }) => {
+            return Err(Error::HashNotFound(hash));
+        }
+        Err(error) => return Err(Error::Download(error)),
+    };
+    if !matches_version(&entry, mc_version, loader) {
+        return Err(Error::NoBuild {
+            project: format!("{SHA1_SLUG_PREFIX}{hash}"),
+            mc_version: mc_version.to_owned(),
+            loader,
+        });
+    }
+    let file = entry
+        .files
+        .iter()
+        .find(|file| {
+            file.hashes
+                .sha1
+                .as_deref()
+                .is_some_and(|candidate| candidate.eq_ignore_ascii_case(&hash))
+        })
+        .or_else(|| entry.files.iter().find(|file| file.primary))
+        .or_else(|| entry.files.first())
+        .ok_or_else(|| Error::HashNotFound(hash.clone()))?;
+    Ok(ModBuild {
+        slug: format!("{SHA1_SLUG_PREFIX}{hash}"),
+        name: format!("{hash} {}", entry.version_number),
+        version: entry.version_number,
+        filename: file.filename.clone(),
+        url: file.url.clone(),
+        sha1: hash,
+    })
+}
+
 /// Writes an ownership manifest for an imported bundle without downloading jars.
 pub fn write_owned(mods_dir: &Path, preset: Option<&str>, mods: &[PresetMod]) -> Result<(), Error> {
     std::fs::create_dir_all(mods_dir).map_err(|source| Error::Io {
@@ -624,6 +1080,14 @@ pub async fn ensure_owned(
                 path: dest.display().to_string(),
                 source: source_error,
             })?;
+            remove_if_exists(&disabled_dir(mods_dir).join(&item.filename))?;
+            continue;
+        }
+        if item.slug.starts_with(SHA1_SLUG_PREFIX) {
+            let mut build = lookup_by_sha1(downloader, &item.sha1, mc_version, loader).await?;
+            build.filename.clone_from(&item.filename);
+            build.sha1.clone_from(&item.sha1);
+            install_jar(downloader, mods_dir, &build).await?;
             remove_if_exists(&disabled_dir(mods_dir).join(&item.filename))?;
             continue;
         }
@@ -1007,6 +1471,34 @@ mod tests {
     }
 
     #[test]
+    fn exportable_user_mods_hash_only_unmanaged_enabled_jars() {
+        let root = std::env::temp_dir().join(format!(
+            "vantage-bundle-mods-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_nanos())
+        ));
+        let mods = root.join("mods");
+        std::fs::create_dir_all(&mods).unwrap_or_else(|err| panic!("mkdir: {err}"));
+        std::fs::write(mods.join("sodium.jar"), b"managed")
+            .unwrap_or_else(|err| panic!("write: {err}"));
+        std::fs::write(mods.join("custom-mod.jar"), b"custom")
+            .unwrap_or_else(|err| panic!("write: {err}"));
+        std::fs::write(mods.join("notes.txt"), b"not a jar")
+            .unwrap_or_else(|err| panic!("write: {err}"));
+        let managed = std::collections::BTreeSet::from(["sodium.jar".to_owned()]);
+        let exported =
+            exportable_user_mods(&mods, &managed).unwrap_or_else(|err| panic!("exportable: {err}"));
+        assert_eq!(exported.len(), 1);
+        assert_eq!(exported[0].filename, "custom-mod.jar");
+        assert_eq!(exported[0].sha1.len(), 40);
+        assert_eq!(exported[0].slug, format!("sha1-{}", exported[0].sha1));
+        assert_eq!(exported[0].version, exported[0].sha1);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
     fn stale_vulkan_manifest_requests_refresh() {
         let entry = |slug: &str| PresetMod {
             slug: slug.to_owned(),
@@ -1149,5 +1641,44 @@ mod tests {
         let moved = disable(&mods).unwrap_or_else(|err| panic!("disable twice: {err}"));
         assert_eq!(moved.len(), 1);
         assert!(!vulkan_installed(&mods));
+    }
+
+    #[test]
+    fn modrinth_loader_keys_and_project_search_matching() {
+        assert_eq!(modrinth_loader_key(LoaderKind::Fabric), Some("fabric"));
+        assert_eq!(modrinth_loader_key(LoaderKind::Quilt), Some("quilt"));
+        assert_eq!(modrinth_loader_key(LoaderKind::Ornithe), Some("ornithe"));
+        assert_eq!(modrinth_loader_key(LoaderKind::Forge), Some("forge"));
+        assert_eq!(modrinth_loader_key(LoaderKind::NeoForge), Some("neoforge"));
+        assert_eq!(modrinth_loader_key(LoaderKind::Vanilla), None);
+        assert!(is_safe_project_ref("cloth-config"));
+        assert!(!is_safe_project_ref("../escape"));
+        assert!(!is_safe_project_ref("mod id"));
+
+        let hits = vec![
+            ModrinthSearchHit {
+                project_id: "abc123".to_owned(),
+                slug: "cloth-config".to_owned(),
+                title: "Cloth Config API".to_owned(),
+            },
+            ModrinthSearchHit {
+                project_id: "def456".to_owned(),
+                slug: "architectury-api".to_owned(),
+                title: "Architectury API".to_owned(),
+            },
+        ];
+        assert_eq!(
+            exact_project_hit(&hits, "cloth-config").map(|hit| hit.slug.as_str()),
+            Some("cloth-config")
+        );
+        assert_eq!(
+            exact_project_hit(&hits, "architectury api").map(|hit| hit.slug.as_str()),
+            Some("architectury-api")
+        );
+        assert_eq!(
+            exact_project_hit(&hits, "architectury").map(|hit| hit.slug.as_str()),
+            Some("architectury-api")
+        );
+        assert!(exact_project_hit(&hits, "cloth").is_none());
     }
 }

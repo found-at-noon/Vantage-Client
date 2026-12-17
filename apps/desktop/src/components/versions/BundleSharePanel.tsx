@@ -15,8 +15,8 @@ export function BundleSharePanel({
     <div className="flex flex-col gap-3">
       <div className="eyebrow">Vantage Bundle (Zero JARs)</div>
       <p className="row-sub">
-        Exports version, loader, managed mod hashes and HUD layout. Never bundles copyrighted
-        JARs.
+        Exports version, loader, mod hashes and HUD layout. Managed and user-installed jars are
+        re-downloaded from Modrinth on first launch and SHA-1 verified; never bundles JARs.
       </p>
       <div className="flex items-center justify-between gap-2">
         <span className="row-sub mono">{shareCode || "Export to generate a bundle ID"}</span>
@@ -44,7 +44,8 @@ export function BundleSharePanel({
       </div>
       <div className="row-sub">
         The code identifies the bundle. Share the `.vantage` file itself — it contains profile
-        settings, HUD layout and mod hashes, never JARs.
+        settings, HUD layout and mod hashes, never JARs. User-installed jars that are not
+        published on Modrinth must be copied manually.
       </div>
     </div>
   );

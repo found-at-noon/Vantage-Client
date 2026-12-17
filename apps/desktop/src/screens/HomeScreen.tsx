@@ -12,7 +12,8 @@ import { HeroBackdrop } from "../components/HeroBackdrop";
 import { LaunchButton } from "../components/LaunchButton";
 import { Pill, StatTile } from "../components/common";
 import { downloadBundle } from "../lib/bundles";
-import { formatDuration } from "../lib/format";
+import { formatDuration, formatRelativeTime } from "../lib/format";
+import { recentProfiles } from "../lib/profiles";
 import { api } from "../lib/ipc";
 import { eraLabels, eraTone, loaderLabels } from "../lib/labels";
 import type { Screen } from "../lib/screens";
@@ -59,7 +60,7 @@ export function HomeScreen({
   onNotify,
 }: Props) {
   const [fixing, setFixing] = useState(false);
-  const recent = [activeProfile, ...profiles.filter((profile) => profile.id !== activeProfile.id)].slice(0, 3);
+  const recent = recentProfiles(profiles);
   const warnings = preflight ? preflight.checks.filter((check) => check.state !== "ok").length : 0;
   const preflightState = !preflight
     ? "ok"
@@ -68,6 +69,25 @@ export function HomeScreen({
       : warnings > 0
         ? "warn"
         : "ok";
+
+  const hasDependencyIssue =
+    preflight?.checks.some(
+      (check) =>
+        check.id === "mods" && check.state === "error" && check.detail.includes(" requires "),
+    ) ?? false;
+
+  const resolveDependencies = async () => {
+    setFixing(true);
+    try {
+      const result = await api.resolveModDependencies(activeProfile.id);
+      onNotify(result.message);
+      onProfileFixed();
+    } catch (error) {
+      onNotify(error instanceof Error ? error.message : "Dependency resolution failed");
+    } finally {
+      setFixing(false);
+    }
+  };
 
   const applyDiagnosisFix = async () => {
     const signature = diagnosis?.signature;
@@ -124,6 +144,16 @@ export function HomeScreen({
             </span>
             <span>·</span>
             <span>Zero telemetry</span>
+            {hasDependencyIssue ? (
+              <button
+                type="button"
+                className="btn btn--sm"
+                disabled={fixing}
+                onClick={() => void resolveDependencies()}
+              >
+                <Wrench size={12} /> {fixing ? "Resolving..." : "Resolve mod dependencies"}
+              </button>
+            ) : null}
           </div>
 
           <div className="hero-cta-row">
@@ -199,7 +229,9 @@ export function HomeScreen({
                     "The JVM exited unexpectedly. Open Console to inspect the redacted log."}
                 </p>
                 <div className="chip-row mt-3">
-                  {diagnosis.signature?.fixKind === "raise_ram" ? (
+                  {diagnosis.signature?.fixKind === "raise_ram" ||
+                  diagnosis.signature?.fixKind === "resolve_deps" ||
+                  diagnosis.signature?.fixKind === "use_vulkan" ? (
                     <button
                       type="button"
                       className="btn btn--primary btn--sm"
@@ -272,7 +304,7 @@ export function HomeScreen({
             : "No session samples yet — launch this profile once to record FPS locally."}
         </p>
 
-        {/* 3-up 16:9 Profile Cards */}
+        {/* Recency-sorted 16:9 Profile Cards (last three) */}
         <section aria-label="Recent profiles">
           <div className="section-bar">
             <h2 className="section-title">Recent Profiles</h2>
@@ -313,7 +345,8 @@ export function HomeScreen({
                   <div className="art-card-bottom">
                     <h3 className="art-card-title">{profile.name}</h3>
                     <div className="art-card-sub mono">
-                      {loaderLabels[profile.loader]} · {profile.runtime} · {profile.lastPlayed}
+                      {loaderLabels[profile.loader]} · {profile.runtime} ·{" "}
+                      {formatRelativeTime(profile.lastPlayedAt, profile.lastPlayed)}
                     </div>
                   </div>
                 </button>

@@ -54,6 +54,7 @@ const makeProfile = (
   ramGb: number,
   hudPreset: string,
   lastPlayed: string,
+  playedAgoSeconds: number | null,
   pinned: boolean,
 ): ProfileSummary => {
   const era = classifyEra(mcVersion);
@@ -71,6 +72,10 @@ const makeProfile = (
     hudPreset,
     renderer: "auto",
     lastPlayed,
+    lastPlayedAt:
+      playedAgoSeconds === null
+        ? 0
+        : Math.floor(Date.now() / 1000) - playedAgoSeconds,
     pinned,
     readyMade: readyMadeIds.has(id),
     installed: true,
@@ -78,12 +83,12 @@ const makeProfile = (
 };
 
 export const profiles: ProfileSummary[] = [
-  makeProfile("hypixel-189", "Hypixel 1.8.9 PvP", "1.8.9", "vantage_core", 0, 2, "Minimal PvP", "2 hours ago", true),
-  makeProfile("smp-1214", "Performance 1.21.11 Fabric", "1.21.11", "fabric", 14, 6, "Survival Focus", "Yesterday", true),
-  makeProfile("tech-1122", "GTNH 1.12.2 Tech", "1.12.2", "forge", 82, 8, "Tech Grid", "4 days ago", true),
-  makeProfile("vanilla-204", "Vanilla+ 1.20.4", "1.20.4", "fabric", 12, 4, "Clean", "Last week", false),
-  makeProfile("legacy-1710", "Old Survival 1.7.10", "1.7.10", "forge", 26, 4, "Legacy Core", "3 weeks ago", false),
-  makeProfile("ornithe-189", "Hypixel 1.8.9 · Argentum", "1.8.9", "ornithe", 2, 3, "Minimal PvP", "Never", false),
+  makeProfile("hypixel-189", "Hypixel 1.8.9 PvP", "1.8.9", "vantage_core", 0, 2, "Minimal PvP", "2 hours ago", 7200, true),
+  makeProfile("smp-1214", "Performance 1.21.11 Fabric", "1.21.11", "fabric", 14, 6, "Survival Focus", "Yesterday", 86_400, true),
+  makeProfile("tech-1122", "GTNH 1.12.2 Tech", "1.12.2", "forge", 82, 8, "Tech Grid", "4 days ago", 345_600, true),
+  makeProfile("vanilla-204", "Vanilla+ 1.20.4", "1.20.4", "fabric", 12, 4, "Clean", "Last week", 604_800, false),
+  makeProfile("legacy-1710", "Old Survival 1.7.10", "1.7.10", "forge", 26, 4, "Legacy Core", "3 weeks ago", 1_814_400, false),
+  makeProfile("ornithe-189", "Hypixel 1.8.9 · Argentum", "1.8.9", "ornithe", 2, 3, "Minimal PvP", "Never", null, false),
 ];
 
 export const accounts: AccountSummary[] = [
@@ -176,11 +181,11 @@ export const crashSignatures: CrashSignature[] = [
     id: "missing-dependency",
     title: "Missing mod dependency",
     severity: "error",
-    rootCause: "A mod needs another mod (or a newer version of it) that is not installed.",
-    fixKind: "guidance",
-    fixLabel: "Install the missing dependency",
+    rootCause: "A mod needs another mod (or a newer compatible version) that is missing from the instance.",
+    fixKind: "resolve_deps",
+    fixLabel: "Resolve missing mods",
     fixDetail:
-      "Crash Doctor reads the exact dependency coordinates from the log. Add the missing mod to the instance, or remove the mod that needs it.",
+      "Vantage saves a Time-Machine snapshot, then downloads missing required dependencies from Modrinth for this Minecraft version and loader, verifies their SHA-1 hashes, and replaces incompatible user-installed dependency jars (moving the old jar to mods-disabled). Managed preset jars are never replaced.",
     needles: ["missingdependencyexception", "requires", "mod resolution encountered an incompatible mod set"],
   },
   {
@@ -201,10 +206,10 @@ export const crashSignatures: CrashSignature[] = [
     severity: "fatal",
     rootCause:
       "The GPU driver did not provide a hardware OpenGL context. Common on fresh Windows installs using the Microsoft Basic Display Adapter.",
-    fixKind: "guidance",
-    fixLabel: "Install a vendor GPU driver",
+    fixKind: "use_vulkan",
+    fixLabel: "Try Vulkan renderer",
     fixDetail:
-      "Install the vendor driver (NVIDIA/AMD/Intel) — not the Windows generic one — then relaunch. Vantage cannot install GPU drivers for you.",
+      "Vantage saves a Time-Machine snapshot and switches this profile to Vulkan. VulkanMod downloads on the next launch for Fabric/Quilt 1.18.2+ profiles when a Vulkan loader exists; if Vulkan is unavailable, install the vendor GPU driver (NVIDIA/AMD/Intel) instead.",
     needles: ["pixel format not accelerated", "failed to create window", "glfw error 65542"],
   },
   {

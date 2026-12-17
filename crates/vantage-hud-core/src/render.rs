@@ -21,7 +21,6 @@ use crate::tokens::colors;
 const GL_VERSION: u32 = 0x1F02;
 const GL_CONTEXT_PROFILE_MASK: u32 = 0x9126;
 const GL_CONTEXT_CORE_PROFILE_BIT: i32 = 0x0001;
-const GL_CONTEXT_COMPATIBILITY_PROFILE_BIT: i32 = 0x0002;
 const GL_VIEWPORT: u32 = 0x0BA2;
 const GL_BLEND: u32 = 0x0BE2;
 const GL_DEPTH_TEST: u32 = 0x0B71;
@@ -153,12 +152,65 @@ pub struct GameState {
     pub reach: f32,
 }
 
+pub const BENCHMARK_GRAPH_SAMPLES: usize = 180;
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct BenchmarkOverlay {
+    pub active: bool,
+    pub recording: bool,
+    pub remaining: f32,
+    pub samples: [f32; BENCHMARK_GRAPH_SAMPLES],
+    pub sample_count: usize,
+    pub avg_fps: f32,
+    pub one_percent_low: f32,
+    pub peak_fps: f32,
+    pub p95_ms: f32,
+    pub p99_ms: f32,
+    pub slow_frame_pct: f32,
+    pub stats_valid: bool,
+}
+
+impl Default for BenchmarkOverlay {
+    fn default() -> Self {
+        Self {
+            active: false,
+            recording: false,
+            remaining: 0.0,
+            samples: [0.0; BENCHMARK_GRAPH_SAMPLES],
+            sample_count: 0,
+            avg_fps: 0.0,
+            one_percent_low: 0.0,
+            peak_fps: 0.0,
+            p95_ms: 0.0,
+            p99_ms: 0.0,
+            slow_frame_pct: 0.0,
+            stats_valid: false,
+        }
+    }
+}
+
+impl BenchmarkOverlay {
+    pub fn push_sample(&mut self, fps: f32) {
+        if !fps.is_finite() || fps <= 0.0 {
+            return;
+        }
+        if self.sample_count < BENCHMARK_GRAPH_SAMPLES {
+            self.samples[self.sample_count] = fps;
+            self.sample_count += 1;
+        } else {
+            self.samples.copy_within(1.., 0);
+            self.samples[BENCHMARK_GRAPH_SAMPLES - 1] = fps;
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct HudFrame {
     pub fps: f32,
     pub cps: u32,
     pub input_mask: u8,
     pub game: GameState,
+    pub benchmark: BenchmarkOverlay,
 }
 
 impl Default for HudFrame {
@@ -168,6 +220,7 @@ impl Default for HudFrame {
             cps: 0,
             input_mask: 0,
             game: GameState::default(),
+            benchmark: BenchmarkOverlay::default(),
         }
     }
 }
@@ -190,20 +243,26 @@ fn push_rect(rects: &mut Vec<Rect>, x: f32, y: f32, w: f32, h: f32, color: [f32;
 fn glyph(ch: char) -> [u8; 7] {
     match ch.to_ascii_uppercase() {
         'A' => [0x0E, 0x11, 0x11, 0x1F, 0x11, 0x11, 0x11],
+        'B' => [0x1E, 0x11, 0x11, 0x1E, 0x11, 0x11, 0x1E],
         'C' => [0x0E, 0x11, 0x10, 0x10, 0x10, 0x11, 0x0E],
         'D' => [0x1E, 0x11, 0x11, 0x11, 0x11, 0x11, 0x1E],
         'E' => [0x1F, 0x10, 0x10, 0x1E, 0x10, 0x10, 0x1F],
         'F' => [0x1F, 0x10, 0x10, 0x1E, 0x10, 0x10, 0x10],
         'G' => [0x0E, 0x11, 0x10, 0x17, 0x11, 0x11, 0x0E],
         'H' => [0x11, 0x11, 0x11, 0x1F, 0x11, 0x11, 0x11],
+        'I' => [0x0E, 0x04, 0x04, 0x04, 0x04, 0x04, 0x0E],
+        'J' => [0x01, 0x01, 0x01, 0x01, 0x11, 0x11, 0x0E],
+        'K' => [0x11, 0x12, 0x14, 0x18, 0x14, 0x12, 0x11],
         'L' => [0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x1F],
         'M' => [0x11, 0x1B, 0x15, 0x15, 0x11, 0x11, 0x11],
         'N' => [0x11, 0x19, 0x15, 0x13, 0x11, 0x11, 0x11],
         'O' => [0x0E, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0E],
         'P' => [0x1E, 0x11, 0x11, 0x1E, 0x10, 0x10, 0x10],
+        'Q' => [0x0E, 0x11, 0x11, 0x11, 0x15, 0x12, 0x0D],
         'R' => [0x1E, 0x11, 0x11, 0x1E, 0x14, 0x12, 0x11],
         'S' => [0x0F, 0x10, 0x10, 0x0E, 0x01, 0x01, 0x1E],
         'T' => [0x1F, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04],
+        'U' => [0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0E],
         'V' => [0x11, 0x11, 0x11, 0x11, 0x11, 0x0A, 0x04],
         'W' => [0x11, 0x11, 0x11, 0x15, 0x15, 0x0A, 0x0A],
         'X' => [0x11, 0x11, 0x0A, 0x04, 0x0A, 0x11, 0x11],
@@ -220,7 +279,9 @@ fn glyph(ch: char) -> [u8; 7] {
         '7' => [0x1F, 0x01, 0x02, 0x04, 0x08, 0x08, 0x08],
         '8' => [0x0E, 0x11, 0x11, 0x0E, 0x11, 0x11, 0x0E],
         '9' => [0x0E, 0x11, 0x11, 0x0F, 0x01, 0x02, 0x0C],
+        '<' => [0x02, 0x04, 0x08, 0x10, 0x08, 0x04, 0x02],
         '-' => [0x00, 0x00, 0x00, 0x1F, 0x00, 0x00, 0x00],
+        '%' => [0x18, 0x19, 0x02, 0x04, 0x08, 0x13, 0x03],
         '.' => [0x00, 0x00, 0x00, 0x00, 0x00, 0x0C, 0x0C],
         ':' => [0x00, 0x0C, 0x0C, 0x00, 0x0C, 0x0C, 0x00],
         _ => [0; 7],
@@ -236,7 +297,6 @@ fn text_width(text: &str, pixel: f32) -> f32 {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn push_text(rects: &mut Vec<Rect>, x: f32, y: f32, text: &str, pixel: f32, color: [f32; 4]) {
     for (index, ch) in text.chars().enumerate() {
         if ch == ' ' {
@@ -485,6 +545,248 @@ fn draw_keystrokes(
     }
 }
 
+fn format_clock(seconds: f32) -> String {
+    let total = seconds.max(0.0).ceil() as u32;
+    format!("{:02}:{:02}", total / 60, total % 60)
+}
+
+fn draw_benchmark_overlay(rects: &mut Vec<Rect>, frame: HudFrame, width: f32, height: f32) {
+    if height < 200.0 || width < 320.0 {
+        return;
+    }
+    let benchmark = frame.benchmark;
+    let panel_w = (width - 32.0).clamp(240.0, 520.0);
+    let wide = panel_w >= 460.0;
+    let panel_h = if wide { 160.0 } else { 176.0 };
+    let left = ((width - panel_w) / 2.0).round();
+    let top = 16.0;
+    let pad = 14.0;
+    let inner_w = panel_w - pad * 2.0;
+    push_rounded_rect(
+        rects,
+        left,
+        top,
+        panel_w,
+        panel_h,
+        8.0,
+        colors::BORDER_SUBTLE,
+    );
+    push_rounded_rect(
+        rects,
+        left + 1.0,
+        top + 1.0,
+        panel_w - 2.0,
+        panel_h - 2.0,
+        7.0,
+        colors::SURFACE_OVERLAY,
+    );
+    push_text(
+        rects,
+        left + pad,
+        top + 12.0,
+        "BENCHMARK",
+        1.5,
+        colors::TEXT_SECONDARY,
+    );
+    let timer_label = format!(
+        "{} {}",
+        if benchmark.recording { "REC" } else { "WARMUP" },
+        format_clock(benchmark.remaining)
+    );
+    let timer_pixel = 2.0;
+    let timer_x = left + panel_w - pad - text_width(&timer_label, timer_pixel);
+    let timer_color = if benchmark.recording {
+        colors::ACCENT_FG
+    } else {
+        colors::STATE_WARN_FG
+    };
+    push_text(
+        rects,
+        timer_x,
+        top + 10.0,
+        &timer_label,
+        timer_pixel,
+        timer_color,
+    );
+    let fps_label = format!("{} FPS", frame.fps.max(0.0).round() as i32);
+    let fps_y = top + 32.0;
+    push_text(
+        rects,
+        left + pad,
+        fps_y,
+        &fps_label,
+        2.5,
+        colors::TEXT_PRIMARY,
+    );
+
+    // Legend for the session-overlay lines on the FPS graph.
+    let legend_pixel = 1.0;
+    let legend_avg = "AVG";
+    let legend_low = "1% LOW";
+    let marker = 4.0;
+    let marker_gap = 4.0;
+    let legend_gap = 10.0;
+    let legend_w = marker * 2.0
+        + marker_gap * 2.0
+        + text_width(legend_avg, legend_pixel)
+        + text_width(legend_low, legend_pixel)
+        + legend_gap;
+    let legend_x = left + panel_w - pad - legend_w;
+    let legend_y = top + 40.0;
+    if benchmark.stats_valid && legend_x > left + pad + text_width(&fps_label, 2.5) + 12.0 {
+        let mut cursor = legend_x;
+        push_rect(
+            rects,
+            cursor,
+            legend_y + 1.5,
+            marker,
+            marker,
+            colors::ACCENT_GUIDE,
+        );
+        cursor += marker + marker_gap;
+        push_text(
+            rects,
+            cursor,
+            legend_y,
+            legend_avg,
+            legend_pixel,
+            colors::ACCENT_GUIDE,
+        );
+        cursor += text_width(legend_avg, legend_pixel) + legend_gap;
+        push_rect(
+            rects,
+            cursor,
+            legend_y + 1.5,
+            marker,
+            marker,
+            colors::STATE_WARN_FG,
+        );
+        cursor += marker + marker_gap;
+        push_text(
+            rects,
+            cursor,
+            legend_y,
+            legend_low,
+            legend_pixel,
+            colors::STATE_WARN_FG,
+        );
+    }
+
+    let graph_x = left + pad;
+    let graph_y = top + 58.0;
+    let graph_w = inner_w;
+    let graph_h = 50.0;
+    push_rounded_rect(
+        rects,
+        graph_x,
+        graph_y,
+        graph_w,
+        graph_h,
+        4.0,
+        with_alpha(colors::SURFACE_INSET, 0.85),
+    );
+    push_rect(
+        rects,
+        graph_x,
+        graph_y + graph_h / 2.0,
+        graph_w,
+        1.0,
+        colors::BORDER_HAIRLINE,
+    );
+    push_rect(
+        rects,
+        graph_x,
+        graph_y + graph_h - 1.0,
+        graph_w,
+        1.0,
+        colors::BORDER_HAIRLINE,
+    );
+
+    let mut max_fps = 60.0_f32;
+    for sample in benchmark.samples.iter().take(benchmark.sample_count) {
+        max_fps = max_fps.max(*sample);
+    }
+    if benchmark.stats_valid {
+        max_fps = max_fps
+            .max(benchmark.avg_fps)
+            .max(benchmark.one_percent_low)
+            .max(benchmark.peak_fps);
+    }
+    let scale_max = (max_fps * 1.1).max(1.0);
+    let inner_h = graph_h - 2.0;
+    let bar_w = (graph_w / BENCHMARK_GRAPH_SAMPLES as f32).max(1.0);
+    for (index, sample) in benchmark
+        .samples
+        .iter()
+        .take(benchmark.sample_count)
+        .enumerate()
+    {
+        let height = (sample / scale_max * inner_h).clamp(1.0, inner_h);
+        let x = graph_x + (index as f32 / (BENCHMARK_GRAPH_SAMPLES - 1) as f32) * (graph_w - bar_w);
+        push_rect(
+            rects,
+            x,
+            graph_y + graph_h - 1.0 - height,
+            bar_w,
+            height,
+            with_alpha(colors::ACCENT_DEFAULT, 0.9),
+        );
+    }
+    if benchmark.stats_valid {
+        let baseline = graph_y + graph_h - 1.0;
+        let avg_y = (baseline - (benchmark.avg_fps / scale_max * inner_h)).clamp(graph_y, baseline);
+        let low_y =
+            (baseline - (benchmark.one_percent_low / scale_max * inner_h)).clamp(graph_y, baseline);
+        push_rect(
+            rects,
+            graph_x,
+            avg_y,
+            graph_w,
+            1.0,
+            with_alpha(colors::ACCENT_GUIDE, 0.9),
+        );
+        push_rect(
+            rects,
+            graph_x,
+            low_y,
+            graph_w,
+            1.0,
+            with_alpha(colors::STATE_WARN_FG, 0.9),
+        );
+    }
+
+    let stats = if benchmark.stats_valid {
+        [
+            format!("AVG {:.1}", benchmark.avg_fps),
+            format!("1% LOW {:.1}", benchmark.one_percent_low),
+            format!("PEAK {}", benchmark.peak_fps.round() as i32),
+            format!("P95 {:.1}MS", benchmark.p95_ms),
+            format!("P99 {:.1}MS", benchmark.p99_ms),
+            format!("SLOW<30 {:.1}%", benchmark.slow_frame_pct),
+        ]
+    } else {
+        [
+            "AVG --".to_owned(),
+            "1% LOW --".to_owned(),
+            "PEAK --".to_owned(),
+            "P95 --".to_owned(),
+            "P99 --".to_owned(),
+            "SLOW<30 --".to_owned(),
+        ]
+    };
+    let columns: usize = if wide { 3 } else { 2 };
+    let col_gap = 8.0;
+    let col_w = (inner_w - col_gap * (columns as f32 - 1.0)) / columns as f32;
+    let stats_top = graph_y + graph_h + 9.0;
+    for (index, label) in stats.iter().enumerate() {
+        let column = index % columns;
+        let row = index / columns;
+        let x = left + pad + column as f32 * (col_w + col_gap);
+        let y = stats_top + row as f32 * 15.0;
+        push_text(rects, x, y, label, 1.5, colors::TEXT_PRIMARY);
+    }
+}
+
 pub(crate) fn build_rects(
     layout: &HudLayout,
     frame: HudFrame,
@@ -492,6 +794,10 @@ pub(crate) fn build_rects(
     height: f32,
 ) -> Vec<Rect> {
     let mut rects = Vec::new();
+    if frame.benchmark.active {
+        draw_benchmark_overlay(&mut rects, frame, width, height);
+        return rects;
+    }
     for widget in &layout.widgets {
         if !widget.enabled {
             continue;
@@ -673,11 +979,12 @@ fn parse_version(version: &str) -> (u32, u32) {
 }
 
 fn should_use_core(major: u32, minor: u32, profile_mask: i32) -> bool {
-    let compatibility = profile_mask & GL_CONTEXT_COMPATIBILITY_PROFILE_BIT != 0;
+    // Legacy LWJGL 2 / compatibility contexts can report OpenGL 4.x with a
+    // profile mask of 0. Only use the VAO/shader backend on a context that
+    // explicitly declares the core profile; NVIDIA's compatibility driver can
+    // fault when that path is used from legacy LWJGL contexts.
     let core_profile = profile_mask & GL_CONTEXT_CORE_PROFILE_BIT != 0;
-    (major > 3 || (major == 3 && minor >= 2))
-        && !compatibility
-        && (core_profile || profile_mask == 0)
+    (major > 3 || (major == 3 && minor >= 2)) && core_profile
 }
 
 impl Renderer {
@@ -1220,6 +1527,7 @@ mod tests {
             cps: 7,
             input_mask: 0b0000_0101,
             game: GameState::default(),
+            ..HudFrame::default()
         };
         let rects = build_rects(&layout, frame, 1280.0, 720.0);
         assert!(rects.len() > 100);
@@ -1284,9 +1592,47 @@ mod tests {
     #[test]
     fn core_backend_selection_respects_profile_mask() {
         assert!(should_use_core(3, 3, GL_CONTEXT_CORE_PROFILE_BIT));
-        assert!(should_use_core(4, 6, 0));
-        assert!(!should_use_core(4, 6, GL_CONTEXT_COMPATIBILITY_PROFILE_BIT));
+        assert!(!should_use_core(4, 6, 0));
+        assert!(!should_use_core(4, 6, 0x0002));
         assert!(!should_use_core(2, 1, 0));
+    }
+
+    #[test]
+    fn benchmark_overlay_draws_timer_graph_and_all_stats_inside_viewport() {
+        let mut frame = HudFrame {
+            fps: 144.0,
+            ..HudFrame::default()
+        };
+        frame.benchmark = BenchmarkOverlay {
+            active: true,
+            recording: true,
+            remaining: 83.0,
+            avg_fps: 136.4,
+            one_percent_low: 92.1,
+            peak_fps: 151.0,
+            p95_ms: 9.2,
+            p99_ms: 14.8,
+            slow_frame_pct: 2.1,
+            stats_valid: true,
+            ..BenchmarkOverlay::default()
+        };
+        frame.benchmark.push_sample(144.0);
+        frame.benchmark.push_sample(132.0);
+        for (width, height) in [(1280.0, 720.0), (1024.0, 640.0), (360.0, 220.0)] {
+            let rects = build_rects(&HudLayout::default(), frame, width, height);
+            assert!(rects.len() > 100);
+            assert!(rects.iter().all(|rect| rect.x >= 0.0 && rect.y >= 0.0));
+            assert!(rects.iter().all(|rect| rect.x + rect.w <= width));
+            assert!(rects.iter().all(|rect| rect.y + rect.h <= height));
+        }
+        let wide = build_rects(&HudLayout::default(), frame, 1280.0, 720.0);
+        assert!(wide.iter().any(|rect| rect.w > 14.0 && rect.h <= 2.0));
+        // Stats placeholders render during warmup without live recording data.
+        frame.benchmark.recording = false;
+        frame.benchmark.stats_valid = false;
+        let warmup = build_rects(&HudLayout::default(), frame, 1280.0, 720.0);
+        assert!(!warmup.is_empty());
+        assert!(warmup.iter().all(|rect| rect.y + rect.h <= 720.0));
     }
 
     #[test]

@@ -65,8 +65,14 @@ jobs:
       - name: Typecheck
         run: pnpm --filter @vantage/desktop typecheck
 
+      - name: Frontend tests
+        run: pnpm --filter @vantage/desktop test
+
       - name: Build frontend
         run: pnpm --filter @vantage/desktop build
+
+      - name: Visual regression
+        run: pnpm --filter @vantage/desktop visual
 
       - name: Verify README feature status
         run: node scripts/readme-status.mjs --check

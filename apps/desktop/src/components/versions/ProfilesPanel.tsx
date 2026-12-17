@@ -3,6 +3,7 @@ import { AlertTriangle, PackageMinus, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { api } from "../../lib/ipc";
 import { loaderLabels } from "../../lib/labels";
+import { sortProfilesByRecency } from "../../lib/profiles";
 import type { ProfileSummary } from "../../lib/types";
 import { Pill } from "../common";
 
@@ -25,8 +26,9 @@ export function ProfilesPanel({
 }: Props) {
   const [pendingId, setPendingId] = useState<string | null>(null);
   const [workingId, setWorkingId] = useState<string | null>(null);
-  const readyProfiles = profiles.filter((profile) => profile.readyMade);
-  const customProfiles = profiles.filter((profile) => !profile.readyMade);
+  const orderedProfiles = sortProfilesByRecency(profiles);
+  const readyProfiles = orderedProfiles.filter((profile) => profile.readyMade);
+  const customProfiles = orderedProfiles.filter((profile) => !profile.readyMade);
   const pending = profiles.find((profile) => profile.id === pendingId) ?? null;
   const canDelete = customProfiles.length > 0 && profiles.length > 1;
   const [tab, setTab] = useState<"vantage" | "custom">(() => {
@@ -179,8 +181,8 @@ export function ProfilesPanel({
                   </div>
                   <div className="row-sub">
                     {pending.readyMade
-                      ? "Removes this profile's instance files and snapshots. The Vantage profile and its tracked playtime stay listed so you can launch and reinstall it later."
-                      : "Removes its instance files, snapshots and measured session stats. This cannot be undone."}
+                      ? "Removes this profile's instance files — including singleplayer saves and worlds — and its snapshots. The Vantage profile and its tracked playtime stay listed so you can launch and reinstall it later."
+                      : "Removes its instance files (including singleplayer saves and worlds), snapshots and measured session stats. This cannot be undone."}
                   </div>
                 </div>
               </div>

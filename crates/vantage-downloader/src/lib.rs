@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use reqwest::Client;
 use serde::de::DeserializeOwned;
-use sha1::{Digest as _, Sha1};
+use sha1::{Digest, Sha1};
 use sha2::Sha256;
 use thiserror::Error;
 use vantage_core::UiError;
@@ -12,7 +12,7 @@ use vantage_core::UiError;
 /// Content-addressed object cache, relative to the Vantage data directory.
 pub const CACHE_DIR: &str = "cache/objects";
 
-const USER_AGENT: &str = "VantageClient/0.1 (https://github.com/vantage-client/vantage)";
+const USER_AGENT: &str = "VantageClient/0.1 (https://github.com/found-at-noon/vantage-client)";
 const ATTEMPTS: usize = 3;
 
 #[derive(Debug, Error)]
@@ -112,12 +112,11 @@ impl Downloader {
         }))
     }
 
-    /// Downloads `url` to `dest`, verifying its SHA-1. Existing files are reused.
+    /// Downloads `url` to `dest`, verifying its SHA-1. Existing files are reused
+    /// only after re-verifying their checksum.
     pub async fn fetch_sha1(&self, url: &str, sha1: &str, dest: &Path) -> Result<u64, Error> {
-        if let Ok(meta) = std::fs::metadata(dest)
-            && meta.len() > 0
-        {
-            return Ok(meta.len());
+        if let Some(len) = verified_existing(dest, || file_sha1_hex(dest), sha1) {
+            return Ok(len);
         }
         let bytes = self.bytes(url).await?;
         let actual = sha1_hex(&bytes);
@@ -133,11 +132,10 @@ impl Downloader {
     }
 
     /// Downloads `url` to `dest`, verifying its SHA-256 (Adoptium packages).
+    /// Existing files are reused only after re-verifying their checksum.
     pub async fn fetch_sha256(&self, url: &str, sha256: &str, dest: &Path) -> Result<u64, Error> {
-        if let Ok(meta) = std::fs::metadata(dest)
-            && meta.len() > 0
-        {
-            return Ok(meta.len());
+        if let Some(len) = verified_existing(dest, || file_sha256_hex(dest), sha256) {
+            return Ok(len);
         }
         let bytes = self.bytes(url).await?;
         let mut hasher = Sha256::new();
@@ -161,6 +159,45 @@ impl Downloader {
     }
 }
 
+fn verified_existing(
+    dest: &Path,
+    hash: impl FnOnce() -> std::io::Result<String>,
+    expected: &str,
+) -> Option<u64> {
+    let meta = std::fs::metadata(dest).ok()?;
+    if meta.len() == 0 {
+        return None;
+    }
+    let actual = hash().ok()?;
+    actual.eq_ignore_ascii_case(expected).then_some(meta.len())
+}
+
+fn file_sha1_hex(path: &Path) -> std::io::Result<String> {
+    let mut hasher = Sha1::new();
+    hash_file(path, &mut hasher)?;
+    Ok(hex::encode(hasher.finalize()))
+}
+
+fn file_sha256_hex(path: &Path) -> std::io::Result<String> {
+    let mut hasher = Sha256::new();
+    hash_file(path, &mut hasher)?;
+    Ok(hex::encode(hasher.finalize()))
+}
+
+fn hash_file<D: Digest>(path: &Path, hasher: &mut D) -> std::io::Result<()> {
+    use std::io::Read as _;
+    let mut file = std::fs::File::open(path)?;
+    let mut buffer = vec![0_u8; 64 * 1024];
+    loop {
+        let read = file.read(&mut buffer)?;
+        if read == 0 {
+            break;
+        }
+        hasher.update(&buffer[..read]);
+    }
+    Ok(())
+}
+
 fn write_file(dest: &Path, bytes: &[u8]) -> Result<(), Error> {
     if let Some(parent) = dest.parent() {
         std::fs::create_dir_all(parent).map_err(|source| Error::Io {
@@ -168,9 +205,25 @@ fn write_file(dest: &Path, bytes: &[u8]) -> Result<(), Error> {
             source,
         })?;
     }
-    std::fs::write(dest, bytes).map_err(|source| Error::Io {
-        path: dest.display().to_string(),
+    let temp = dest.with_file_name(format!(
+        "{}.vantage-tmp-{}",
+        dest.file_name()
+            .map_or_else(|| "artifact".into(), |name| name.to_string_lossy()),
+        std::process::id()
+    ));
+    std::fs::write(&temp, bytes).map_err(|source| Error::Io {
+        path: temp.display().to_string(),
         source,
+    })?;
+    if dest.exists() {
+        let _ = std::fs::remove_file(dest);
+    }
+    std::fs::rename(&temp, dest).map_err(|source| {
+        let _ = std::fs::remove_file(&temp);
+        Error::Io {
+            path: dest.display().to_string(),
+            source,
+        }
     })
 }
 
@@ -213,5 +266,36 @@ mod tests {
     #[test]
     fn hashes_known_value() {
         assert_eq!(sha1_hex(b"abc"), "a9993e364706816aba3e25717850c26c9cd0d89d");
+    }
+
+    #[test]
+    fn existing_artifacts_are_reverified_before_reuse() {
+        let root =
+            std::env::temp_dir().join(format!("vantage-downloader-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let _ = std::fs::create_dir_all(&root);
+        let file = root.join("artifact.bin");
+        std::fs::write(&file, b"abc").unwrap_or_else(|err| panic!("write: {err}"));
+        let expected = sha1_hex(b"abc");
+        assert_eq!(
+            verified_existing(&file, || file_sha1_hex(&file), &expected),
+            Some(3)
+        );
+        assert_eq!(
+            verified_existing(
+                &file,
+                || file_sha1_hex(&file),
+                "0000000000000000000000000000000000000000"
+            ),
+            None
+        );
+        write_file(&file, b"replacement").unwrap_or_else(|err| panic!("write_file: {err}"));
+        assert_eq!(std::fs::read(&file).unwrap_or_default(), b"replacement");
+        assert!(
+            !root
+                .join(format!("artifact.bin.vantage-tmp-{}", std::process::id()))
+                .exists()
+        );
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

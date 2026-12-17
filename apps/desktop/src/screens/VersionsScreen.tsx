@@ -1,5 +1,5 @@
 import * as Tabs from "@radix-ui/react-tabs";
-import { Download, History, Play, RotateCcw, Search, Share2 } from "lucide-react";
+import { Download, History, Play, RefreshCw, RotateCcw, Search, Share2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
 import { CheckRow, Pill, Segmented } from "../components/common";
 import { BundleSharePanel } from "../components/versions/BundleSharePanel";
@@ -11,6 +11,7 @@ import { downloadBundle } from "../lib/bundles";
 import { api } from "../lib/ipc";
 import { eraLabels, eraTone, hudLabels, loaderLabels } from "../lib/labels";
 import type {
+  AutoProfileRule,
   InstanceMod,
   LoaderKind,
   McEra,
@@ -27,6 +28,8 @@ interface Props {
   versions: VersionRow[];
   profiles: ProfileSummary[];
   activeProfileId: string | null;
+  snapshotRetention: number;
+  onVersionsRefreshed: (versions: VersionRow[]) => void;
   onLaunch: (profileId: string) => void;
   onInstall: (version: string) => void;
   onSelectProfile: (profileId: string) => void;
@@ -48,14 +51,61 @@ const eras: Array<{ value: EraFilter; label: string }> = [
 
 const PAGE_SIZE = 6;
 
-const baseLoaders: LoaderKind[] = ["vantage_core", "fabric", "ornithe", "vanilla"];
-const modernLoaders: LoaderKind[] = ["forge", "neo_forge"];
+const baseLoaders: LoaderKind[] = [
+  "vantage_core",
+  "fabric",
+  "ornithe",
+  "vanilla",
+  "forge",
+];
+const modernLoaders: LoaderKind[] = ["neo_forge"];
 
 function launchableLoaders(version: VersionRow): LoaderKind[] {
   return version.loaders.filter((kind) => {
     if (baseLoaders.includes(kind)) return true;
     return version.era === "modern" && modernLoaders.includes(kind);
   });
+}
+
+function parseVersionParts(version: string): number[] | null {
+  const core = version.trim().split(/[- +]/)[0];
+  if (!core) return null;
+  const parts = core.split(".").map((part) => Number.parseInt(part, 10));
+  return parts.some((part) => Number.isNaN(part)) ? null : parts;
+}
+
+function versionLe(left: string, right: string): boolean {
+  const leftParts = parseVersionParts(left);
+  const rightParts = parseVersionParts(right);
+  if (!leftParts || !rightParts) return false;
+  const length = Math.max(leftParts.length, rightParts.length);
+  for (let index = 0; index < length; index += 1) {
+    const a = leftParts[index] ?? 0;
+    const b = rightParts[index] ?? 0;
+    if (a !== b) return a < b;
+  }
+  return true;
+}
+
+function launchRuleFor(
+  rules: AutoProfileRule[],
+  mcVersion: string,
+  loader: LoaderKind,
+): AutoProfileRule | null {
+  return (
+    rules.find((rule) => {
+      if (!rule.enabled) return false;
+      if (rule.triggerKind === "version_max") return versionLe(mcVersion, rule.triggerValue);
+      if (rule.triggerKind === "loader") return rule.triggerValue === loader;
+      return rule.triggerKind === "default";
+    }) ?? null
+  );
+}
+
+function ruleDescription(rule: AutoProfileRule): string {
+  if (rule.triggerKind === "version_max") return `Minecraft ≤ ${rule.triggerValue}`;
+  if (rule.triggerKind === "loader") return `loader ${rule.triggerValue}`;
+  return "default rule";
 }
 
 function defaultLoader(version: VersionRow): LoaderKind {
@@ -72,6 +122,8 @@ export function VersionsScreen({
   versions,
   profiles,
   activeProfileId,
+  snapshotRetention,
+  onVersionsRefreshed,
   onLaunch,
   onInstall,
   onSelectProfile,
@@ -81,6 +133,8 @@ export function VersionsScreen({
   onNotify,
 }: Props) {
   const importInput = useRef<HTMLInputElement>(null);
+  const [refreshing, setRefreshing] = useState(false);
+  const [autoRules, setAutoRules] = useState<AutoProfileRule[]>([]);
   const [query, setQuery] = useState("");
   const [era, setEra] = useState<EraFilter>("all");
   const [page, setPage] = useState(1);
@@ -91,6 +145,7 @@ export function VersionsScreen({
   const [shareCode, setShareCode] = useState("");
   const [modFiles, setModFiles] = useState<InstanceMod[]>([]);
   const [modsLoading, setModsLoading] = useState(false);
+  const [modBusyFile, setModBusyFile] = useState<string | null>(null);
   const [newProfileOpen, setNewProfileOpen] = useState(false);
   const [newProfileName, setNewProfileName] = useState("");
   const [newProfileLoader, setNewProfileLoader] = useState<LoaderKind>("vanilla");
@@ -152,13 +207,51 @@ export function VersionsScreen({
     profiles.find(
       (profile) => profile.mcVersion === "1.8.9" && profile.loader === "ornithe",
     ) ?? null;
+  const draftRam = selectedProfile?.ramGb ?? (selected?.era === "legacy_pvp" ? 2 : 4);
+  const launchRule = selected
+    ? launchRuleFor(
+        autoRules,
+        selectedProfile?.mcVersion ?? selected.id,
+        selectedProfile?.loader ?? defaultLoader(selected),
+      )
+    : null;
+
+  useEffect(() => {
+    let alive = true;
+    void api
+      .autoProfiles()
+      .then((state) => {
+        if (alive) setAutoRules(state.rules);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  const refreshCatalogue = () => {
+    if (refreshing) return;
+    setRefreshing(true);
+    void api
+      .refreshVersions()
+      .then((next) => {
+        onVersionsRefreshed(next);
+        onNotify(`Version catalogue refreshed · ${next.length} versions`);
+      })
+      .catch((err: unknown) =>
+        onNotify(
+          err instanceof Error ? err.message : "Could not refresh the version catalogue",
+        ),
+      )
+      .finally(() => setRefreshing(false));
+  };
 
   const loadSnapshots = () => {
     if (!selectedProfileId) {
       setSnapshots([]);
       return;
     }
-    void api.listSnapshots(selectedProfileId).then(setSnapshots);
+    void api.listSnapshots(selectedProfileId).then(setSnapshots).catch(() => {});
   };
 
   useEffect(() => {
@@ -173,6 +266,9 @@ export function VersionsScreen({
       .then((list) => {
         if (alive) setSnapshots(list);
       })
+      .catch(() => {
+        if (alive) setSnapshots([]);
+      })
       .finally(() => {
         if (alive) setSnapshotsLoading(false);
       });
@@ -185,13 +281,16 @@ export function VersionsScreen({
     if (!selected) return;
     let alive = true;
     setReport(null);
-    void api.preflightDraft(selected.id, 4, modCount, selectedLoader).then((next) => {
-      if (alive) setReport(next);
-    });
+    void api
+      .preflightDraft(selected.id, draftRam, modCount, selectedLoader)
+      .then((next) => {
+        if (alive) setReport(next);
+      })
+      .catch(() => {});
     return () => {
       alive = false;
     };
-  }, [selected, modCount, selectedLoader]);
+  }, [selected, draftRam, modCount, selectedLoader]);
 
   useEffect(() => {
     if (!selected) return;
@@ -200,7 +299,8 @@ export function VersionsScreen({
       .rendererStatus(selected.id, selectedLoader, selectedRenderer)
       .then((next) => {
         if (alive) setRendererStatus(next);
-      });
+      })
+      .catch(() => {});
     return () => {
       alive = false;
     };
@@ -212,9 +312,12 @@ export function VersionsScreen({
       return;
     }
     let alive = true;
-    void api.performancePresetStatus(selectedProfileId).then((next) => {
-      if (alive) setPresetStatus(next);
-    });
+    void api
+      .performancePresetStatus(selectedProfileId)
+      .then((next) => {
+        if (alive) setPresetStatus(next);
+      })
+      .catch(() => {});
     return () => {
       alive = false;
     };
@@ -226,9 +329,12 @@ export function VersionsScreen({
       return;
     }
     let alive = true;
-    void api.performancePresetStatus(ornitheProfile.id).then((next) => {
-      if (alive) setArgentumStatus(next);
-    });
+    void api
+      .performancePresetStatus(ornitheProfile.id)
+      .then((next) => {
+        if (alive) setArgentumStatus(next);
+      })
+      .catch(() => {});
     return () => {
       alive = false;
     };
@@ -344,6 +450,7 @@ export function VersionsScreen({
       .then((next) => {
         if (alive) setModFiles(next);
       })
+      .catch(() => {})
       .finally(() => {
         if (alive) setModsLoading(false);
       });
@@ -357,7 +464,24 @@ export function VersionsScreen({
       setModFiles([]);
       return;
     }
-    void api.listMods(selectedProfileId).then(setModFiles);
+    void api.listMods(selectedProfileId).then(setModFiles).catch(() => {});
+  };
+
+  const toggleMod = (mod: InstanceMod) => {
+    if (!selectedProfileId || modBusyFile !== null) return;
+    setModBusyFile(mod.filename);
+    const nextEnabled = !mod.enabled;
+    void api
+      .setModEnabled(selectedProfileId, mod.filename, nextEnabled)
+      .then(() => {
+        refreshMods();
+        onProfileRestored();
+        onNotify(`${nextEnabled ? "Enabled" : "Disabled"} ${mod.filename}`);
+      })
+      .catch((err: unknown) =>
+        onNotify(err instanceof Error ? err.message : "Could not change the mod state"),
+      )
+      .finally(() => setModBusyFile(null));
   };
 
   const copyBundleCode = () => {
@@ -447,6 +571,15 @@ export function VersionsScreen({
           </p>
         </div>
         <div className="chip-row">
+          <button
+            type="button"
+            className="btn btn--sm"
+            disabled={refreshing}
+            title="Fetch Mojang's Piston Meta manifest now"
+            onClick={refreshCatalogue}
+          >
+            <RefreshCw size={14} /> {refreshing ? "Refreshing…" : "Refresh catalogue"}
+          </button>
           <button
             type="button"
             className="btn btn--sm"
@@ -673,7 +806,9 @@ export function VersionsScreen({
                     <div className="kv-row">
                       <span className="kv-k">Auto-Profile Rule</span>
                       <span className="kv-v mono">
-                        {selected.era === "legacy_pvp" ? "*.hypixel.net → PvP" : "Default → Survival"}
+                        {launchRule
+                          ? `${launchRule.presetName} · ${ruleDescription(launchRule)}`
+                          : "No launch rule matches"}
                       </span>
                     </div>
                   </div>
@@ -904,7 +1039,12 @@ export function VersionsScreen({
                 </Tabs.Content>
 
                 <Tabs.Content value="mods" className="flex flex-col gap-2">
-                  <ModsPanel mods={modFiles} loading={modsLoading} />
+                  <ModsPanel
+                    mods={modFiles}
+                    loading={modsLoading}
+                    busyFile={modBusyFile}
+                    onToggle={toggleMod}
+                  />
                 </Tabs.Content>
 
                 <Tabs.Content value="snapshots" className="flex flex-col gap-3">
@@ -913,7 +1053,7 @@ export function VersionsScreen({
                       <History size={12} /> Time-Machine
                     </span>
                     <div className="chip-row">
-                      <Pill tone="guide">20 retained</Pill>
+                      <Pill tone="guide">{snapshotRetention} retained</Pill>
                       <button
                         type="button"
                         className="btn btn--sm"
@@ -987,7 +1127,8 @@ export function VersionsScreen({
                   )}
 
                   <div className="row-sub">
-                    Captures profile settings and the HUD layout. Instance files and mods are not included yet.
+                    Captures profile settings, HUD layout, instance configs and mod JARs. Singleplayer
+                    worlds/saves are not included.
                   </div>
                 </Tabs.Content>
 

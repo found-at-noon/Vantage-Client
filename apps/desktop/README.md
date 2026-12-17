@@ -11,6 +11,9 @@ The launcher shell. Everything user-visible lives here; every decision that matt
 | `pnpm preview:ui` (repo root) | Builds `dist` and serves it on `127.0.0.1:4173` — runs alongside `pnpm dev`. |
 | `pnpm --filter @vantage/desktop typecheck` | `tsc --noEmit`. |
 | `pnpm --filter @vantage/desktop build` | Production bundle in `dist/`. |
+| `pnpm --filter @vantage/desktop test` | Vitest fixture/helper and component smoke tests. |
+| `pnpm --filter @vantage/desktop visual` | Playwright Chrome visual-regression tests for every screen at `1200×827` and `1024×640` (use `visual:update` after an intentional UI change). |
+| `pnpm --filter @vantage/desktop tauri build` | Release Windows build plus NSIS and MSI installers under `target/release/bundle/`. Run `cargo xtask agent`, `hud`, and `config` first so the bundled resources are current. |
 | `cargo xtask tokens` | Regenerate `src/styles/tokens.generated.css`. |
 | `cargo xtask bindings` | Regenerate `src/lib/bindings.generated.ts`. |
 | `pnpm --filter @vantage/desktop icons` | Rebuild the Aperture V PNG/ICO set. |

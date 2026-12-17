@@ -83,8 +83,8 @@ export default function App() {
   const clearNotifications = () => setNotifications([]);
 
   useEffect(() => {
-    void Promise.all([api.profiles(), api.accounts(), api.appInfo()]).then(
-      ([nextProfiles, nextAccounts, nextInfo]) => {
+    void Promise.all([api.profiles(), api.accounts(), api.appInfo()])
+      .then(([nextProfiles, nextAccounts, nextInfo]) => {
         setProfiles(nextProfiles);
         setAccounts(nextAccounts);
         setInfo(nextInfo);
@@ -95,24 +95,38 @@ export default function App() {
             nextProfiles[0]?.id ??
             null,
         );
-      },
-    );
-    // The Piston Meta catalogue can take a few seconds; never block the shell.
+      })
+      .catch(() => notify("Could not load local launcher data", "error"));
+    // Offline-first: the backend reads its cached catalogue and never fetches
+    // Mojang metadata until the user explicitly refreshes it.
     void api.versions().then(setVersions).catch(() => setVersions([]));
+    let alive = true;
+    void api
+      .appSettings()
+      .then((settings) => {
+        if (alive) setReduceMotion(settings.reduceMotion);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
   }, []);
 
   const activeProfile = profiles.find((profile) => profile.id === activeId) ?? profiles[0] ?? null;
 
   const refreshProfiles = () => {
-    void api.profiles().then(setProfiles);
+    void api.profiles().then(setProfiles).catch(() => {});
   };
 
   useEffect(() => {
     if (!activeProfile) return;
     let alive = true;
-    void api.preflight(activeProfile.id).then((report) => {
-      if (alive) setPreflight(report);
-    });
+    void api
+      .preflight(activeProfile.id)
+      .then((report) => {
+        if (alive) setPreflight(report);
+      })
+      .catch(() => {});
     return () => {
       alive = false;
     };
@@ -121,9 +135,12 @@ export default function App() {
   useEffect(() => {
     if (!activeProfile) return;
     let alive = true;
-    void api.lastSessionStats(activeProfile.id).then((stats) => {
-      if (alive) setSessionStats(stats);
-    });
+    void api
+      .lastSessionStats(activeProfile.id)
+      .then((stats) => {
+        if (alive) setSessionStats(stats);
+      })
+      .catch(() => {});
     return () => {
       alive = false;
     };
@@ -162,11 +179,13 @@ export default function App() {
         setDiagnosis(null);
         setRunningProfileId(state.profileId);
         notify(state.message);
+        refreshProfiles();
       } else if (state.state === "exited") {
         setTask(null);
         setRunningProfileId((current) => (current === state.profileId ? null : current));
         notify(state.message);
         setStatsVersion((current) => current + 1);
+        refreshProfiles();
         if (state.code !== 0) setScreen("console");
       }
     }).then((fn) => {
@@ -204,6 +223,32 @@ export default function App() {
     }
   };
 
+  const handleLaunchBenchmark = async (
+    profileId: string,
+    label: string,
+    sceneId: string | null,
+  ) => {
+    const profile = profiles.find((item) => item.id === profileId);
+    if (!profile) {
+      notify("Profile not found", "error");
+      throw new Error("Profile not found");
+    }
+    setTask({ percent: 0, phase: "preparing", message: `Benchmark: ${label}` });
+    try {
+      await api.launchBenchmark(profile.id, label, sceneId);
+      if (!IS_TAURI) {
+        window.setTimeout(() => setTask(null), 600);
+      }
+    } catch (error) {
+      setTask(null);
+      notify(
+        error instanceof Error ? error.message : "Could not start benchmark run",
+        "error",
+      );
+      throw error;
+    }
+  };
+
   const handleInstall = async (version: string) => {
     setTask({ percent: 0, phase: "preparing", message: `Minecraft ${version}` });
     try {
@@ -232,6 +277,13 @@ export default function App() {
     });
   };
 
+  const handleReduceMotionChange = (value: boolean) => {
+    setReduceMotion(value);
+    void api.setReduceMotion(value).catch(() => {
+      notify("Could not persist animation preference", "error");
+    });
+  };
+
   const selectAccount = (uuid: string) => {
     setAccounts((current) =>
       current.map((account) => ({ ...account, active: account.uuid === uuid })),
@@ -242,7 +294,7 @@ export default function App() {
   };
 
   const refreshAccounts = () => {
-    void api.accounts().then(setAccounts);
+    void api.accounts().then(setAccounts).catch(() => {});
   };
 
   const addAccount = () => {
@@ -326,6 +378,8 @@ export default function App() {
             versions={versions}
             profiles={profiles}
             activeProfileId={activeProfile.id}
+            snapshotRetention={info?.snapshotRetention ?? 20}
+            onVersionsRefreshed={setVersions}
             onNotify={notify}
             onInstall={(version) => void handleInstall(version)}
             onLaunch={(profileId) => {
@@ -353,8 +407,12 @@ export default function App() {
       case "stats":
         return (
           <StatsScreen
+            profiles={profiles}
+            activeProfileId={activeProfile.id}
             refreshKey={statsVersion}
             reduceMotion={reduceMotion}
+            onStartBenchmark={handleLaunchBenchmark}
+            onProfileRestored={refreshProfiles}
             onNotify={notify}
           />
         );
@@ -375,7 +433,7 @@ export default function App() {
             info={info}
             profile={activeProfile}
             reduceMotion={reduceMotion}
-            onReduceMotionChange={setReduceMotion}
+            onReduceMotionChange={handleReduceMotionChange}
             onRamChange={handleRamChange}
             onNotify={notify}
           />

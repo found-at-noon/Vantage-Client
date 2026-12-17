@@ -1,8 +1,9 @@
 import * as Popover from "@radix-ui/react-popover";
-import { Check, ChevronDown, Plus, ShieldCheck } from "lucide-react";
+import { Check, ChevronDown, Palette, Plus, ShieldCheck } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { api } from "../lib/ipc";
 import type { AccountSummary, DeviceCodeInfo } from "../lib/types";
+import { AccountSkinDialog } from "./AccountSkinDialog";
 import { Avatar } from "./common";
 
 interface Props {
@@ -24,13 +25,22 @@ export function AccountsMenu({
   const [device, setDevice] = useState<DeviceCodeInfo | null>(null);
   const [starting, setStarting] = useState(false);
   const [skins, setSkins] = useState<Record<string, string | null>>({});
+  const [skinAccountUuid, setSkinAccountUuid] = useState<string | null>(null);
   const requestedSkins = useRef<Set<string>>(new Set());
+  const callbacks = useRef({ onMicrosoftSignedIn, onNotify });
   const active = accounts.find((account) => account.active) ?? accounts[0];
+  const skinAccount =
+    accounts.find((account) => account.uuid === skinAccountUuid) ?? null;
 
   useEffect(() => {
+    callbacks.current = { onMicrosoftSignedIn, onNotify };
+  }, [onMicrosoftSignedIn, onNotify]);
+
+  useEffect(() => {
+    // Skins are fetched only after the user explicitly opens the account menu.
+    if (!open) return;
     for (const account of accounts) {
       if (account.kind !== "microsoft") continue;
-      if (!account.active && !open) continue;
       if (requestedSkins.current.has(account.uuid)) continue;
       requestedSkins.current.add(account.uuid);
       void api
@@ -57,8 +67,8 @@ export function AccountsMenu({
         if (account) {
           setDevice(null);
           setStarting(false);
-          onMicrosoftSignedIn();
-          onNotify(`Signed in as ${account.name}`);
+          callbacks.current.onMicrosoftSignedIn();
+          callbacks.current.onNotify(`Signed in as ${account.name}`);
           setOpen(false);
           return;
         }
@@ -67,7 +77,9 @@ export function AccountsMenu({
         if (stopped) return;
         setDevice(null);
         setStarting(false);
-        onNotify(error instanceof Error ? error.message : "Microsoft sign-in failed");
+        callbacks.current.onNotify(
+          error instanceof Error ? error.message : "Microsoft sign-in failed",
+        );
       }
     };
     timer = window.setTimeout(() => void poll(), interval);
@@ -75,7 +87,7 @@ export function AccountsMenu({
       stopped = true;
       if (timer !== undefined) window.clearTimeout(timer);
     };
-  }, [device, onMicrosoftSignedIn, onNotify]);
+  }, [device]);
 
   const startMicrosoftSignIn = async () => {
     setStarting(true);
@@ -89,6 +101,7 @@ export function AccountsMenu({
   };
 
   return (
+    <>
     <Popover.Root open={open} onOpenChange={setOpen}>
       <Popover.Trigger asChild>
         <button type="button" className="account-chip" aria-label="Switch account">
@@ -126,29 +139,48 @@ export function AccountsMenu({
               <div className="eyebrow px-2 pt-1 pb-2">Accounts</div>
               <div className="flex flex-col gap-1">
                 {accounts.map((account) => (
-                  <button
-                    key={account.uuid}
-                    type="button"
-                    className="menu-item"
-                    onClick={() => {
-                      onSelect(account.uuid);
-                      setOpen(false);
-                    }}
-                  >
-                    <Avatar
-                      name={account.name}
-                      skin={skins[account.uuid]}
-                      active={account.active}
-                      size={28}
-                    />
-                    <span className="flex-1 min-w-0">
-                      <span className="row-title block truncate">{account.name}</span>
-                      <span className="row-sub">
-                        {account.kind === "microsoft" ? "Microsoft account" : "Offline profile"}
+                  <div key={account.uuid} className="account-menu-row">
+                    <button
+                      type="button"
+                      className="menu-item account-menu-main"
+                      onClick={() => {
+                        onSelect(account.uuid);
+                        setOpen(false);
+                      }}
+                    >
+                      <Avatar
+                        name={account.name}
+                        skin={skins[account.uuid]}
+                        active={account.active}
+                        size={28}
+                      />
+                      <span className="flex-1 min-w-0">
+                        <span className="row-title block truncate">{account.name}</span>
+                        <span className="row-sub">
+                          {account.kind === "microsoft"
+                            ? "Microsoft account"
+                            : "Offline profile"}
+                        </span>
                       </span>
-                    </span>
-                    {account.active ? <Check size={14} className="text-[var(--accent-fg)]" /> : null}
-                  </button>
+                      {account.active ? (
+                        <Check size={14} className="text-[var(--accent-fg)]" />
+                      ) : null}
+                    </button>
+                    {account.kind === "microsoft" ? (
+                      <button
+                        type="button"
+                        className="chrome-btn account-skin-btn"
+                        title={`Change skin and capes for ${account.name}`}
+                        aria-label={`Change skin and capes for ${account.name}`}
+                        onClick={() => {
+                          setOpen(false);
+                          setSkinAccountUuid(account.uuid);
+                        }}
+                      >
+                        <Palette size={14} />
+                      </button>
+                    ) : null}
+                  </div>
                 ))}
               </div>
               <div className="divider my-2" />
@@ -190,5 +222,16 @@ export function AccountsMenu({
         </Popover.Content>
       </Popover.Portal>
     </Popover.Root>
+    <AccountSkinDialog
+      account={skinAccount}
+      face={skinAccount ? (skins[skinAccount.uuid] ?? null) : null}
+      onClose={() => setSkinAccountUuid(null)}
+      onFaceChange={(uuid, face) => {
+        setSkins((current) => ({ ...current, [uuid]: face }));
+        if (face === null) requestedSkins.current.delete(uuid);
+      }}
+      onNotify={onNotify}
+    />
+    </>
   );
 }

@@ -154,6 +154,9 @@ pub fn validate(bundle: &Bundle) -> Result<(), Error> {
     {
         return Err(Error::Invalid("preset".to_owned()));
     }
+    if let Some(hud) = &bundle.hud {
+        validate_hud(hud)?;
+    }
     if bundle.mods.len() > 256 {
         return Err(Error::Invalid("mods".to_owned()));
     }
@@ -173,6 +176,95 @@ pub fn validate(bundle: &Bundle) -> Result<(), Error> {
         }
         if !filenames.insert(item.filename.as_str()) {
             return Err(Error::Invalid("duplicate mod filename".to_owned()));
+        }
+    }
+    Ok(())
+}
+
+const HUD_ANCHORS: &[&str] = &[
+    "top_left",
+    "top_center",
+    "top_right",
+    "middle_left",
+    "center",
+    "middle_right",
+    "bottom_left",
+    "bottom_center",
+    "bottom_right",
+];
+
+fn validate_hud(hud: &serde_json::Value) -> Result<(), Error> {
+    let Some(items) = hud.as_array() else {
+        return Err(Error::Invalid("hud".to_owned()));
+    };
+    if items.len() > 32 {
+        return Err(Error::Invalid("hud".to_owned()));
+    }
+    let mut ids = std::collections::BTreeSet::new();
+    for item in items {
+        let Some(object) = item.as_object() else {
+            return Err(Error::Invalid("hud entry".to_owned()));
+        };
+        let Some(id) = object.get("id").and_then(serde_json::Value::as_str) else {
+            return Err(Error::Invalid("hud.id".to_owned()));
+        };
+        if !valid_token(id, 32) || !ids.insert(id) {
+            return Err(Error::Invalid(format!("hud.{id}.id")));
+        }
+        for key in ["label", "category"] {
+            if let Some(value) = object.get(key) {
+                let Some(text) = value.as_str() else {
+                    return Err(Error::Invalid(format!("hud.{id}.{key}")));
+                };
+                if !valid_name(text) {
+                    return Err(Error::Invalid(format!("hud.{id}.{key}")));
+                }
+            }
+        }
+        if let Some(enabled) = object.get("enabled")
+            && !enabled.is_boolean()
+        {
+            return Err(Error::Invalid(format!("hud.{id}.enabled")));
+        }
+        if let Some(anchor) = object.get("anchor") {
+            let Some(anchor) = anchor.as_str() else {
+                return Err(Error::Invalid(format!("hud.{id}.anchor")));
+            };
+            if !HUD_ANCHORS.contains(&anchor) {
+                return Err(Error::Invalid(format!("hud.{id}.anchor")));
+            }
+        }
+        if let Some(x) = object.get("x") {
+            let Some(value) = x.as_f64() else {
+                return Err(Error::Invalid(format!("hud.{id}.x")));
+            };
+            if !value.is_finite() || !(0.0..=4096.0).contains(&value) {
+                return Err(Error::Invalid(format!("hud.{id}.x")));
+            }
+        }
+        if let Some(y) = object.get("y") {
+            let Some(value) = y.as_f64() else {
+                return Err(Error::Invalid(format!("hud.{id}.y")));
+            };
+            if !value.is_finite() || !(0.0..=4096.0).contains(&value) {
+                return Err(Error::Invalid(format!("hud.{id}.y")));
+            }
+        }
+        if let Some(scale) = object.get("scale") {
+            let Some(value) = scale.as_f64() else {
+                return Err(Error::Invalid(format!("hud.{id}.scale")));
+            };
+            if !value.is_finite() || !(0.25..=4.0).contains(&value) {
+                return Err(Error::Invalid(format!("hud.{id}.scale")));
+            }
+        }
+        if let Some(opacity) = object.get("opacity") {
+            let Some(value) = opacity.as_f64() else {
+                return Err(Error::Invalid(format!("hud.{id}.opacity")));
+            };
+            if !value.is_finite() || !(0.0..=1.0).contains(&value) {
+                return Err(Error::Invalid(format!("hud.{id}.opacity")));
+            }
         }
     }
     Ok(())
@@ -246,6 +338,39 @@ mod tests {
         let mut bad = bundle();
         bad.mods[0].sha1 = "nope".to_owned();
         assert!(import(&serde_json::to_string(&bad).unwrap_or_default()).is_err());
+    }
+
+    #[test]
+    fn rejects_malformed_hud_layouts() {
+        let mut bad = bundle();
+        bad.hud = Some(serde_json::json!({ "id": "fps" }));
+        assert!(validate(&bad).is_err());
+
+        let mut bad = bundle();
+        bad.hud = Some(serde_json::json!([{ "id": "fps" }, { "id": "fps" }]));
+        assert!(validate(&bad).is_err());
+
+        let mut bad = bundle();
+        bad.hud = Some(serde_json::json!([{ "id": "fps", "anchor": "nowhere" }]));
+        assert!(validate(&bad).is_err());
+
+        let mut bad = bundle();
+        bad.hud = Some(serde_json::json!([{ "id": "fps", "opacity": 4.0 }]));
+        assert!(validate(&bad).is_err());
+
+        let mut good = bundle();
+        good.hud = Some(serde_json::json!([{
+            "id": "fps",
+            "label": "FPS Counter",
+            "category": "Performance",
+            "enabled": true,
+            "anchor": "top_left",
+            "x": 12.0,
+            "y": 12.0,
+            "scale": 1.0,
+            "opacity": 0.6
+        }]));
+        assert!(validate(&good).is_ok());
     }
 
     #[test]

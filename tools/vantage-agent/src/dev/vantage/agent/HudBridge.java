@@ -10,6 +10,20 @@ import java.nio.file.Files;
  */
 public final class HudBridge {
     private static final boolean ENABLED;
+    private static final boolean DEBUG = Boolean.getBoolean("vantage.hud.debug");
+    private static final boolean HIDE_HUD = Boolean.getBoolean("vantage.benchmark.hideHud");
+    private static final boolean BENCHMARK_TIMED =
+            Long.getLong("vantage.benchmark.seconds", 0L) > 0L;
+    private static final double CAMERA_WARMUP_SECONDS =
+            Math.max(0L, Long.getLong("vantage.benchmark.warmup", 10L));
+    private static final float[] CAMERA_PARAMS =
+            cameraParamsFor(System.getProperty("vantage.benchmark.camera", ""));
+    private static final float CAMERA_DURATION_SECONDS =
+            (float)
+                    Math.max(
+                            1L,
+                            Long.getLong("vantage.benchmark.warmup", 10L)
+                                    + Long.getLong("vantage.benchmark.seconds", 90L));
     private static final File LAYOUT_FILE;
     private static final boolean[] INPUT_STATES = new boolean[8];
     private static boolean visible = true;
@@ -18,6 +32,14 @@ public final class HudBridge {
     private static long lastLayoutModified = Long.MIN_VALUE;
     private static long lastGamePollNanos;
     private static int framesUntilLayoutCheck;
+    private static long lastBenchmarkStatsNanos;
+    private static boolean benchmarkStatsValid;
+    private static float benchmarkAvgFps;
+    private static float benchmarkP1LowFps;
+    private static float benchmarkPeakFps;
+    private static float benchmarkP95Ms;
+    private static float benchmarkP99Ms;
+    private static float benchmarkSlowPct;
 
     static {
         boolean loaded = false;
@@ -77,6 +99,18 @@ public final class HudBridge {
         keyHeld(state != 0);
     }
 
+    /** Asks the native helper to post WM_CLOSE to the game window. */
+    public static boolean requestClose() {
+        if (!ENABLED) {
+            return false;
+        }
+        try {
+            return nativeRequestClose();
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
     /** LWJGL 2 reports key state as a boolean. */
     public static void keyHeld(boolean pressed) {
         if (!ENABLED) {
@@ -113,6 +147,7 @@ public final class HudBridge {
             float[] state = GameStateProbe.read();
             if (state != null) {
                 lastGameValid = true;
+                FrameCounters.notifyWorldReady();
                 nativeGameState(
                         true,
                         state[0],
@@ -130,14 +165,125 @@ public final class HudBridge {
         }
     }
 
+    private static void updateCamera() {
+        if (CAMERA_PARAMS == null) {
+            return;
+        }
+        float elapsed = FrameCounters.benchmarkElapsedSeconds();
+        if (elapsed < 0.0f) {
+            return;
+        }
+        GameStateProbe.applyCamera(elapsed, CAMERA_PARAMS, CAMERA_DURATION_SECONDS);
+    }
+
+    private static boolean updateBenchmarkOverlay() {
+        if (!BENCHMARK_TIMED) {
+            return false;
+        }
+        float elapsed = FrameCounters.benchmarkElapsedSeconds();
+        if (elapsed < 0.0f) {
+            benchmarkStatsValid = false;
+            lastBenchmarkStatsNanos = 0L;
+            if (ENABLED) {
+                try {
+                    nativeBenchmark(
+                            false, false, 0.0f, 0.0f,
+                            0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, false);
+                } catch (Throwable ignored) {
+                    // Overlay support is optional.
+                }
+            }
+            return false;
+        }
+        float warmup = FrameCounters.benchmarkWarmupSeconds();
+        float total = FrameCounters.benchmarkTotalSeconds();
+        boolean recording = elapsed >= warmup;
+        float remaining =
+                recording
+                        ? Math.max(0.0f, total - elapsed)
+                        : Math.max(0.0f, warmup - elapsed);
+        long now = System.nanoTime();
+        if (!recording) {
+            benchmarkStatsValid = false;
+            lastBenchmarkStatsNanos = 0L;
+        } else if (now - lastBenchmarkStatsNanos >= 500_000_000L) {
+            lastBenchmarkStatsNanos = now;
+            float[] stats = FrameCounters.benchmarkLiveStats();
+            if (stats != null && stats.length >= 6) {
+                benchmarkAvgFps = stats[0];
+                benchmarkP1LowFps = stats[1];
+                benchmarkPeakFps = stats[2];
+                benchmarkP95Ms = stats[3];
+                benchmarkP99Ms = stats[4];
+                benchmarkSlowPct = stats[5];
+                benchmarkStatsValid = true;
+            }
+        }
+        if (ENABLED) {
+            try {
+                // Whole-second timer text keeps Vulkan layered-window redraws
+                // tied to visible changes instead of every rendered frame.
+                float displayRemaining = Math.max(0.0f, (float) Math.ceil(remaining));
+                nativeBenchmark(
+                        true,
+                        recording,
+                        displayRemaining,
+                        FrameCounters.currentFps(),
+                        benchmarkAvgFps,
+                        benchmarkP1LowFps,
+                        benchmarkPeakFps,
+                        benchmarkP95Ms,
+                        benchmarkP99Ms,
+                        benchmarkSlowPct,
+                        benchmarkStatsValid);
+            } catch (Throwable ignored) {
+                // Overlay support is optional.
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Camera orbit parameters:
+     * {centerX, centerZ, startRadius, endRadius, startY, rise, targetY}.
+     * Warm-up moves smoothly from the saved spawn point to the elevated orbit;
+     * the recording window then completes one full orbit around the scene.
+     */
+    private static float[] cameraParamsFor(String scene) {
+        switch (scene) {
+            case "village":
+            case "village-1214":
+            case "village-1204":
+                return new float[] {-272.0f, 160.0f, 30.0f, 34.0f, 90.0f, 4.0f, 80.0f};
+            case "reef":
+            case "reef-1214":
+            case "reef-1204":
+                return new float[] {64.0f, 128.0f, 9.0f, 11.0f, 60.0f, 0.0f, 53.0f};
+            case "cherry":
+            case "cherry-1214":
+            case "cherry-1204":
+                return new float[] {-258.0f, -226.0f, 24.0f, 28.0f, 130.0f, 4.0f, 116.0f};
+            case "meadow":
+            case "meadow-1214":
+            case "meadow-1204":
+                return new float[] {-78.0f, -405.0f, 26.0f, 30.0f, 118.0f, 4.0f, 100.0f};
+            default:
+                return null;
+        }
+    }
+
     public static void frame() {
+        updateGameState();
+        updateCamera();
+        boolean benchmarkActive = updateBenchmarkOverlay();
         if (!ENABLED) {
             return;
         }
         refreshLayout();
-        updateGameState();
         try {
-            nativeFrame(FrameCounters.currentFps(), visible);
+            nativeFrame(
+                    FrameCounters.currentFps(),
+                    (visible && !HIDE_HUD) || benchmarkActive);
         } catch (Throwable ignored) {
             // Never let the overlay break a frame.
         }
@@ -145,6 +291,9 @@ public final class HudBridge {
 
     /** Vulkan present hooks: draw through the click-through Win32 overlay. */
     public static void frameVulkan() {
+        updateGameState();
+        updateCamera();
+        boolean benchmarkActive = updateBenchmarkOverlay();
         if (!ENABLED) {
             return;
         }
@@ -154,9 +303,10 @@ public final class HudBridge {
             visible = !visible;
         }
         lastKeyDown = pressed;
-        updateGameState();
         try {
-            nativeFrameOverlay(FrameCounters.currentFps(), visible);
+            nativeFrameOverlay(
+                    FrameCounters.currentFps(),
+                    (visible && !HIDE_HUD) || benchmarkActive);
         } catch (Throwable ignored) {
             // Never let the overlay break a frame.
         }
@@ -169,6 +319,7 @@ public final class HudBridge {
     private static final class GameStateProbe {
         private static boolean initialized;
         private static boolean unavailable;
+        private static boolean failureLogged;
         private static long nextRetryNanos;
         private static java.lang.reflect.Method getInstance;
         private static java.lang.reflect.Field playerField;
@@ -189,6 +340,26 @@ public final class HudBridge {
         private static java.lang.reflect.Field vecX;
         private static java.lang.reflect.Field vecY;
         private static java.lang.reflect.Field vecZ;
+        private static java.lang.reflect.Method setPos;
+        private static java.lang.reflect.Method setYRot;
+        private static java.lang.reflect.Method setXRot;
+        private static java.lang.reflect.Method setDeltaMovement;
+        private static java.lang.reflect.Field prevX;
+        private static java.lang.reflect.Field prevY;
+        private static java.lang.reflect.Field prevZ;
+        private static java.lang.reflect.Field prevYRot;
+        private static java.lang.reflect.Field prevXRot;
+        private static boolean ornithe;
+        private static java.lang.reflect.Field ornithePosX;
+        private static java.lang.reflect.Field ornithePosY;
+        private static java.lang.reflect.Field ornithePosZ;
+        private static java.lang.reflect.Field ornitheInventoryField;
+        private static java.lang.reflect.Field ornitheArmorArrayField;
+        private static java.lang.reflect.Method ornitheStackItem;
+        private static java.lang.reflect.Method ornitheStackMaxDamage;
+        private static java.lang.reflect.Method ornitheStackDamage;
+        private static java.lang.reflect.Field ornitheHitEntityField;
+        private static java.lang.reflect.Field ornitheHitVecField;
 
         private GameStateProbe() {}
 
@@ -237,7 +408,16 @@ public final class HudBridge {
                 String hitPosName,
                 String vecXName,
                 String vecYName,
-                String vecZName) {
+                String vecZName,
+                String setPosName,
+                String setYRotName,
+                String setXRotName,
+                String setDeltaMovementName,
+                String prevXName,
+                String prevYName,
+                String prevZName,
+                String prevYRotName,
+                String prevXRotName) {
             try {
                 getInstance = clientClass.getMethod(getInstanceName);
                 playerField = clientClass.getField(playerFieldName);
@@ -261,9 +441,49 @@ public final class HudBridge {
                 vecX = vecClass.getField(vecXName);
                 vecY = vecClass.getField(vecYName);
                 vecZ = vecClass.getField(vecZName);
+                try {
+                    setPos =
+                            playerClass.getMethod(
+                                    setPosName, double.class, double.class, double.class);
+                    setYRot = playerClass.getMethod(setYRotName, float.class);
+                    setXRot = playerClass.getMethod(setXRotName, float.class);
+                    setDeltaMovement =
+                            playerClass.getMethod(
+                                    setDeltaMovementName,
+                                    double.class,
+                                    double.class,
+                                    double.class);
+                } catch (Throwable error) {
+                    setPos = null;
+                    setYRot = null;
+                    setXRot = null;
+                    setDeltaMovement = null;
+                    if (DEBUG) {
+                        System.err.println("[Vantage] benchmark camera bind failed: " + error);
+                    }
+                }
+                try {
+                    prevX = playerClass.getField(prevXName);
+                    prevY = playerClass.getField(prevYName);
+                    prevZ = playerClass.getField(prevZName);
+                    prevYRot = playerClass.getField(prevYRotName);
+                    prevXRot = playerClass.getField(prevXRotName);
+                } catch (Throwable error) {
+                    prevX = null;
+                    prevY = null;
+                    prevZ = null;
+                    prevYRot = null;
+                    prevXRot = null;
+                    if (DEBUG) {
+                        System.err.println("[Vantage] benchmark camera prev bind failed: " + error);
+                    }
+                }
                 initialized = true;
                 return true;
-            } catch (Throwable ignored) {
+            } catch (Throwable error) {
+                if (DEBUG) {
+                    System.err.println("[Vantage] HUD game-state bind failed: " + error);
+                }
                 return false;
             }
         }
@@ -272,7 +492,10 @@ public final class HudBridge {
             if (initializeFabric()) {
                 return true;
             }
-            return initializeOfficial();
+            if (initializeOfficial()) {
+                return true;
+            }
+            return initializeOrnithe();
         }
 
         private static boolean initializeFabric() {
@@ -319,7 +542,16 @@ public final class HudBridge {
                     "method_17784",
                     "field_1352",
                     "field_1351",
-                    "field_1350");
+                    "field_1350",
+                    "method_5814",
+                    "method_36456",
+                    "method_36457",
+                    "method_18800",
+                    "field_6014",
+                    "field_6036",
+                    "field_5969",
+                    "field_5982",
+                    "field_6004");
         }
 
         private static boolean initializeOfficial() {
@@ -366,7 +598,165 @@ public final class HudBridge {
                     "getLocation",
                     "x",
                     "y",
-                    "z");
+                    "z",
+                    "setPos",
+                    "setYRot",
+                    "setXRot",
+                    "setDeltaMovement",
+                    "xo",
+                    "yo",
+                    "zo",
+                    "yRotO",
+                    "xRotO");
+        }
+
+        /**
+         * Ornithe Gen 2 / Calamus intermediary runtime names for 1.8.9. The
+         * generated mappings are fixed per version, so these names are stable
+         * for the Ornithe 1.8.9 profile while remaining reflection-only.
+         */
+        private static boolean initializeOrnithe() {
+            Class<?> clientClass = loadAny("net.minecraft.client.Minecraft");
+            Class<?> playerClass = loadAny("net.minecraft.unmapped.C_57778754");
+            Class<?> worldClass = loadAny("net.minecraft.unmapped.C_34399650");
+            Class<?> hitResultClass = loadAny("net.minecraft.unmapped.C_24654288");
+            Class<?> vecClass = loadAny("net.minecraft.unmapped.C_94584382");
+            Class<?> inventoryClass = loadAny("net.minecraft.unmapped.C_87542771");
+            Class<?> stackClass = loadAny("net.minecraft.unmapped.C_88708284");
+            if (clientClass == null
+                    || playerClass == null
+                    || worldClass == null
+                    || hitResultClass == null
+                    || vecClass == null
+                    || inventoryClass == null
+                    || stackClass == null) {
+                return false;
+            }
+            try {
+                getInstance = clientClass.getMethod("m_20213497");
+                playerField = clientClass.getField("f_28396371");
+                worldField = clientClass.getField("f_26407825");
+                crosshairField = clientClass.getField("f_81460813");
+                ornithePosX = playerClass.getField("f_78826675");
+                ornithePosY = playerClass.getField("f_31030949");
+                ornithePosZ = playerClass.getField("f_97691941");
+                getArmor = playerClass.getMethod("m_75145386");
+                ornitheInventoryField = playerClass.getField("f_29439708");
+                ornitheArmorArrayField = inventoryClass.getField("f_52412003");
+                ornitheStackItem = stackClass.getMethod("m_23235460");
+                ornitheStackMaxDamage = stackClass.getMethod("m_74550539");
+                ornitheStackDamage = stackClass.getMethod("m_21098843");
+                ornitheHitEntityField = hitResultClass.getField("f_38514196");
+                ornitheHitVecField = hitResultClass.getField("f_94083482");
+                vecX = vecClass.getField("f_96140729");
+                vecY = vecClass.getField("f_95060918");
+                vecZ = vecClass.getField("f_88390642");
+                ornithe = true;
+                initialized = true;
+                if (DEBUG) {
+                    System.err.println("[Vantage] Ornithe HUD game-state adapter bound");
+                }
+                return true;
+            } catch (Throwable error) {
+                if (DEBUG) {
+                    System.err.println("[Vantage] Ornithe HUD game-state bind failed: " + error);
+                }
+                ornithe = false;
+                return false;
+            }
+        }
+
+        static void applyCamera(float elapsed, float[] params, float durationSeconds) {
+            if (params == null) {
+                return;
+            }
+            long now = System.nanoTime();
+            try {
+                if (!initialized) {
+                    if (unavailable && now < nextRetryNanos) {
+                        return;
+                    }
+                    unavailable = false;
+                    if (!initialize()) {
+                        unavailable = true;
+                        nextRetryNanos = now + 5_000_000_000L;
+                        return;
+                    }
+                }
+                if (setPos == null || setYRot == null || setXRot == null) {
+                    return;
+                }
+                Object client = getInstance.invoke(null);
+                if (client == null) {
+                    return;
+                }
+                Object player = playerField.get(client);
+                if (player == null) {
+                    return;
+                }
+                double total = Math.max(1.0, durationSeconds);
+                double clampedElapsed = Math.max(0.0, Math.min(elapsed, total));
+                double warmup = Math.min(total, CAMERA_WARMUP_SECONDS);
+                double smooth;
+                double angle;
+                if (clampedElapsed < warmup) {
+                    double w = warmup <= 0.0 ? 1.0 : clampedElapsed / warmup;
+                    smooth = w * w * (3.0 - 2.0 * w);
+                    angle = Math.PI / 2.0;
+                } else {
+                    smooth = 1.0;
+                    double orbit =
+                            Math.min(
+                                    1.0,
+                                    (clampedElapsed - warmup)
+                                            / Math.max(0.001, total - warmup));
+                    angle = Math.PI / 2.0 + orbit * Math.PI * 2.0;
+                }
+                double cx = params[0];
+                double cz = params[1];
+                double radius = params[2] + (params[3] - params[2]) * smooth;
+                double x = cx + Math.cos(angle) * radius;
+                double z = cz + Math.sin(angle) * radius;
+                double y = params[4] + params[5] * smooth;
+                double eyeY = y + 1.62;
+                double dx = cx - x;
+                double dy = params[6] - eyeY;
+                double dz = cz - z;
+                float yaw = (float) Math.toDegrees(Math.atan2(-dx, dz));
+                float pitch =
+                        (float)
+                                (-Math.toDegrees(
+                                        Math.atan2(dy, Math.sqrt(dx * dx + dz * dz))));
+                setPos.invoke(player, x, y, z);
+                setYRot.invoke(player, yaw);
+                setXRot.invoke(player, pitch);
+                if (setDeltaMovement != null) {
+                    setDeltaMovement.invoke(player, 0.0, 0.0, 0.0);
+                }
+                // Keep previous-tick interpolation fields in sync with the
+                // per-frame camera pose so the renderer never interpolates
+                // between a stale tick position and the new frame position.
+                if (prevX != null) {
+                    prevX.setDouble(player, x);
+                }
+                if (prevY != null) {
+                    prevY.setDouble(player, y);
+                }
+                if (prevZ != null) {
+                    prevZ.setDouble(player, z);
+                }
+                if (prevYRot != null) {
+                    prevYRot.setFloat(player, yaw);
+                }
+                if (prevXRot != null) {
+                    prevXRot.setFloat(player, pitch);
+                }
+            } catch (Throwable error) {
+                if (DEBUG && !failureLogged) {
+                    failureLogged = true;
+                    System.err.println("[Vantage] benchmark camera update failed: " + error);
+                }
+            }
         }
 
         static float[] read() {
@@ -379,6 +769,11 @@ public final class HudBridge {
                 if (!initialized && !initialize()) {
                     unavailable = true;
                     nextRetryNanos = now + 5_000_000_000L;
+                    if (DEBUG && !failureLogged) {
+                        failureLogged = true;
+                        System.err.println(
+                                "[Vantage] HUD game-state adapter unavailable; coords/armor/reach stay hidden.");
+                    }
                     return null;
                 }
                 Object client = getInstance.invoke(null);
@@ -389,6 +784,9 @@ public final class HudBridge {
                 Object player = playerField.get(client);
                 if (world == null || player == null) {
                     return null;
+                }
+                if (ornithe) {
+                    return readOrnithe(client, player);
                 }
                 double px = ((Number) getX.invoke(player)).doubleValue();
                 double py = ((Number) getY.invoke(player)).doubleValue();
@@ -431,11 +829,85 @@ public final class HudBridge {
                     (float) durability,
                     reach
                 };
-            } catch (Throwable ignored) {
+            } catch (Throwable error) {
+                if (DEBUG && !failureLogged) {
+                    failureLogged = true;
+                    System.err.println("[Vantage] HUD game-state read failed: " + error);
+                }
                 return null;
             }
         }
+
+        private static float[] readOrnithe(Object client, Object player) throws Exception {
+            double px = ornithePosX.getDouble(player);
+            double py = ornithePosY.getDouble(player);
+            double pz = ornithePosZ.getDouble(player);
+            double eyeY = py + 1.62;
+            int armorPoints = ((Number) getArmor.invoke(player)).intValue();
+            int durability = 0;
+            Object inventory = ornitheInventoryField.get(player);
+            if (inventory != null) {
+                Object armor = ornitheArmorArrayField.get(inventory);
+                if (armor instanceof Object[]) {
+                    for (Object stack : (Object[]) armor) {
+                        if (stack == null) {
+                            continue;
+                        }
+                        Object item = ornitheStackItem.invoke(stack);
+                        if (item == null) {
+                            continue;
+                        }
+                        int maxDamage =
+                                ((Number) ornitheStackMaxDamage.invoke(stack)).intValue();
+                        if (maxDamage <= 0) {
+                            continue;
+                        }
+                        int damage = ((Number) ornitheStackDamage.invoke(stack)).intValue();
+                        durability += Math.max(0, maxDamage - damage);
+                    }
+                }
+            }
+            float reach = 0.0f;
+            Object hit = crosshairField.get(client);
+            if (hit != null) {
+                Object entityHit = ornitheHitEntityField.get(hit);
+                if (entityHit != null) {
+                    Object pos = ornitheHitVecField.get(hit);
+                    if (pos != null) {
+                        double hx = vecX.getDouble(pos);
+                        double hy = vecY.getDouble(pos);
+                        double hz = vecZ.getDouble(pos);
+                        double dx = hx - px;
+                        double dy = hy - eyeY;
+                        double dz = hz - pz;
+                        reach = (float) Math.sqrt(dx * dx + dy * dy + dz * dz);
+                    }
+                }
+            }
+            return new float[] {
+                (float) Math.floor(px),
+                (float) Math.floor(py),
+                (float) Math.floor(pz),
+                (float) armorPoints,
+                (float) durability,
+                reach
+            };
+        }
     }
+
+    private static native void nativeBenchmark(
+            boolean active,
+            boolean recording,
+            float remaining,
+            float fps,
+            float avgFps,
+            float p1LowFps,
+            float peakFps,
+            float p95Ms,
+            float p99Ms,
+            float slowPct,
+            boolean statsValid);
+
 
     private static native void nativeConfigure(byte[] layout);
 
@@ -457,4 +929,6 @@ public final class HudBridge {
     private static native void nativeFrameOverlay(float fps, boolean visible);
 
     private static native boolean nativeRightShiftDown();
+
+    private static native boolean nativeRequestClose();
 }

@@ -9,7 +9,7 @@ import {
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { GithubIcon } from "../components/GithubIcon";
-import { Pill, Segmented, SliderRow, Toggle } from "../components/common";
+import { Pill, SliderRow, Toggle } from "../components/common";
 import { api } from "../lib/ipc";
 import type { AppInfo, ProfileSummary } from "../lib/types";
 
@@ -67,11 +67,6 @@ export function SettingsScreen({
 }: Props) {
   const [section, setSection] = useState<Section>("general");
   const [ram, setRam] = useState(profile?.ramGb ?? 4);
-  const [minimizeToTray, setMinimizeToTray] = useState(true);
-  const [closeOnLaunch, setCloseOnLaunch] = useState(false);
-  const [channel, setChannel] = useState<"stable" | "nightly">("stable");
-  const [hudFont, setHudFont] = useState<"geist" | "minecraft" | "mono">("geist");
-  const [hudRadius, setHudRadius] = useState(6);
   useEffect(() => {
     if (profile) setRam(profile.ramGb);
   }, [profile]);
@@ -86,7 +81,7 @@ export function SettingsScreen({
       <div className="page-header">
         <div>
           <h1 className="page-title">Settings</h1>
-          <p className="page-sub">Local-only configuration · persisted in SQLite · zero telemetry</p>
+          <p className="page-sub">Local-only configuration · SQLite-backed preferences · zero telemetry</p>
         </div>
         <Pill tone="ready" dot>
           Zero telemetry
@@ -122,43 +117,33 @@ export function SettingsScreen({
             <div className="flat-card">
               <div className="card-head">
                 <h2 className="section-title">General</h2>
+                <Pill tone="guide">Alpha behavior</Pill>
               </div>
-              <div className="card-body">
+              <div className="card-body flex flex-col gap-3">
+                <p className="row-sub">
+                  Vantage has no tray icon and does not close itself when Minecraft starts in this
+                  alpha. The launcher stays open until you close it, and there is no release-channel
+                  switcher or in-app updater yet.
+                </p>
                 <div className="setting-row">
                   <div>
-                    <div className="row-title">Minimize to tray while playing</div>
-                    <div className="row-sub">Frees the taskbar and keeps the HUD IPC bridge alive.</div>
+                    <div className="row-title">Local data</div>
+                    <div className="row-sub">
+                      Profiles, accounts, HUD layout, auto-profile rules, playtime history and your
+                      motion preference are stored locally in SQLite under the Vantage data folder.
+                    </div>
                   </div>
-                  <Toggle
-                    label="Minimize to tray"
-                    checked={minimizeToTray}
-                    onCheckedChange={setMinimizeToTray}
-                  />
+                  <Pill mono>SQLite</Pill>
                 </div>
                 <div className="setting-row">
                   <div>
-                    <div className="row-title">Close launcher when Minecraft starts</div>
-                    <div className="row-sub">Reopen any time from the tray icon.</div>
+                    <div className="row-title">Network access</div>
+                    <div className="row-sub">
+                      Downloads happen only on your actions: installing, launching, refreshing the
+                      version catalogue, signing in, or opening Microsoft account skins.
+                    </div>
                   </div>
-                  <Toggle
-                    label="Close on launch"
-                    checked={closeOnLaunch}
-                    onCheckedChange={setCloseOnLaunch}
-                  />
-                </div>
-                <div className="setting-row">
-                  <div>
-                    <div className="row-title">Release channel</div>
-                    <div className="row-sub">Both channels ship signed, reproducible builds.</div>
-                  </div>
-                  <Segmented
-                    value={channel}
-                    onChange={setChannel}
-                    options={[
-                      { value: "stable", label: "Stable" },
-                      { value: "nightly", label: "Nightly" },
-                    ]}
-                  />
+                  <Pill mono>On demand</Pill>
                 </div>
               </div>
             </div>
@@ -243,40 +228,20 @@ export function SettingsScreen({
               <div className="card-body">
                 <div className="setting-row">
                   <div>
-                    <div className="row-title">In-game HUD font</div>
-                    <div className="row-sub">Applies to the Right Shift overlay and every widget.</div>
+                    <div className="row-title">In-game HUD typography &amp; corners</div>
+                    <div className="row-sub">
+                      The in-game renderer currently uses a fixed 5×7 bitmap font and token corner
+                      radius. Adjust position, scale, opacity and anchors in HUD Studio.
+                    </div>
                   </div>
-                  <Segmented
-                    value={hudFont}
-                    onChange={setHudFont}
-                    options={[
-                      { value: "geist", label: "Geist" },
-                      { value: "minecraft", label: "Minecraft" },
-                      { value: "mono", label: "Mono" },
-                    ]}
-                  />
-                </div>
-                <div className="setting-row">
-                  <div>
-                    <div className="row-title">HUD widget corner radius</div>
-                    <div className="row-sub">Shared between HUD Studio and the in-game renderer.</div>
-                  </div>
-                  <div className="w-44">
-                    <SliderRow
-                      label="Radius"
-                      value={hudRadius}
-                      min={0}
-                      max={12}
-                      step={1}
-                      display={`${hudRadius}px`}
-                      onChange={setHudRadius}
-                    />
-                  </div>
+                  <Pill tone="guide">Fixed in alpha</Pill>
                 </div>
                 <div className="setting-row">
                   <div>
                     <div className="row-title">Reduce animations</div>
-                    <div className="row-sub">Disables transitions and honors prefers-reduced-motion.</div>
+                    <div className="row-sub">
+                      Persisted in SQLite. Disables transitions and honors prefers-reduced-motion.
+                    </div>
                   </div>
                   <Toggle
                     label="Reduce animations"
@@ -296,7 +261,7 @@ export function SettingsScreen({
               </div>
               <div className="card-body flex flex-col gap-4">
                 <div className="row-sub">
-                  Vantage keeps the newest 20 snapshots per profile in
+                  Vantage keeps the newest {info?.snapshotRetention ?? 20} snapshots per profile in
                   <span className="mono"> %APPDATA%\Vantage\snapshots.db</span>.
                 </div>
                 <div className="chip-row">
@@ -391,7 +356,7 @@ export function SettingsScreen({
                 <div className="chip-row mt-1">
                   <a
                     className="btn btn--sm"
-                    href="https://github.com/vantage-client/vantage"
+                    href="https://github.com/found-at-noon/vantage-client"
                     target="_blank"
                     rel="noreferrer"
                   >

@@ -12,6 +12,8 @@
     "verify:codegen": "cargo xtask verify-codegen",
     "check:deps": "cargo xtask check-deps",
     "typecheck": "pnpm --filter @vantage/desktop typecheck",
+    "test:frontend": "pnpm --filter @vantage/desktop test",
+    "test:visual": "pnpm --filter @vantage/desktop visual",
     "readme:status": "node scripts/readme-status.mjs",
     "readme:check": "node scripts/readme-status.mjs --check"
   }

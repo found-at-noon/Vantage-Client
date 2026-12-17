@@ -1,7 +1,7 @@
 {
   "project": "vantage-client",
   "stage": "alpha",
-  "updated": "2026-12-15",
+  "updated": "2026-12-17",
   "features": [
     {
       "id": "launch-vanilla",
@@ -9,25 +9,37 @@
       "status": "shipped",
       "note": "Piston Meta, SHA-1 assets, Temurin 8, JVM spawn and live logs. Verified on 1.8.9.",
       "evidence": {
-        "paths": ["crates/vantage-launch", "crates/vantage-versions", "crates/vantage-java"],
-        "bindings": ["launchProfile", "gameLog"]
+        "paths": [
+          "crates/vantage-launch",
+          "crates/vantage-versions",
+          "crates/vantage-java"
+        ],
+        "bindings": [
+          "launchProfile",
+          "gameLog"
+        ]
       }
     },
     {
       "id": "version-catalogue",
       "name": "Piston Meta version catalogue",
       "status": "shipped",
-      "note": "Release and snapshot list from Mojang's manifest with installed detection, pin state and an offline fallback.",
+      "note": "Release and snapshot list from Mojang's Piston Meta manifest, cached locally and refreshed only when the user presses Refresh catalogue. Startup is offline-first: it reads the cache or a bundled popular-version list, with installed detection and pin state.",
       "evidence": {
-        "paths": ["crates/vantage-versions"],
-        "bindings": ["listVersions"]
+        "paths": [
+          "crates/vantage-versions"
+        ],
+        "bindings": [
+          "listVersions",
+          "refreshVersions"
+        ]
       }
     },
     {
       "id": "profiles",
       "name": "Local profiles and accounts",
       "status": "shipped",
-      "note": "SQLite profiles and offline accounts in %APPDATA%\\Vantage. No account required to launch. Versions & Profiles lists profiles in separate Vantage profiles and My profiles tabs with active selection and per-version profile chips. The ready-made Performance 1.21.11 Fabric profile automatically installs the Sodium + Polydium Vulkan stack on launch; older 1.21.4 SMP rows upgrade and rename in place. Ready-made Vantage profiles cannot be deleted; Uninstall removes their instance files and snapshots while keeping the profile and its tracked playtime so it can be launched and reinstalled later. Custom profiles use confirmed deletion. Both actions are blocked while a session runs.",
+      "note": "SQLite profiles and offline accounts in %APPDATA%\\Vantage. No account required to launch. Versions & Profiles lists profiles in separate Vantage profiles and My profiles tabs with active selection and per-version profile chips. The ready-made Performance 1.21.11 Fabric profile automatically installs the Sodium + Polydium Vulkan stack on launch; older 1.21.4 SMP rows upgrade and rename in place. User-installed mods can be enabled or disabled from the Mods tab by moving jars between mods/ and mods-disabled/; managed preset jars follow their preset. Ready-made Vantage profiles cannot be deleted; Uninstall removes their instance files and snapshots while keeping the profile and its tracked playtime so it can be launched and reinstalled later. Custom profiles use confirmed deletion. Both actions are blocked while a session runs, and confirmations warn that instance files include singleplayer saves/worlds.",
       "evidence": {
         "paths": [
           "crates/vantage-store",
@@ -35,17 +47,31 @@
           "apps/desktop/src/components/versions/ProfilesPanel.tsx",
           "apps/desktop/src/screens/VersionsScreen.tsx"
         ],
-        "bindings": ["listProfiles", "createProfile", "deleteProfile", "uninstallProfile", "listAccounts"]
+        "bindings": [
+          "listProfiles",
+          "createProfile",
+          "deleteProfile",
+          "uninstallProfile",
+          "listMods",
+          "setModEnabled",
+          "listAccounts"
+        ]
       }
     },
     {
       "id": "console",
       "name": "Live console and safe log export",
       "status": "shipped",
-      "note": "Streams stdout/stderr, replays the current session, redacts paths, usernames and tokens by default.",
+      "note": "Streams stdout/stderr and replays the current session with credentials, usernames and home paths redacted before lines enter the in-memory log, Crash Doctor input or UI stream. The scrubber covers session token IDs, bearer/authorization headers, access/refresh token fields, passwords and JWTs, and Copy Redacted scrubs again before export.",
       "evidence": {
-        "paths": ["apps/desktop/src/screens/ConsoleScreen.tsx"],
-        "bindings": ["recentLogs", "redactLog", "gameLog"]
+        "paths": [
+          "apps/desktop/src/screens/ConsoleScreen.tsx"
+        ],
+        "bindings": [
+          "recentLogs",
+          "redactLog",
+          "gameLog"
+        ]
       }
     },
     {
@@ -60,7 +86,28 @@
           "crates/vantage-store",
           "apps/desktop/src/screens/HomeScreen.tsx"
         ],
-        "bindings": ["lastSessionStats"]
+        "bindings": [
+          "lastSessionStats"
+        ]
+      }
+    },
+    {
+      "id": "performance-lab",
+      "name": "Performance Lab",
+      "status": "shipped",
+      "note": "Stats ? Performance Lab records the next launch as a labeled local benchmark trial through the existing frame agent and launch pipeline. Each run captures a Time-Machine rollback snapshot first, stores trial metrics in SQLite (average FPS, 1% low, peak, p95/p99 frame time, slow-frame share, scene and Java/renderer/loader/mod context), and compares two run labels with median values and run-range noise checks instead of a single FPS claim. For 1.20.4, 1.21.4 and 1.21.11 profiles, four official naturally generated local scenes (Plains Village, Coral Reef, Cherry Grove, Flower Meadow) are fixed-seed vanilla terrain sliced into version-specific compact templates, installed fresh each launch, opened directly with quick-play, and frozen with gamerules plus natural entities frozen with NoAI/NoGravity; other versions including 1.8.9 keep manual scene mode (load your world or join a server; readiness falls back to local log lines such as logged in with entity id, and the camera stays user-controlled). Benchmark launches force VSync off, Minecraft's unlimited 260 framerate setting, minimized-only FPS limiting, focus-pause off and narrator onboarding off so trials are not capped or blocked by first-run screens; the fixed window skips a 10-second warm-up, records 90 seconds, hides the HUD and closes the game window normally so the run exits with code 0. Official scenes launch the player in spectator mode and drive a smooth agent-side cinematic camera orbit around the scene during warm-up and recording (starting from the saved spawn point, moving every frame with synced interpolation fields, and holding the look-at target steady). An in-game benchmark overlay shows a WARMUP/REC mm:ss countdown, live FPS, a rolling 90-second FPS bar graph with session average and 1% low reference lines, and a live stats grid (average FPS, 1% low, peak, p95/p99 frame time, and slow-frame share below 30 FPS) during recording; warm-up shows placeholders until real recording data exists. Live metrics are computed from the existing millisecond histogram at most twice per second, the timer is quantized to whole seconds, and Vulkan overlay redraws stay tied to visible changes. History keeps runs on this PC, rollback restores the pre-run snapshot, and nothing is uploaded. Live-verified on 1.21.11 with a full 90-second run (p95/p99/slow-frame metrics and benchmarkComplete=true) and quick-play/clean auto-exit across the 1.20.4, 1.21.4 and 1.21.11 official scenes.",
+      "evidence": {
+        "paths": [
+          "crates/vantage-store",
+          "crates/vantage-launch/src/benchmark_world.rs",
+          "apps/desktop/src-tauri/resources/benchmark-worlds",
+          "apps/desktop/src/components/PerformanceLab.tsx",
+          "tools/vantage-agent/src/dev/vantage/agent/FrameCounters.java"
+        ],
+        "bindings": [
+          "benchmarkState",
+          "launchBenchmark"
+        ]
       }
     },
     {
@@ -75,7 +122,10 @@
           "apps/desktop/src/screens/StatsScreen.tsx",
           "apps/desktop/src/components/TopHeader.tsx"
         ],
-        "bindings": ["playtimeStats", "scanLocalWorlds"]
+        "bindings": [
+          "playtimeStats",
+          "scanLocalWorlds"
+        ]
       }
     },
     {
@@ -90,18 +140,22 @@
           "crates/vantage-playtime",
           "apps/desktop/src/screens/StatsScreen.tsx"
         ],
-        "bindings": ["playtimeStats"]
+        "bindings": [
+          "playtimeStats"
+        ]
       }
     },
     {
       "id": "design",
       "name": "Cinematic Surface UI",
       "status": "shipped",
-      "note": "Frameless top-center navigation, era-keyed hero backdrop, token schema v2, 1200x827 and 1024x640 layouts.",
+      "note": "Frameless top-center navigation, era-keyed hero backdrop, token schema v2, 1200x827 and 1024x640 layouts. Playwright visual-regression snapshots cover all six screens at both required viewports with horizontal-overflow and clipped-primary-CTA assertions; Vitest covers fixture rules and component smoke rendering.",
       "evidence": {
         "paths": [
           "apps/desktop/src/components/TopHeader.tsx",
           "apps/desktop/src/components/HeroBackdrop.tsx",
+          "apps/desktop/visual/app.spec.ts",
+          "apps/desktop/playwright.config.ts",
           "shared/design-tokens/design-tokens.json"
         ],
         "bindings": []
@@ -113,48 +167,101 @@
       "status": "shipped",
       "note": "RAM is persisted in SQLite and applied to the JVM -Xmx flag on launch.",
       "evidence": {
-        "paths": ["crates/vantage-store"],
-        "bindings": ["setProfileRam"]
+        "paths": [
+          "crates/vantage-store"
+        ],
+        "bindings": [
+          "setProfileRam"
+        ]
       }
     },
     {
       "id": "preflight",
       "name": "Preflight Guard",
-      "status": "partial",
-      "note": "Era-aware Java mapping, runtime/heap checks and instance mod conflict validation are real: duplicate mod families, OptiFine + Sodium/Embeddium/Rubidium, VulkanMod + Polydium, mods on vanilla profiles, unsupported loaders and NeoForge version gates block launch. Mod JAR metadata is scanned for Fabric/Quilt JSON, Forge/NeoForge TOML and legacy mcmod.info: nested Fabric API modules are recognized as providers, missing required dependencies and duplicate mod IDs are reported, and declared breaks are checked with version constraints. Required dependency version-range incompatibility is not yet solved automatically, and no dependency jars are downloaded automatically.",
+      "status": "shipped",
+      "note": "Era-aware Java mapping, runtime/heap checks and instance mod conflict validation are real: duplicate mod families, OptiFine + Sodium/Embeddium/Rubidium, VulkanMod + Polydium, mods on vanilla profiles, unsupported loaders and NeoForge version gates block launch. Mod JAR metadata is scanned for Fabric/Quilt JSON, Forge/NeoForge TOML and legacy mcmod.info: nested Fabric API modules are recognized as providers, missing required dependencies, installed dependency version-range mismatches, duplicate mod IDs and declared breaks are reported. An explicit Resolve mod dependencies action snapshots the profile, resolves missing required dependencies from Modrinth for the exact Minecraft version and loader (respecting declared version ranges), verifies SHA-1 hashes, and replaces incompatible user-installed dependency jars by moving the old jar to mods-disabled; managed preset jars are never replaced. Non-Modrinth missing mods and conflict/duplicate issues still require user action.",
       "evidence": {
-        "paths": ["crates/vantage-java", "crates/vantage-loaders"],
-        "bindings": ["preflight"]
+        "paths": [
+          "crates/vantage-java",
+          "crates/vantage-loaders",
+          "crates/vantage-mods"
+        ],
+        "bindings": [
+          "preflight",
+          "resolveModDependencies"
+        ]
       }
     },
     {
       "id": "crash-doctor",
       "name": "Crash Doctor",
-      "status": "partial",
-      "note": "Signatures and exit-code diagnosis are real. Repairs run on the crashed profile and snapshot first: heap OOM raises allocated RAM, mixin conflicts move a chosen mod to mods-disabled. Missing-dependency, Java and driver signatures stay guidance-only; missing-dependency guidance now points to Preflight's mod metadata scan and covers Fabric/Forge/NeoForge resolution errors.",
+      "status": "shipped",
+      "note": "Signatures and exit-code diagnosis are real. Repairs run on the crashed profile and snapshot first: heap OOM raises allocated RAM (6 GB, then +2 GB up to 16 GB), mixin conflicts move a chosen mod to mods-disabled, missing dependencies are resolved from Modrinth with SHA-1 verification, and an OpenGL context failure can switch a supported Fabric/Quilt profile to Vulkan. Wrong Java version and loader mismatch signatures remain guidance-only and never expose a fake button.",
       "evidence": {
-        "paths": ["crates/vantage-diagnostics"],
-        "bindings": ["crashSignatures", "analyzeLog", "gameDiagnosis"]
+        "paths": [
+          "crates/vantage-diagnostics"
+        ],
+        "bindings": [
+          "crashSignatures",
+          "analyzeLog",
+          "gameDiagnosis",
+          "applyCrashFix"
+        ]
       }
     },
     {
       "id": "hud-studio",
       "name": "HUD Studio (desktop)",
-      "status": "partial",
-      "note": "8px snap grid, 9-point anchors, local layout persistence, live authenticated named-pipe IPC sync to a running game (with hud-layout.json fallback), manual HUD preset chips and FPS/keystrokes/CPS live widgets are wired. The Auto-Profiles tab edits persisted ordered rules and applies the same presets. Fabric profiles read live coordinates, armor points/durability and entity reach through a reflection adapter over Fabric intermediary classes; Forge and NeoForge profiles read the same fields via Mojang official runtime names. Those three widgets are labeled Fabric/Forge live and stay hidden/preview-only on loaders without an adapter (Ornithe's hashed Calamus names remain pending).",
+      "status": "shipped",
+      "note": "8px snap grid, 9-point anchors, local layout persistence, live authenticated named-pipe IPC sync to a running game (with hud-layout.json fallback), manual HUD preset chips and FPS/keystrokes/CPS live widgets are wired. The Auto-Profiles tab edits persisted ordered rules and applies the same presets. Fabric profiles read live coordinates, armor points/durability and entity reach through a reflection adapter over Fabric intermediary classes; Forge and NeoForge profiles read the same fields via Mojang official runtime names. Ornithe 1.8.9 profiles read the same fields through fixed Calamus/intermediary runtime names, verified against the extracted client classes/mappings, live-bound in the real 1.8.9 client, and covered by a JVM reflection self-test for coordinates, armor durability and reach.",
       "evidence": {
-        "paths": ["apps/desktop/src/components/HudCanvas.tsx"],
-        "bindings": ["hudLayout", "syncHudLayout"]
+        "paths": [
+          "apps/desktop/src/components/HudCanvas.tsx"
+        ],
+        "bindings": [
+          "hudLayout",
+          "syncHudLayout"
+        ]
       }
     },
     {
       "id": "msa",
       "name": "Microsoft sign-in",
       "status": "shipped",
-      "note": "Device-code OAuth with the approved public client ID, Xbox Live/XSTS/Minecraft authentication chain, entitlement/profile lookup and keyring-only refresh-token storage are implemented and live-verified. AccountsMenu surfaces the code and polls until approval; online launches use the refreshed Minecraft access token as an msa account while offline accounts keep working. Signed-in Microsoft accounts show their Minecraft skin face (fetched from Mojang's session server and cached locally) beside the account name.",
+      "note": "Device-code OAuth with the approved public client ID, Xbox Live/XSTS/Minecraft authentication chain, entitlement/profile lookup and keyring-only refresh-token storage are implemented and live-verified. AccountsMenu surfaces the code and polls until approval; online launches use the refreshed Minecraft access token as an msa account while offline accounts keep working. Signed-in Microsoft accounts show their Minecraft skin face beside the account name; the face is fetched from Mojang's session server only when the account menu is opened and is cached locally afterward.",
       "evidence": {
-        "paths": ["crates/vantage-auth", "crates/vantage-launch", "apps/desktop/src/components/AccountsMenu.tsx"],
-        "bindings": ["startMicrosoftLogin", "pollMicrosoftLogin", "accountSkin", "selectAccount", "listAccounts"]
+        "paths": [
+          "crates/vantage-auth",
+          "crates/vantage-launch",
+          "apps/desktop/src/components/AccountsMenu.tsx"
+        ],
+        "bindings": [
+          "startMicrosoftLogin",
+          "pollMicrosoftLogin",
+          "accountSkin",
+          "selectAccount",
+          "listAccounts"
+        ]
+      }
+    },
+    {
+      "id": "skin-capes",
+      "name": "Skin and cape changer",
+      "status": "shipped",
+      "note": "AccountsMenu opens a Skin & capes dialog for Microsoft accounts: upload a 64x64 or 64x32 PNG skin (64 KB max) as Classic or Slim, reset the active skin, and equip or unequip owned capes from the account's Mojang profile. Textures and capes load only when the dialog opens; skin tiles show the front of the model, cape tiles show only the front cape face, and clicking either preview opens a draggable 3D viewer with keyboard rotation and reset. PNG dimensions are validated before upload, and each change goes to Mojang only when applied using the keyring-backed Microsoft session. Automated tests cover PNG validation, multipart payloads, and the 3D viewer; live skin/cape changes require a signed-in Microsoft account.",
+      "evidence": {
+        "paths": [
+          "crates/vantage-auth",
+          "apps/desktop/src/components/AccountSkinDialog.tsx",
+          "apps/desktop/src/components/ModelViewer.tsx",
+          "apps/desktop/src/components/AccountsMenu.tsx"
+        ],
+        "bindings": [
+          "accountTextures",
+          "uploadAccountSkin",
+          "resetAccountSkin",
+          "setAccountCape"
+        ]
       }
     },
     {
@@ -163,8 +270,13 @@
       "status": "shipped",
       "note": "Fabric Meta resolution, version-JSON merge and Maven libraries with sidecar checksums. 1.21.4 verified.",
       "evidence": {
-        "paths": ["crates/vantage-loaders", "crates/vantage-launch"],
-        "bindings": ["launchProfile"]
+        "paths": [
+          "crates/vantage-loaders",
+          "crates/vantage-launch"
+        ],
+        "bindings": [
+          "launchProfile"
+        ]
       }
     },
     {
@@ -173,15 +285,21 @@
       "status": "shipped",
       "note": "Auto installs and SHA-1 verifies VulkanMod for Fabric/Quilt 1.18.2+ when a Vulkan loader exists; 1.8.9 and 1.12.2 stay OpenGL. Verified on 1.21.4.",
       "evidence": {
-        "paths": ["crates/vantage-mods", "crates/vantage-launch"],
-        "bindings": ["setProfileRenderer", "rendererStatus"]
+        "paths": [
+          "crates/vantage-mods",
+          "crates/vantage-launch"
+        ],
+        "bindings": [
+          "setProfileRenderer",
+          "rendererStatus"
+        ]
       }
     },
     {
       "id": "performance-preset",
       "name": "Performance presets (Sodium and Polydium Vulkan)",
       "status": "shipped",
-      "note": "Fabric 1.16.5+ Sodium preset (Sodium, Lithium, FerriteCore, Krypton, Fabric API) and 1.21.11+ Sodium + Polydium Vulkan preset (Sodium, Lithium, FerriteCore, Polydium, C2ME, ModernFix, Fabric Language Kotlin, tuned Polydium/Sodium configs, performance-friendly options.txt defaults, Vantage Config instead of OneConfig/PolyCompose) on Temurin 25 with G1 tuning, AlwaysPreTouch, string deduplication and a 512 MB code cache. Standard 1.8.9 runs on Temurin 8 with matching G1 tuning, and 1.8.9 profiles can reapply a Max FPS options.txt preset (render distance 8, VBOs, fast graphics, no clouds or entity shadows) plus tuned Argentum biome blending while preserving keybinds and custom keys. Modern options defaults use simulation distance 8, fast clouds, 0.75 entity distance, 260 FPS cap and VSync off; Polydium's NVIDIA buffer storage enables automatically on NVIDIA systems. Jars are SHA-1 verified and tracked in mods/.vantage-preset.json; VulkanMod and the managed presets disable each other. Verified on 1.21.4 and 1.21.11.",
+      "note": "Fabric 1.16.5+ Sodium preset (Sodium, Lithium, FerriteCore, Krypton, Fabric API) and 1.21.11+ Sodium + Polydium Vulkan preset (Sodium, Lithium, FerriteCore, Polydium, C2ME, ModernFix, Fabric Language Kotlin, tuned Polydium/Sodium configs, performance-friendly options.txt defaults, Vantage Config instead of OneConfig/PolyCompose) on Temurin 25 with G1 tuning, AlwaysPreTouch, string deduplication and a 512 MB code cache. Standard 1.8.9 runs on Temurin 8 with matching G1 tuning, and 1.8.9 profiles can reapply a Max FPS options.txt preset (render distance 8, VBOs, fast graphics, no clouds or entity shadows) plus tuned Argentum biome blending while preserving keybinds and custom keys. Modern options defaults use simulation distance 8, fast clouds, 0.75 entity distance, Minecraft's unlimited 260 framerate setting and VSync off; Polydium's NVIDIA buffer storage enables automatically on NVIDIA systems. Jars are SHA-1 verified and tracked in mods/.vantage-preset.json; VulkanMod and the managed presets disable each other. Verified on 1.21.4 and 1.21.11.",
       "evidence": {
         "paths": [
           "crates/vantage-mods",
@@ -204,38 +322,62 @@
       "status": "shipped",
       "note": "Separate Ornithe Gen 2 1.8.9 profile with OSL, Argentum and Pylon (LWJGL 3), running on Temurin 25. Jars are SHA-1 verified; Argentum is All Rights Reserved and downloaded on demand. Verified on 1.8.9.",
       "evidence": {
-        "paths": ["crates/vantage-loaders", "crates/vantage-mods"],
-        "bindings": ["createOrnitheProfile", "installArgentumPreset"]
+        "paths": [
+          "crates/vantage-loaders",
+          "crates/vantage-mods"
+        ],
+        "bindings": [
+          "createOrnitheProfile",
+          "installArgentumPreset"
+        ]
       }
     },
     {
       "id": "forge-neoforge",
       "name": "Forge and NeoForge installs",
-      "status": "partial",
-      "note": "Official installer pipeline: SHA-1 verified installer, local version merge and launch. Verified on 1.21.4 with NeoForge 21.4.161 and Forge 54.1.22. NeoForge starts at 1.20.2; Forge is now enabled for legacy versions too and runs its installer on the era-matched Java runtime (Temurin 8 for 1.7-1.12 legacy), while Preflight allows legacy Forge profiles. Legacy Forge install/launch awaits live verification.",
+      "status": "shipped",
+      "note": "Official installer pipeline: SHA-1 verified installer, local version merge and launch. Verified on 1.21.4 with NeoForge 21.4.161 and Forge 54.1.22. NeoForge starts at 1.20.2; Forge is enabled for legacy versions too and runs its installer on the era-matched Java runtime (Temurin 8 for 1.7-1.12 legacy). Legacy Forge 1.12.2 (Forge 14.23.5.2864) was live-verified through the main menu: merge now preserves the loader's minecraftArguments tweaker override, and legacy LaunchWrapper profiles include the vanilla client jar on the classpath while modern Forge keeps its patched client jar.",
       "evidence": {
-        "paths": ["crates/vantage-loaders", "crates/vantage-launch"],
-        "bindings": ["createProfile", "launchProfile"]
+        "paths": [
+          "crates/vantage-loaders",
+          "crates/vantage-launch"
+        ],
+        "bindings": [
+          "createProfile",
+          "launchProfile"
+        ]
       }
     },
     {
       "id": "time-machine",
       "name": "Time-Machine snapshots",
       "status": "shipped",
-      "note": "SQLite snapshots of profile settings, HUD layout, instance config/options text files (512 KiB per file, 4 MiB total; binary files skipped) and mod jars in a content-addressed SHA-1 blob table, with rollback and 20-snapshot retention. Restore rewrites configs, restores or re-enables snapshot jars, and moves newer jars to mods-disabled. Restore round-trip is covered by tests.",
+      "note": "SQLite snapshots of profile settings, HUD layout, instance config/options text files (512 KiB per file, 4 MiB total; binary files skipped) and mod jars in a content-addressed SHA-1 blob table, with rollback and 20-snapshot retention. Restore rewrites configs, restores or re-enables snapshot jars, and moves newer jars to mods-disabled. Restore round-trip is covered by tests. Singleplayer worlds/saves are not captured.",
       "evidence": {
-        "paths": ["crates/vantage-snapshots"],
-        "bindings": ["createSnapshot", "listSnapshots", "restoreSnapshot"]
+        "paths": [
+          "crates/vantage-snapshots"
+        ],
+        "bindings": [
+          "createSnapshot",
+          "listSnapshots",
+          "restoreSnapshot"
+        ]
       }
     },
     {
       "id": "bundles",
       "name": "Vantage Bundles (VNT-XXXX)",
-      "status": "partial",
-      "note": "Exports and imports .vantage JSON with profile, HUD layout and mod hashes, never JARs. The VNT-XXXX code identifies the file; there is no server-side code lookup. Imported mods re-download on first launch.",
+      "status": "shipped",
+      "note": "Exports and imports .vantage JSON with profile, HUD layout and mod hashes, never JARs. Managed preset mods carry Modrinth slug/version coordinates; enabled user-installed jars carry SHA-1 hashes and are re-resolved through Modrinth's version_file API on first launch and verified against the recorded SHA-1 (jars not published on Modrinth must be copied manually). HUD entries are schema-validated (unique IDs, anchors, finite numeric ranges) before import, and malformed layouts are rejected. The VNT-XXXX code identifies the file; sharing is file-based across machines with no server-side code lookup.",
       "evidence": {
-        "paths": ["crates/vantage-bundles"],
-        "bindings": ["exportBundle", "importBundle"]
+        "paths": [
+          "crates/vantage-bundles",
+          "crates/vantage-mods"
+        ],
+        "bindings": [
+          "exportBundle",
+          "importBundle"
+        ]
       }
     },
     {
@@ -249,21 +391,41 @@
           "apps/desktop/src/screens/HudStudioScreen.tsx",
           "crates/vantage-store/src/lib.rs"
         ],
-        "bindings": ["autoProfiles", "saveAutoProfiles", "hudAutoProfile"]
+        "bindings": [
+          "autoProfiles",
+          "saveAutoProfiles",
+          "hudAutoProfile"
+        ]
       }
     },
     {
       "id": "in-game-hud",
       "name": "In-game HUD (Right Shift)",
-      "status": "partial",
-      "note": "vantage-hud-core draws enabled FPS, keystrokes, CPS, coordinates, armor and reach widgets from the saved layout via an OpenGL 2.1 legacy path, an OpenGL 3.2+ core shader/VAO path with full GL state restore, and a click-through Win32 layered-window overlay for Vulkan renderers, using token colors, rounded hairline cards and a 5x7 bitmap font. The frame agent injects into LWJGL 2 Display.update, LWJGL 3 GLFW.glfwSwapBuffers, VulkanMod Renderer.endFrame and Polydium FramePath.frameSubmitted; Right Shift toggles visibility. Keystrokes and CPS use real inputs captured from LWJGL input calls on OpenGL paths and Win32 polling on Vulkan paths. A reflection adapter feeds live coordinates, armor points/durability and entity reach on Fabric (intermediary names) plus Forge/NeoForge (Mojang official names); other loaders keep those hidden/preview-only until adapters exist. Live layout sync uses a per-launch random-nonce authenticated named pipe with HUD Studio, falling back to hud-layout.json when offline. Verified on vanilla 1.8.9 and 1.21.4, Fabric 1.21.4 OpenGL, NeoForge 21.4.161, and live HUD rendering on Polydium 1.4.44 (1.21.11) plus the VulkanMod overlay path.",
+      "status": "shipped",
+      "note": "vantage-hud-core draws enabled FPS, keystrokes, CPS, coordinates, armor and reach widgets from the saved layout via an OpenGL 2.1 legacy path, an OpenGL 3.2+ core shader/VAO path with full GL state restore, and a click-through Win32 layered-window overlay for Vulkan renderers, using token colors, rounded hairline cards and a 5x7 bitmap font. Compatibility contexts without an explicit core-profile bit (including LWJGL 2 / vanilla 1.8.9) use the legacy path; explicit core contexts use the shader path. The frame agent injects into LWJGL 2 Display.update, LWJGL 3 GLFW.glfwSwapBuffers, VulkanMod Renderer.endFrame and Polydium FramePath.frameSubmitted; Right Shift toggles visibility. Keystrokes and CPS use real inputs captured from LWJGL input calls on OpenGL paths and Win32 polling on Vulkan paths. A reflection adapter feeds live coordinates, armor points/durability and entity reach on Fabric (intermediary names), Forge/NeoForge (Mojang official names) and Ornithe 1.8.9 (fixed Calamus/intermediary names, live-bound in the real 1.8.9 client and covered by a JVM reflection self-test). Live layout sync uses a per-launch random-nonce authenticated named pipe with HUD Studio, falling back to hud-layout.json when offline. Verified on vanilla 1.8.9 (legacy path), Ornithe + Argentum/Pylon (core path), vanilla 1.20.4/1.21.4/1.21.11, Fabric 1.21.4 OpenGL, NeoForge 21.4.161, and live HUD rendering on Polydium 1.4.44 (1.21.11) plus the VulkanMod overlay path.",
       "evidence": {
         "paths": [
           "crates/vantage-hud-core",
           "tools/vantage-agent",
           "xtask/src/hud.rs"
         ],
-        "bindings": ["hudLayout", "syncHudLayout"]
+        "bindings": [
+          "hudLayout",
+          "syncHudLayout"
+        ]
+      }
+    },
+    {
+      "id": "windows-installer",
+      "name": "Windows installers (NSIS + MSI)",
+      "status": "shipped",
+      "note": "Tauri bundles a Windows x64 NSIS setup executable and MSI installer containing the app plus the local agent JARs, HUD DLL, Vantage Config mod, preset configs and benchmark worlds. Verified by building both installers and silently installing/extracting them to check payload layout and uninstall cleanup. Release workflow builds both artifacts on manual dispatch or v* tags. Installers are currently unsigned, so Windows SmartScreen may warn until code signing is added.",
+      "evidence": {
+        "paths": [
+          "apps/desktop/src-tauri/tauri.conf.json",
+          ".github/workflows/release.yml"
+        ],
+        "bindings": []
       }
     }
   ]

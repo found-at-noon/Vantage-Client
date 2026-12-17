@@ -24,7 +24,10 @@ public final class VantageAgent {
         // appending the agent JAR to the bootstrap search path.
         appendToBootstrap(instrumentation);
         String hudLibrary = System.getProperty("vantage.hud.lib");
-        boolean hud = hudLibrary != null && !hudLibrary.isEmpty();
+        String benchmarkCamera = System.getProperty("vantage.benchmark.camera");
+        boolean hud =
+                (hudLibrary != null && !hudLibrary.isEmpty())
+                        || (benchmarkCamera != null && !benchmarkCamera.isEmpty());
         instrumentation.addTransformer(new SwapTransformer(hud), false);
     }
 

@@ -163,6 +163,41 @@ pub fn run(root: &Path) -> Result<()> {
         .arg(".");
     run_tool(&mut package, "jar --create")?;
 
+    // Compile and run the Ornithe reflection adapter against stub classes that
+    // expose the fixed Calamus field/method names, so the binding is exercised
+    // without launching Minecraft.
+    let selftest = work.join("selftest");
+    if selftest.exists() {
+        std::fs::remove_dir_all(&selftest).context("clean agent selftest classes")?;
+    }
+    std::fs::create_dir_all(&selftest).context("create agent selftest directory")?;
+    let mut selftest_sources = vec![
+        source_dir.join("HudBridge.java"),
+        source_dir.join("FrameCounters.java"),
+    ];
+    collect_java_sources(
+        &root.join("tools").join("vantage-agent").join("test"),
+        &mut selftest_sources,
+    )?;
+    let mut compile_selftest = Command::new(&javac);
+    compile_selftest
+        .arg("--release")
+        .arg("8")
+        .arg("-Xlint:-options")
+        .arg("-d")
+        .arg(&selftest)
+        .args(&selftest_sources);
+    run_tool(&mut compile_selftest, "javac (agent selftest)")?;
+    let mut run_selftest = Command::new(&java);
+    run_selftest
+        .arg("-cp")
+        .arg(&selftest)
+        .arg("dev.vantage.agent.OrnitheProbeTest");
+    let selftest_output = run_tool_output(&mut run_selftest, "java (agent selftest)")?;
+    if !selftest_output.is_empty() {
+        println!("agent: {selftest_output}");
+    }
+
     let bytes = std::fs::metadata(&output)
         .with_context(|| format!("agent jar missing at {}", output.display()))?
         .len();
@@ -180,12 +215,37 @@ pub fn run(root: &Path) -> Result<()> {
 }
 
 fn run_tool(command: &mut Command, label: &str) -> Result<()> {
+    let _ = run_tool_output(command, label)?;
+    Ok(())
+}
+
+fn run_tool_output(command: &mut Command, label: &str) -> Result<String> {
     let output = command
         .output()
         .with_context(|| format!("failed to run {label} (is a JDK installed?)"))?;
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
         bail!("{label} failed: {}", stderr.trim());
+    }
+    Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
+}
+
+fn collect_java_sources(dir: &Path, out: &mut Vec<PathBuf>) -> Result<()> {
+    if !dir.is_dir() {
+        bail!("missing Java test directory {}", dir.display());
+    }
+    let mut entries: Vec<PathBuf> = std::fs::read_dir(dir)
+        .with_context(|| format!("read {}", dir.display()))?
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .collect();
+    entries.sort();
+    for path in entries {
+        if path.is_dir() {
+            collect_java_sources(&path, out)?;
+        } else if path.extension().is_some_and(|ext| ext == "java") {
+            out.push(path);
+        }
     }
     Ok(())
 }

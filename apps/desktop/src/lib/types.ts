@@ -42,12 +42,35 @@ export interface AppInfo {
   dataDir: string;
 }
 
+export interface AppSettings {
+  reduceMotion: boolean;
+}
+
 export interface AccountSummary {
   uuid: string;
   name: string;
   kind: string;
   active: boolean;
   skinHue: number;
+}
+
+export interface AccountSkin {
+  id: string;
+  active: boolean;
+  variant: string;
+  preview: string | null;
+}
+
+export interface AccountCape {
+  id: string;
+  alias: string;
+  active: boolean;
+  preview: string | null;
+}
+
+export interface AccountTextures {
+  skins: AccountSkin[];
+  capes: AccountCape[];
 }
 
 export interface DeviceCodeInfo {
@@ -71,6 +94,7 @@ export interface ProfileSummary {
   hudPreset: string;
   renderer: RendererPreference;
   lastPlayed: string;
+  lastPlayedAt: number;
   pinned: boolean;
   readyMade: boolean;
   installed: boolean;
@@ -143,7 +167,7 @@ export interface CrashSignature {
   title: string;
   severity: string;
   rootCause: string;
-  fixKind: "raise_ram" | "disable_mod" | "guidance";
+  fixKind: "raise_ram" | "disable_mod" | "resolve_deps" | "use_vulkan" | "guidance";
   fixLabel: string;
   fixDetail: string;
   needles: string[];
@@ -152,6 +176,12 @@ export interface CrashSignature {
 export interface CrashFixResult {
   message: string;
   snapshot: SnapshotSummary;
+}
+
+export interface DependencyResolveResult {
+  installed: string[];
+  remainingIssues: string[];
+  message: string;
 }
 
 export interface SessionStats {
@@ -194,6 +224,61 @@ export interface ServerPlaytime {
   seconds: number;
   sessionCount: number;
   lastPlayedAt: number;
+}
+
+export interface BenchmarkScene {
+  id: string;
+  name: string;
+  tagline: string;
+  detail: string;
+  worldVersion: string;
+}
+
+export interface BenchmarkRun {
+  id: number;
+  profileId: string;
+  profileName: string;
+  label: string;
+  sceneId: string | null;
+  sceneName: string | null;
+  finishedAt: number;
+  mcVersion: string;
+  loader: LoaderKind;
+  renderer: RendererPreference;
+  javaMajor: number;
+  modCount: number;
+  snapshotId: number | null;
+  seconds: number;
+  frames: number;
+  avgFps: number;
+  p1LowFps: number;
+  peakFps: number;
+  p95FrameMs: number | null;
+  p99FrameMs: number | null;
+  slowFramePct: number | null;
+  exitCode: number;
+}
+
+export interface PendingBenchmark {
+  profileId: string;
+  profileName: string;
+  label: string;
+  sceneId: string | null;
+  sceneName: string | null;
+  snapshotId: number | null;
+  mcVersion: string;
+  loader: LoaderKind;
+  renderer: RendererPreference;
+  javaMajor: number;
+  modCount: number;
+}
+
+export interface BenchmarkState {
+  runs: BenchmarkRun[];
+  pending: PendingBenchmark | null;
+  scenes: BenchmarkScene[];
+  warmupSeconds: number;
+  windowSeconds: number;
 }
 
 export interface PlaytimeStats {

@@ -236,7 +236,9 @@ export function ConsoleScreen({ diagnosis, profileId, onProfileFixed, onNotify }
                 </div>
                 <p className="row-sub mt-1">{signature.rootCause}</p>
                 <div className="chip-row mt-3">
-                  {signature.fixKind === "raise_ram" ? (
+                  {signature.fixKind === "raise_ram" ||
+                  signature.fixKind === "resolve_deps" ||
+                  signature.fixKind === "use_vulkan" ? (
                     <button
                       type="button"
                       className="btn btn--primary btn--sm"

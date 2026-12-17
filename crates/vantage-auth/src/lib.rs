@@ -25,8 +25,12 @@ const XSTS_URL: &str = "https://xsts.auth.xboxlive.com/xsts/authorize";
 const MC_LOGIN_URL: &str = "https://api.minecraftservices.com/authentication/login_with_xbox";
 const MC_ENTITLEMENTS_URL: &str = "https://api.minecraftservices.com/entitlements/mcstore";
 const MC_PROFILE_URL: &str = "https://api.minecraftservices.com/minecraft/profile";
+const MC_SKINS_URL: &str = "https://api.minecraftservices.com/minecraft/profile/skins";
+const MC_ACTIVE_SKIN_URL: &str = "https://api.minecraftservices.com/minecraft/profile/skins/active";
+const MC_ACTIVE_CAPE_URL: &str = "https://api.minecraftservices.com/minecraft/profile/capes/active";
 const SESSION_PROFILE_URL: &str = "https://sessionserver.mojang.com/session/minecraft/profile/";
 const MAX_SKIN_BYTES: usize = 1024 * 1024;
+const MAX_SKIN_UPLOAD_BYTES: usize = 64 * 1024;
 const SKIN_HOST: &str = "textures.minecraft.net";
 
 #[derive(Debug, Error)]
@@ -55,6 +59,8 @@ pub enum Error {
     NoSession,
     #[error("Minecraft skin could not be read: {0}")]
     Skin(String),
+    #[error("Minecraft profile change failed: {0}")]
+    Profile(String),
 }
 
 impl From<Error> for UiError {
@@ -151,6 +157,63 @@ struct McLoginResponse {
 struct McProfile {
     id: String,
     name: String,
+}
+
+/// One skin listed on the authenticated Minecraft profile.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AccountSkin {
+    pub id: String,
+    pub active: bool,
+    pub variant: String,
+    pub url: String,
+}
+
+/// One cape listed on the authenticated Minecraft profile.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AccountCape {
+    pub id: String,
+    pub active: bool,
+    pub alias: String,
+    pub url: String,
+}
+
+/// Current skins and owned capes for a Microsoft account.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct AccountTextures {
+    pub skins: Vec<AccountSkin>,
+    pub capes: Vec<AccountCape>,
+}
+
+#[derive(Debug, Deserialize)]
+struct McProfileTextures {
+    #[serde(default)]
+    skins: Vec<McProfileSkin>,
+    #[serde(default)]
+    capes: Vec<McProfileCape>,
+}
+
+#[derive(Debug, Deserialize)]
+struct McProfileSkin {
+    #[serde(default)]
+    id: String,
+    #[serde(default)]
+    state: String,
+    #[serde(default)]
+    url: String,
+    #[serde(default)]
+    variant: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct McProfileCape {
+    #[serde(default)]
+    id: String,
+    #[serde(default)]
+    state: String,
+    #[serde(default)]
+    url: String,
+    #[serde(default)]
+    alias: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -590,6 +653,295 @@ pub fn skin_data_url(face_png: &[u8]) -> String {
     format!("data:image/png;base64,{}", STANDARD.encode(face_png))
 }
 
+/// Crops an 8x8 face from an uploaded skin PNG for an immediate local preview.
+pub fn skin_face_data_url_from_png(skin_png: &[u8]) -> Result<String, Error> {
+    crop_skin_face(skin_png).map(|face| skin_data_url(&face))
+}
+
+fn normalize_variant(variant: &str) -> String {
+    if variant.eq_ignore_ascii_case("slim") {
+        "slim".to_owned()
+    } else {
+        "classic".to_owned()
+    }
+}
+
+fn validate_variant(variant: &str) -> Result<&'static str, Error> {
+    if variant.eq_ignore_ascii_case("classic") {
+        Ok("classic")
+    } else if variant.eq_ignore_ascii_case("slim") {
+        Ok("slim")
+    } else {
+        Err(Error::Skin("skin model must be classic or slim".to_owned()))
+    }
+}
+
+fn validate_skin_png(png_bytes: &[u8]) -> Result<(), Error> {
+    if png_bytes.is_empty() {
+        return Err(Error::Skin("skin PNG is empty".to_owned()));
+    }
+    if png_bytes.len() > MAX_SKIN_UPLOAD_BYTES {
+        return Err(Error::Skin(format!(
+            "skin PNG is larger than {} KB",
+            MAX_SKIN_UPLOAD_BYTES / 1024
+        )));
+    }
+    if !png_bytes.starts_with(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]) {
+        return Err(Error::Skin("skin is not a PNG image".to_owned()));
+    }
+    let decoder = png::Decoder::new(Cursor::new(png_bytes));
+    let reader = decoder
+        .read_info()
+        .map_err(|err| Error::Skin(format!("invalid skin PNG: {err}")))?;
+    let width = reader.info().width;
+    let height = reader.info().height;
+    match (width, height) {
+        (64, 32 | 64) => Ok(()),
+        _ => Err(Error::Skin(format!(
+            "skin PNG must be 64x64 or 64x32 pixels (got {width}x{height})"
+        ))),
+    }
+}
+
+fn choose_boundary(bytes: &[u8]) -> String {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for byte in bytes {
+        hash ^= u64::from(*byte);
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    let mut boundary = format!("----VantageSkin{hash:016x}");
+    while bytes
+        .windows(boundary.len())
+        .any(|window| window == boundary.as_bytes())
+    {
+        boundary.push('x');
+    }
+    boundary
+}
+
+fn multipart_skin_body(png_bytes: &[u8], variant: &str) -> (String, Vec<u8>) {
+    let boundary = choose_boundary(png_bytes);
+    let mut body = Vec::with_capacity(png_bytes.len() + 256);
+    body.extend_from_slice(
+        format!(
+            "--{boundary}\r\nContent-Disposition: form-data; name=\"variant\"\r\n\r\n{variant}\r\n"
+        )
+        .as_bytes(),
+    );
+    body.extend_from_slice(
+        format!(
+            "--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"skin.png\"\r\nContent-Type: image/png\r\n\r\n"
+        )
+        .as_bytes(),
+    );
+    body.extend_from_slice(png_bytes);
+    body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+    (format!("multipart/form-data; boundary={boundary}"), body)
+}
+
+fn mojang_error_detail(body: &str) -> String {
+    let parsed = serde_json::from_str::<serde_json::Value>(body).ok();
+    let message = parsed
+        .as_ref()
+        .and_then(|value| {
+            ["errorMessage", "error", "message", "details"]
+                .iter()
+                .find_map(|key| value.get(*key).and_then(serde_json::Value::as_str))
+        })
+        .map(str::trim)
+        .filter(|message| !message.is_empty());
+    if let Some(message) = message {
+        message.chars().take(240).collect()
+    } else {
+        let trimmed = body.trim();
+        if trimmed.is_empty() {
+            "no details returned".to_owned()
+        } else {
+            trimmed.chars().take(240).collect()
+        }
+    }
+}
+
+async fn ensure_profile_success(response: reqwest::Response, action: &str) -> Result<(), Error> {
+    let status = response.status();
+    if status.is_success() {
+        return Ok(());
+    }
+    if status == reqwest::StatusCode::UNAUTHORIZED {
+        return Err(Error::NoSession);
+    }
+    let body = response.text().await.unwrap_or_default();
+    Err(Error::Profile(format!(
+        "{action} failed ({status}): {}",
+        mojang_error_detail(&body)
+    )))
+}
+
+/// Lists the account's skins and owned capes using its Minecraft access token.
+pub async fn account_textures(account_uuid: &str) -> Result<AccountTextures, Error> {
+    let token = minecraft_access_token(account_uuid).await?;
+    let client = client()?;
+    let response = client
+        .get(MC_PROFILE_URL)
+        .bearer_auth(&token)
+        .timeout(Duration::from_secs(15))
+        .send()
+        .await
+        .map_err(|err| Error::Http(err.to_string()))?;
+    let status = response.status();
+    if status == reqwest::StatusCode::UNAUTHORIZED {
+        return Err(Error::NoSession);
+    }
+    if !status.is_success() {
+        let body = response.text().await.unwrap_or_default();
+        return Err(Error::Profile(format!(
+            "loading profile textures failed ({status}): {}",
+            mojang_error_detail(&body)
+        )));
+    }
+    let profile: McProfileTextures = response
+        .json()
+        .await
+        .map_err(|err| Error::Profile(format!("invalid profile textures JSON: {err}")))?;
+    let mut skins = Vec::new();
+    for skin in profile.skins {
+        if skin.id.is_empty() || skin.url.is_empty() {
+            continue;
+        }
+        let url = validated_skin_url(&skin.url)?;
+        skins.push(AccountSkin {
+            id: skin.id,
+            active: skin.state.eq_ignore_ascii_case("active"),
+            variant: normalize_variant(&skin.variant),
+            url,
+        });
+    }
+    let mut capes = Vec::new();
+    for cape in profile.capes {
+        if cape.id.is_empty() || cape.url.is_empty() {
+            continue;
+        }
+        let url = validated_skin_url(&cape.url)?;
+        capes.push(AccountCape {
+            id: cape.id,
+            active: cape.state.eq_ignore_ascii_case("active"),
+            alias: if cape.alias.trim().is_empty() {
+                "Cape".to_owned()
+            } else {
+                cape.alias.trim().to_owned()
+            },
+            url,
+        });
+    }
+    Ok(AccountTextures { skins, capes })
+}
+
+/// Uploads a 64x64 or 64x32 skin PNG as the account's active Minecraft skin.
+pub async fn upload_skin(account_uuid: &str, png_bytes: &[u8], variant: &str) -> Result<(), Error> {
+    let variant = validate_variant(variant)?;
+    validate_skin_png(png_bytes)?;
+    let token = minecraft_access_token(account_uuid).await?;
+    let client = client()?;
+    let (content_type, body) = multipart_skin_body(png_bytes, variant);
+    let response = client
+        .post(MC_SKINS_URL)
+        .bearer_auth(&token)
+        .header(reqwest::header::CONTENT_TYPE, content_type)
+        .timeout(Duration::from_secs(30))
+        .body(body)
+        .send()
+        .await
+        .map_err(|err| Error::Http(err.to_string()))?;
+    ensure_profile_success(response, "Uploading skin").await
+}
+
+/// Removes the active skin from the account's Minecraft profile.
+pub async fn reset_skin(account_uuid: &str) -> Result<(), Error> {
+    let token = minecraft_access_token(account_uuid).await?;
+    let client = client()?;
+    let response = client
+        .delete(MC_ACTIVE_SKIN_URL)
+        .bearer_auth(&token)
+        .timeout(Duration::from_secs(20))
+        .send()
+        .await
+        .map_err(|err| Error::Http(err.to_string()))?;
+    ensure_profile_success(response, "Resetting skin").await
+}
+
+fn validate_cape_id(cape_id: &str) -> Result<(), Error> {
+    if cape_id.is_empty()
+        || cape_id.len() > 128
+        || !cape_id
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
+    {
+        return Err(Error::Skin("invalid cape id".to_owned()));
+    }
+    Ok(())
+}
+
+/// Equips an owned cape by id, or removes the active cape when `cape_id` is None.
+pub async fn set_active_cape(account_uuid: &str, cape_id: Option<&str>) -> Result<(), Error> {
+    if let Some(id) = cape_id {
+        validate_cape_id(id)?;
+    }
+    let token = minecraft_access_token(account_uuid).await?;
+    let client = client()?;
+    let response = match cape_id {
+        Some(id) => client
+            .put(MC_ACTIVE_CAPE_URL)
+            .bearer_auth(&token)
+            .json(&serde_json::json!({ "capeId": id }))
+            .timeout(Duration::from_secs(20))
+            .send()
+            .await
+            .map_err(|err| Error::Http(err.to_string()))?,
+        None => client
+            .delete(MC_ACTIVE_CAPE_URL)
+            .bearer_auth(&token)
+            .timeout(Duration::from_secs(20))
+            .send()
+            .await
+            .map_err(|err| Error::Http(err.to_string()))?,
+    };
+    ensure_profile_success(response, "Updating cape").await
+}
+
+/// Fetches a validated Mojang texture PNG as a data URL for local previews.
+pub async fn fetch_texture_data_url(texture_url: &str) -> Result<String, Error> {
+    let url = validated_skin_url(texture_url)?;
+    let client = client()?;
+    let response = client
+        .get(&url)
+        .timeout(Duration::from_secs(10))
+        .send()
+        .await
+        .map_err(|err| Error::Http(err.to_string()))?;
+    let status = response.status();
+    if !status.is_success() {
+        return Err(Error::Skin(format!("texture HTTP {status}")));
+    }
+    let max_bytes = u64::try_from(MAX_SKIN_BYTES).unwrap_or(u64::MAX);
+    if response
+        .content_length()
+        .is_some_and(|length| length > max_bytes)
+    {
+        return Err(Error::Skin("texture image is too large".to_owned()));
+    }
+    let bytes = response
+        .bytes()
+        .await
+        .map_err(|err| Error::Http(err.to_string()))?;
+    if bytes.len() > MAX_SKIN_BYTES {
+        return Err(Error::Skin("texture image is too large".to_owned()));
+    }
+    if !bytes.starts_with(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]) {
+        return Err(Error::Skin("texture is not a PNG image".to_owned()));
+    }
+    Ok(skin_data_url(&bytes))
+}
+
 fn composite_over(dst: [u8; 4], src: [u8; 4]) -> [u8; 4] {
     let sa = u32::from(src[3]);
     if sa == 0 {
@@ -827,5 +1179,50 @@ mod tests {
         );
         assert!(validated_skin_url("https://example.com/texture/abc").is_err());
         assert!(normalize_account_id("not-a-uuid").is_err());
+    }
+
+    #[test]
+    fn validates_skin_uploads_and_multipart_body() {
+        let png = encode_rgba_png(64, 64, &vec![0u8; 64 * 64 * 4]);
+        assert!(validate_skin_png(&png).is_ok());
+        assert_eq!(validate_variant("CLASSIC").unwrap_or("?"), "classic");
+        assert_eq!(validate_variant("Slim").unwrap_or("?"), "slim");
+        assert!(validate_variant("wide").is_err());
+
+        let small = encode_rgba_png(32, 32, &vec![0u8; 32 * 32 * 4]);
+        assert!(validate_skin_png(&small).is_err());
+        assert!(validate_skin_png(b"not a png").is_err());
+        assert!(validate_skin_png(&vec![0u8; MAX_SKIN_UPLOAD_BYTES + 1]).is_err());
+
+        let (content_type, body) = multipart_skin_body(&png, "slim");
+        let boundary = content_type
+            .strip_prefix("multipart/form-data; boundary=")
+            .unwrap_or_else(|| panic!("unexpected content type: {content_type}"));
+        let text = String::from_utf8_lossy(&body);
+        assert!(text.contains("name=\"variant\"\r\n\r\nslim\r\n"));
+        assert!(text.contains("name=\"file\"; filename=\"skin.png\""));
+        assert!(text.contains(&format!("--{boundary}--\r\n")));
+        assert!(body.windows(png.len()).any(|window| window == png));
+
+        let preview =
+            skin_face_data_url_from_png(&png).unwrap_or_else(|err| panic!("face preview: {err}"));
+        assert!(preview.starts_with("data:image/png;base64,"));
+    }
+
+    #[test]
+    fn extracts_mojang_error_messages_and_validates_capes() {
+        assert_eq!(
+            mojang_error_detail(r#"{"errorMessage":"Invalid skin file"}"#),
+            "Invalid skin file"
+        );
+        assert_eq!(
+            mojang_error_detail(r#"{"error":"NOT_FOUND","message":"Cape not owned"}"#),
+            "NOT_FOUND"
+        );
+        assert_eq!(mojang_error_detail("plain failure"), "plain failure");
+        assert_eq!(mojang_error_detail(""), "no details returned");
+        assert!(validate_cape_id("migrator-2021").is_ok());
+        assert!(validate_cape_id("").is_err());
+        assert!(validate_cape_id("../cape").is_err());
     }
 }
