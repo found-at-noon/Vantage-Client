@@ -1,7 +1,7 @@
 {
   "project": "vantage-client",
   "stage": "alpha",
-  "updated": "2026-12-17",
+  "updated": "2026-12-18",
   "features": [
     {
       "id": "launch-vanilla",
@@ -420,7 +420,7 @@
       "id": "windows-installer",
       "name": "Windows installers (NSIS + MSI)",
       "status": "shipped",
-      "note": "Tauri bundles a Windows x64 NSIS setup executable and MSI installer containing the app plus the local agent JARs, HUD DLL, Vantage Config mod, preset configs and benchmark worlds. Verified by building both installers and silently installing/extracting them to check payload layout and uninstall cleanup. Release workflow builds both artifacts on manual dispatch or v* tags and supports optional Authenticode signing through the WINDOWS_CERTIFICATE (base64 PFX) and WINDOWS_CERTIFICATE_PASSWORD repository secrets, verifying signatures on the app executable and both installers; without those secrets installers are unsigned, so Windows SmartScreen may warn until code signing is configured.",
+      "note": "Tauri bundles a Windows x64 NSIS setup executable and MSI installer containing the app plus the local agent JARs, HUD DLL, Vantage Config mod, preset configs and benchmark worlds. Verified on a local Windows/NVIDIA machine by building both installers, silently installing/extracting them to check payload layout and uninstall cleanup, and passing scripts/smoke-installed.ps1. Clean-VM and AMD/Intel GPU validation are out of scope for this alpha. Release workflow builds both artifacts on manual dispatch or v* tags and supports optional Authenticode signing through the WINDOWS_CERTIFICATE (base64 PFX) and WINDOWS_CERTIFICATE_PASSWORD repository secrets, verifying signatures on the app executable, HUD DLL and both installers; the signing path was exercised locally with a temporary self-signed certificate (thumbprint and timestamp verified, certificate removed). No trusted publisher certificate is configured yet, so default installers are unsigned and Windows SmartScreen may warn until those secrets are added.",
       "evidence": {
         "paths": [
           "apps/desktop/src-tauri/tauri.conf.json",

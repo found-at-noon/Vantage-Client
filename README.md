@@ -75,7 +75,7 @@ Not an official Minecraft product. Not approved by or associated with Mojang or 
 | ![shipped](https://img.shields.io/badge/shipped-2E56FF?style=flat-square) | **Vanilla launch pipeline** | Piston Meta, SHA-1 assets, Temurin 8, JVM spawn and live logs. Verified on 1.8.9. |
 | ![shipped](https://img.shields.io/badge/shipped-2E56FF?style=flat-square) | **Vantage Bundles (VNT-XXXX)** | Exports and imports .vantage JSON with profile, HUD layout and mod hashes, never JARs. Managed preset mods carry Modrinth slug/version coordinates; enabled user-installed jars carry SHA-1 hashes and are re-resolved through Modrinth's version_file API on first launch and verified against the recorded SHA-1 (jars not published on Modrinth must be copied manually). HUD entries are schema-validated (unique IDs, anchors, finite numeric ranges) before import, and malformed layouts are rejected. The VNT-XXXX code identifies the file; sharing is file-based across machines with no server-side code lookup. |
 | ![shipped](https://img.shields.io/badge/shipped-2E56FF?style=flat-square) | **Vulkan renderer (VulkanMod)** | Auto installs and SHA-1 verifies VulkanMod for Fabric/Quilt 1.18.2+ when a Vulkan loader exists; 1.8.9 and 1.12.2 stay OpenGL. Verified on 1.21.4. |
-| ![shipped](https://img.shields.io/badge/shipped-2E56FF?style=flat-square) | **Windows installers (NSIS + MSI)** | Tauri bundles a Windows x64 NSIS setup executable and MSI installer containing the app plus the local agent JARs, HUD DLL, Vantage Config mod, preset configs and benchmark worlds. Verified by building both installers and silently installing/extracting them to check payload layout and uninstall cleanup. Release workflow builds both artifacts on manual dispatch or v* tags and supports optional Authenticode signing through the WINDOWS_CERTIFICATE (base64 PFX) and WINDOWS_CERTIFICATE_PASSWORD repository secrets, verifying signatures on the app executable and both installers; without those secrets installers are unsigned, so Windows SmartScreen may warn until code signing is configured. |
+| ![shipped](https://img.shields.io/badge/shipped-2E56FF?style=flat-square) | **Windows installers (NSIS + MSI)** | Tauri bundles a Windows x64 NSIS setup executable and MSI installer containing the app plus the local agent JARs, HUD DLL, Vantage Config mod, preset configs and benchmark worlds. Verified on a local Windows/NVIDIA machine by building both installers, silently installing/extracting them to check payload layout and uninstall cleanup, and passing scripts/smoke-installed.ps1. Clean-VM and AMD/Intel GPU validation are out of scope for this alpha. Release workflow builds both artifacts on manual dispatch or v* tags and supports optional Authenticode signing through the WINDOWS_CERTIFICATE (base64 PFX) and WINDOWS_CERTIFICATE_PASSWORD repository secrets, verifying signatures on the app executable, HUD DLL and both installers; the signing path was exercised locally with a temporary self-signed certificate (thumbprint and timestamp verified, certificate removed). No trusted publisher certificate is configured yet, so default installers are unsigned and Windows SmartScreen may warn until those secrets are added. |
 <!-- FEATURE_STATUS:END -->
 
 > The table above is generated from [`docs/feature-status.json`](docs/feature-status.json)
@@ -98,8 +98,9 @@ The design goals are deliberately narrow:
 ## Quick start
 
 **Platform support (Beta target): Windows 10/11 only.** The Windows launcher and installers are
-tested; Linux and macOS are not supported or tested yet, and the native in-game HUD overlay is
-Windows-only.
+tested on a local Windows/NVIDIA machine; clean-VM validation and AMD/Intel GPU validation are
+out of scope for this alpha. Linux and macOS are not supported or tested yet, and the native
+in-game HUD overlay is Windows-only.
 
 Prerequisites: Rust **1.85+**, Node **20+**, pnpm **10**, a JDK **17+** (builds the local FPS
 agent), WebView2 (preinstalled on Windows 11).
@@ -128,13 +129,18 @@ pnpm --filter @vantage/desktop tauri build
 This produces a Windows x64 NSIS setup executable and MSI at
 `target/release/bundle/nsis/Vantage Client_0.1.0_x64-setup.exe` and
 `target/release/bundle/msi/Vantage Client_0.1.0_x64_en-US.msi`. Both bundle the local
-agent/HUD/config resources, benchmark worlds and preset configs. The installers are unsigned
-by default, so Windows SmartScreen may warn until code signing is configured.
+agent/HUD/config resources, benchmark worlds and preset configs. No trusted code-signing
+certificate is configured yet, so the default installers are unsigned and Windows SmartScreen
+may warn.
 The release workflow (`.github/workflows/release.yml`) supports optional Authenticode signing:
 set repository secrets `WINDOWS_CERTIFICATE` (base64-encoded PFX) and
 `WINDOWS_CERTIFICATE_PASSWORD`; when present, it imports the certificate, signs the app
 executable and both installers through Tauri with a DigiCert timestamp, and verifies the
-resulting signatures. Without those secrets, it still builds the unsigned alpha installers.
+resulting signatures (including the installed/extracted app executable and HUD DLL). Without
+those secrets, it still builds the unsigned alpha installers. The signing path was exercised
+locally with a temporary self-signed certificate (thumbprint and timestamp verified, then the
+temporary certificate and signed test artifacts were removed); real publisher signing still
+requires supplying the trusted certificate through those secrets.
 
 ## Verified end to end
 
@@ -164,9 +170,14 @@ The launch path was exercised against real Mojang metadata and assets:
 - Session stats: the local agent recorded and Home displayed a 1.8.9 session (LWJGL 2
   `Display.update`) and a 1.21.4 session (LWJGL 3 `GLFW.glfwSwapBuffers`) with average,
   1% low, peak and frame count.
-- Windows installers: NSIS and MSI built and payload-verified via silent install and
-  administrative extraction. With no Vantage instance running, `scripts/smoke-installed.ps1`
-  performs a full installed launch/close/uninstall smoke test for clean-VM validation.
+- Windows installers: NSIS and MSI built and payload-verified on a local Windows/NVIDIA machine
+  via silent install and administrative extraction. With no Vantage instance running,
+  `scripts/smoke-installed.ps1` performs a full installed launch/close/uninstall smoke test.
+  The release workflow's Authenticode signing path was also exercised locally with a temporary
+  self-signed certificate; no trusted publisher certificate or repository signing secrets are
+  configured yet, so generated installers remain unsigned.
+- Validation scope: testing was performed on a local Windows/NVIDIA machine only. Clean-VM
+  validation and AMD/Intel GPU validation are out of scope for this alpha.
 
 ## Verification
 
@@ -250,9 +261,10 @@ EnableHooking = 0
 - **M11 — In-game HUD (JNI) + Right Shift overlay + auto-profiles** ✅ *(FPS, keystrokes, CPS and Fabric/Forge/NeoForge/Ornithe game-state widgets on OpenGL + Vulkan, live IPC layout sync and persisted auto-profiles; legacy LWJGL 2 contexts use the OpenGL 2.1 backend)*
 - **Performance Lab** ✅ *(labeled benchmark runs with snapshot rollback, median/noise-aware comparisons, p95/p99 frame metrics and official versioned natural scenes for 1.20.4, 1.21.4 and 1.21.11 — Plains Village, Coral Reef, Cherry Grove, Flower Meadow — live-verified with clean auto-exit)*
 
-**Alpha → Beta** requires: broader GPU-driver validation, a code-signed Windows installer, and
-clean-VM install/launch validation. Linux and macOS remain out of scope for the Windows-first
-Beta. Until then: alpha.
+**Alpha → Beta** requires a trusted Authenticode code-signing certificate configured in the
+release workflow secrets. Clean-VM validation and AMD/Intel GPU validation are out of scope
+for this alpha. Linux and macOS remain out of scope for the Windows-first Beta. Until then:
+alpha.
 
 ## License
 
