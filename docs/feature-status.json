@@ -420,7 +420,7 @@
       "id": "windows-installer",
       "name": "Windows installers (NSIS + MSI)",
       "status": "shipped",
-      "note": "Tauri bundles a Windows x64 NSIS setup executable and MSI installer containing the app plus the local agent JARs, HUD DLL, Vantage Config mod, preset configs and benchmark worlds. Verified by building both installers and silently installing/extracting them to check payload layout and uninstall cleanup. Release workflow builds both artifacts on manual dispatch or v* tags. Installers are currently unsigned, so Windows SmartScreen may warn until code signing is added.",
+      "note": "Tauri bundles a Windows x64 NSIS setup executable and MSI installer containing the app plus the local agent JARs, HUD DLL, Vantage Config mod, preset configs and benchmark worlds. Verified by building both installers and silently installing/extracting them to check payload layout and uninstall cleanup. Release workflow builds both artifacts on manual dispatch or v* tags and supports optional Authenticode signing through the WINDOWS_CERTIFICATE (base64 PFX) and WINDOWS_CERTIFICATE_PASSWORD repository secrets, verifying signatures on the app executable and both installers; without those secrets installers are unsigned, so Windows SmartScreen may warn until code signing is configured.",
       "evidence": {
         "paths": [
           "apps/desktop/src-tauri/tauri.conf.json",

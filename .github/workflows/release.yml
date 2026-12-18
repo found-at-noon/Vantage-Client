@@ -13,6 +13,9 @@ jobs:
   windows-installer:
     name: Windows installer
     runs-on: windows-latest
+    env:
+      WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
+      WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
     steps:
       - uses: actions/checkout@v4
 
@@ -57,10 +60,101 @@ jobs:
           pnpm --filter @vantage/desktop typecheck
           pnpm --filter @vantage/desktop test
 
-      # Alpha artifacts are intentionally unsigned until a Windows code-signing
-      # certificate is configured for the Tauri bundle.
-      - name: Build Windows installers (NSIS + MSI)
+      - name: Import Windows code-signing certificate
+        if: env.WINDOWS_CERTIFICATE != ''
+        shell: pwsh
+        run: |
+          $pfx = Join-Path $env:RUNNER_TEMP "vantage-signing.pfx"
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:WINDOWS_CERTIFICATE))
+          if (-not $env:WINDOWS_CERTIFICATE_PASSWORD) {
+            throw "WINDOWS_CERTIFICATE_PASSWORD secret is empty."
+          }
+          $password = ConvertTo-SecureString -String $env:WINDOWS_CERTIFICATE_PASSWORD -Force -AsPlainText
+          try {
+            $cert = Import-PfxCertificate -FilePath $pfx -CertStoreLocation Cert:\CurrentUser\My -Password $password
+          } finally {
+            Remove-Item -LiteralPath $pfx -Force -ErrorAction SilentlyContinue
+          }
+          $config = @{
+            bundle = @{
+              windows = @{
+                certificateThumbprint = $cert.Thumbprint
+                digestAlgorithm = "sha256"
+                timestampUrl = "http://timestamp.digicert.com"
+              }
+            }
+          } | ConvertTo-Json -Depth 5
+          $configPath = Join-Path $env:RUNNER_TEMP "tauri-signing.json"
+          [IO.File]::WriteAllText($configPath, $config, [Text.UTF8Encoding]::new($false))
+          "TAURI_SIGNING_CONFIG_PATH=$configPath" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: Build unsigned Windows installers (NSIS + MSI)
+        if: env.WINDOWS_CERTIFICATE == ''
         run: pnpm --filter @vantage/desktop tauri build
+
+      - name: Build signed Windows installers (NSIS + MSI)
+        if: env.WINDOWS_CERTIFICATE != ''
+        shell: pwsh
+        run: pnpm --filter @vantage/desktop tauri build --config "$env:TAURI_SIGNING_CONFIG_PATH"
+
+      - name: Verify Windows code signatures
+        if: env.WINDOWS_CERTIFICATE != ''
+        shell: pwsh
+        run: |
+          $nsis = (Resolve-Path -LiteralPath "target/release/bundle/nsis/Vantage Client_0.1.0_x64-setup.exe").Path
+          $msi = (Resolve-Path -LiteralPath "target/release/bundle/msi/Vantage Client_0.1.0_x64_en-US.msi").Path
+          function Assert-ValidSignature([string]$file) {
+            $signature = Get-AuthenticodeSignature -LiteralPath $file
+            if ($signature.Status -ne "Valid") {
+              throw "Invalid signature for ${file}: $($signature.Status) $($signature.StatusMessage)"
+            }
+            Write-Host "Valid signature: $file ($($signature.SignerCertificate.Subject))"
+          }
+          Assert-ValidSignature $nsis
+          Assert-ValidSignature $msi
+
+          $installDir = Join-Path $env:RUNNER_TEMP ("vantage-sign-check-" + [Guid]::NewGuid().ToString("N"))
+          try {
+            $install = Start-Process -FilePath $nsis -ArgumentList @("/S", "/D=$installDir") -PassThru -Wait
+            if ($install.ExitCode -ne 0) {
+              throw "Signed NSIS install failed: $($install.ExitCode)"
+            }
+            Assert-ValidSignature (Join-Path $installDir "vantage-desktop.exe")
+            Assert-ValidSignature (Join-Path $installDir "resources\vantage-hud-core.dll")
+          } finally {
+            $uninstaller = Join-Path $installDir "uninstall.exe"
+            if (Test-Path -LiteralPath $uninstaller) {
+              $uninstall = Start-Process -FilePath $uninstaller -ArgumentList @("/S") -PassThru -Wait
+              if ($uninstall.ExitCode -ne 0) {
+                Write-Warning "Signed NSIS uninstall exited $($uninstall.ExitCode)"
+              }
+              Start-Sleep -Seconds 2
+            }
+            if (Test-Path -LiteralPath $installDir) {
+              Remove-Item -LiteralPath $installDir -Recurse -Force -ErrorAction SilentlyContinue
+            }
+          }
+
+          $extractDir = Join-Path $env:RUNNER_TEMP ("vantage-msi-sign-check-" + [Guid]::NewGuid().ToString("N"))
+          try {
+            New-Item -ItemType Directory -Path $extractDir | Out-Null
+            $argLine = "/a `"$msi`" /qn TARGETDIR=`"$extractDir`""
+            $extract = Start-Process -FilePath "msiexec.exe" -ArgumentList $argLine -PassThru -Wait
+            if ($extract.ExitCode -ne 0) {
+              throw "Signed MSI administrative extract failed: $($extract.ExitCode)"
+            }
+            foreach ($name in @("vantage-desktop.exe", "vantage-hud-core.dll")) {
+              $found = @(Get-ChildItem -LiteralPath $extractDir -Recurse -Filter $name | Select-Object -First 1)
+              if ($found.Count -ne 1) {
+                throw "Signed MSI payload missing $name"
+              }
+              Assert-ValidSignature $found[0].FullName
+            }
+          } finally {
+            if (Test-Path -LiteralPath $extractDir) {
+              Remove-Item -LiteralPath $extractDir -Recurse -Force -ErrorAction SilentlyContinue
+            }
+          }
 
       - name: Upload NSIS installer
         uses: actions/upload-artifact@v4
