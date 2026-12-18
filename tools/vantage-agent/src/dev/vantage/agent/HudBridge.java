@@ -14,10 +14,14 @@ public final class HudBridge {
     private static final boolean HIDE_HUD = Boolean.getBoolean("vantage.benchmark.hideHud");
     private static final boolean BENCHMARK_TIMED =
             Long.getLong("vantage.benchmark.seconds", 0L) > 0L;
+    private static final String AUTO_WORLD =
+            System.getProperty("vantage.benchmark.autoWorld", "");
     private static final double CAMERA_WARMUP_SECONDS =
             Math.max(0L, Long.getLong("vantage.benchmark.warmup", 10L));
     private static final float[] CAMERA_PARAMS =
             cameraParamsFor(System.getProperty("vantage.benchmark.camera", ""));
+    private static final ThreadLocal<Boolean> GAME_FRAME_THREAD =
+            ThreadLocal.withInitial(() -> false);
     private static final float CAMERA_DURATION_SECONDS =
             (float)
                     Math.max(
@@ -111,6 +115,41 @@ public final class HudBridge {
         }
     }
 
+    /** Records the class loader that owns the running game's classes. */
+    public static void observeGameClass(Class<?> gameClass) {
+        if (gameClass != null) {
+            GameStateProbe.setGameLoader(gameClass.getClassLoader());
+        }
+    }
+
+    /**
+     * Starts Forge's game event bus before quick-play starts the integrated
+     * server. Forge otherwise starts it only when the loading overlay finishes,
+     * dropping the server's reload event and leaving its loot modifier manager
+     * uninitialized.
+     */
+    public static void startForgeEventBus(Class<?> forgeClass) {
+        if (forgeClass == null) {
+            return;
+        }
+        observeGameClass(forgeClass);
+        try {
+            Object bus = forgeClass.getField("EVENT_BUS").get(null);
+            if (bus == null) {
+                return;
+            }
+            java.lang.reflect.Method start = bus.getClass().getMethod("start");
+            start.invoke(bus);
+            if (DEBUG) {
+                System.err.println("[Vantage] started Forge event bus for quick-play");
+            }
+        } catch (Throwable error) {
+            if (DEBUG) {
+                System.err.println("[Vantage] Forge event bus early start failed: " + error);
+            }
+        }
+    }
+
     /** LWJGL 2 reports key state as a boolean. */
     public static void keyHeld(boolean pressed) {
         if (!ENABLED) {
@@ -120,6 +159,15 @@ public final class HudBridge {
             visible = !visible;
         }
         lastKeyDown = pressed;
+    }
+
+    private static boolean inEarlyDisplay() {
+        for (StackTraceElement frame : Thread.currentThread().getStackTrace()) {
+            if (frame.getClassName().startsWith("net.minecraftforge.fml.earlydisplay")) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static void refreshLayout() {
@@ -273,6 +321,13 @@ public final class HudBridge {
     }
 
     public static void frame() {
+        if (!GAME_FRAME_THREAD.get()) {
+            if (inEarlyDisplay()) {
+                return;
+            }
+            GAME_FRAME_THREAD.set(true);
+        }
+        GameStateProbe.maybeAutoOpenWorld();
         updateGameState();
         updateCamera();
         boolean benchmarkActive = updateBenchmarkOverlay();
@@ -291,6 +346,12 @@ public final class HudBridge {
 
     /** Vulkan present hooks: draw through the click-through Win32 overlay. */
     public static void frameVulkan() {
+        if (!GAME_FRAME_THREAD.get()) {
+            if (inEarlyDisplay()) {
+                return;
+            }
+            GAME_FRAME_THREAD.set(true);
+        }
         updateGameState();
         updateCamera();
         boolean benchmarkActive = updateBenchmarkOverlay();
@@ -321,6 +382,8 @@ public final class HudBridge {
         private static boolean unavailable;
         private static boolean failureLogged;
         private static long nextRetryNanos;
+        private static volatile ClassLoader gameLoader;
+        private static boolean autoWorldAttempted;
         private static java.lang.reflect.Method getInstance;
         private static java.lang.reflect.Field playerField;
         private static java.lang.reflect.Field worldField;
@@ -363,7 +426,62 @@ public final class HudBridge {
 
         private GameStateProbe() {}
 
+        static void setGameLoader(ClassLoader loader) {
+            if (loader != null) {
+                gameLoader = loader;
+            }
+        }
+
+        /**
+         * Test-only contributor harness hook: opens the named singleplayer
+         * world from the vanilla 1.8.9 main menu so manual timed benchmarks
+         * can be verified without UI input automation. Inert unless
+         * {@code -Dvantage.benchmark.autoWorld=<folder>} is set.
+         */
+        static void maybeAutoOpenWorld() {
+            if (AUTO_WORLD.isEmpty() || autoWorldAttempted) {
+                return;
+            }
+            try {
+                Class<?> clientClass = loadAny("ave");
+                Class<?> menuClass = loadAny("aya");
+                Class<?> settingsClass = loadAny("adp");
+                if (clientClass == null || menuClass == null || settingsClass == null) {
+                    return;
+                }
+                Object client = clientClass.getMethod("A").invoke(null);
+                if (client == null) {
+                    return;
+                }
+                Object screen = clientClass.getField("m").get(client);
+                if (screen == null || !menuClass.isInstance(screen)) {
+                    return;
+                }
+                autoWorldAttempted = true;
+                clientClass
+                        .getMethod("a", String.class, String.class, settingsClass)
+                        .invoke(client, AUTO_WORLD, AUTO_WORLD, null);
+                if (DEBUG) {
+                    System.err.println(
+                            "[Vantage] opening benchmark world from main menu: " + AUTO_WORLD);
+                }
+            } catch (Throwable error) {
+                autoWorldAttempted = true;
+                if (DEBUG) {
+                    Throwable cause =
+                            error instanceof java.lang.reflect.InvocationTargetException
+                                            && error.getCause() != null
+                                    ? error.getCause()
+                                    : error;
+                    System.err.println("[Vantage] benchmark auto-world failed: " + cause);
+                }
+            }
+        }
+
         private static Class<?> load(String name, ClassLoader loader) {
+            if (loader == null) {
+                return null;
+            }
             try {
                 return Class.forName(name, false, loader);
             } catch (Throwable ignored) {
@@ -372,7 +490,11 @@ public final class HudBridge {
         }
 
         private static Class<?> loadAny(String name) {
-            Class<?> found = load(name, Thread.currentThread().getContextClassLoader());
+            Class<?> found = load(name, gameLoader);
+            if (found != null) {
+                return found;
+            }
+            found = load(name, Thread.currentThread().getContextClassLoader());
             if (found != null) {
                 return found;
             }
@@ -876,6 +998,7 @@ public final class HudBridge {
         }
 
         private static long lastCameraDebugNanos;
+        private static boolean cameraDiagLogged;
 
         static void applyCamera(float elapsed, float[] params, float durationSeconds) {
             if (params == null) {
@@ -891,20 +1014,38 @@ public final class HudBridge {
                     if (!initialize()) {
                         unavailable = true;
                         nextRetryNanos = now + 5_000_000_000L;
+                        if (DEBUG && !cameraDiagLogged) {
+                            cameraDiagLogged = true;
+                            System.err.println(
+                                    "[Vantage] camera pending: game-state bind unavailable");
+                        }
                         return;
                     }
                 }
                 if (setPos == null || setYRot == null || setXRot == null) {
+                    if (DEBUG && !cameraDiagLogged) {
+                        cameraDiagLogged = true;
+                        System.err.println("[Vantage] camera pending: movement methods missing");
+                    }
                     return;
                 }
                 Object client = getInstance.invoke(null);
                 if (client == null) {
+                    if (DEBUG && !cameraDiagLogged) {
+                        cameraDiagLogged = true;
+                        System.err.println("[Vantage] camera pending: client not ready");
+                    }
                     return;
                 }
                 Object player = playerField.get(client);
                 if (player == null) {
+                    if (DEBUG && !cameraDiagLogged) {
+                        cameraDiagLogged = true;
+                        System.err.println("[Vantage] camera pending: player not ready");
+                    }
                     return;
                 }
+                cameraDiagLogged = false;
                 double total = Math.max(1.0, durationSeconds);
                 double clampedElapsed = Math.max(0.0, Math.min(elapsed, total));
                 double warmup = Math.min(total, CAMERA_WARMUP_SECONDS);

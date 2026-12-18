@@ -14,6 +14,7 @@ use vantage_launch::Paths;
 ///   cargo run -p vantage-launch --bin vantage-install -- 1.21.4 --neoforge --run
 ///   cargo run -p vantage-launch --bin vantage-install -- 1.8.9 --run --stats-agent target/agent/vantage-agent.jar
 ///   cargo run -p vantage-launch --bin vantage-install -- 1.12.2 --forge --prepare --root target/smoke-root
+///   cargo run -p vantage-launch --bin vantage-install -- 1.8.9 --instance bench189 --benchmark-manual --auto-world "New World" --run --run-seconds 35 --stats-agent apps/desktop/src-tauri/resources/vantage-agent.jar --hud-lib apps/desktop/src-tauri/resources/vantage-hud-core.dll
 ///   cargo run -p vantage-launch --bin vantage-install -- 1.21.11 --fabric --opengl --benchmark village --run --run-seconds 130 --stats-agent apps/desktop/src-tauri/resources/vantage-agent.jar --hud-lib apps/desktop/src-tauri/resources/vantage-hud-core.dll
 #[tokio::main]
 #[allow(clippy::too_many_lines)]
@@ -78,6 +79,18 @@ async fn main() -> Result<()> {
         .position(|arg| arg == "--benchmark")
         .and_then(|index| args.get(index + 1))
         .map(String::as_str);
+    let benchmark_manual = args.iter().any(|arg| arg == "--benchmark-manual");
+    if benchmark_scene.is_some() && benchmark_manual {
+        anyhow::bail!("choose either --benchmark <scene> or --benchmark-manual");
+    }
+    let auto_world = args
+        .iter()
+        .position(|arg| arg == "--auto-world")
+        .and_then(|index| args.get(index + 1))
+        .map(String::as_str);
+    if auto_world.is_some() && !benchmark_manual {
+        anyhow::bail!("--auto-world requires --benchmark-manual");
+    }
     let run_seconds = args
         .iter()
         .position(|arg| arg == "--run-seconds")
@@ -175,7 +188,7 @@ async fn main() -> Result<()> {
             hud_layout: hud_layout.as_deref(),
             hud_nonce: hud_nonce.as_deref(),
             quick_play_world: world_folder.as_deref(),
-            benchmark: benchmark_scene.is_some(),
+            benchmark: benchmark_scene.is_some() || benchmark_manual,
             benchmark_camera: benchmark_scene,
         },
         &|progress| {
@@ -197,6 +210,12 @@ async fn main() -> Result<()> {
                 *arg = format!("-Dvantage.benchmark.seconds={seconds}");
             }
         }
+    }
+    if let Some(folder) = auto_world {
+        prepared
+            .spec
+            .args
+            .insert(0, format!("-Dvantage.benchmark.autoWorld={folder}"));
     }
 
     println!("java: {}", prepared.spec.java.display());

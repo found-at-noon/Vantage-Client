@@ -805,7 +805,7 @@ where
     let mut spec = vantage_versions::build_launch(&version, &ctx);
     apply_version_property(&mut spec.args, version_id);
     apply_benchmark_args(&mut spec.args, request.benchmark, request.benchmark_camera);
-    apply_quick_play_args(&mut spec.args, request.quick_play_world);
+    apply_quick_play_args(&mut spec.args, request.loader, request.quick_play_world);
     apply_java_tuning(&mut spec.args, major, request.ram_gb);
     if renderer.renderer == RendererPreference::Vulkan {
         // VulkanMod 0.5.x overflows LWJGL's 64 KiB scratch stack while
@@ -832,10 +832,18 @@ fn apply_version_property(args: &mut Vec<String>, version_id: &str) {
     args.insert(0, format!("-Dvantage.game.version={version_id}"));
 }
 
-fn apply_quick_play_args(args: &mut Vec<String>, world: Option<&str>) {
+fn apply_quick_play_args(args: &mut Vec<String>, loader: LoaderKind, world: Option<&str>) {
     if let Some(world) = world {
         args.push("--quickPlaySingleplayer".to_owned());
         args.push(world.to_owned());
+        if loader == LoaderKind::Forge {
+            // Forge starts its game event bus only when the loading overlay
+            // completes. Quick-play starts the integrated server first, so
+            // Forge's AddReloadListenerEvent is dropped and its loot modifier
+            // manager never initializes. The agent starts the bus at Forge
+            // initialization instead (see SwapTransformer).
+            args.insert(0, "-Dvantage.forge.earlyBus=true".to_owned());
+        }
     }
 }
 
@@ -1185,7 +1193,7 @@ mod tests {
     #[test]
     fn quick_play_args_append_only_when_requested() {
         let mut args = vec!["Minecraft".to_owned()];
-        apply_quick_play_args(&mut args, Some(BENCHMARK_WORLD_FOLDER));
+        apply_quick_play_args(&mut args, LoaderKind::Vanilla, Some(BENCHMARK_WORLD_FOLDER));
         assert_eq!(
             args,
             vec![
@@ -1195,8 +1203,28 @@ mod tests {
             ]
         );
         let mut plain = vec!["Minecraft".to_owned()];
-        apply_quick_play_args(&mut plain, None);
+        apply_quick_play_args(&mut plain, LoaderKind::Vanilla, None);
         assert_eq!(plain, vec!["Minecraft".to_owned()]);
+    }
+
+    #[test]
+    fn forge_quick_play_starts_the_event_bus_before_world_load() {
+        let mut forge = vec!["Minecraft".to_owned()];
+        apply_quick_play_args(&mut forge, LoaderKind::Forge, Some(BENCHMARK_WORLD_FOLDER));
+        assert_eq!(forge[0], "-Dvantage.forge.earlyBus=true");
+        assert!(forge.contains(&"--quickPlaySingleplayer".to_owned()));
+
+        let mut plain = vec!["Minecraft".to_owned()];
+        apply_quick_play_args(&mut plain, LoaderKind::Forge, None);
+        assert_eq!(plain, vec!["Minecraft".to_owned()]);
+
+        let mut neoforge = vec!["Minecraft".to_owned()];
+        apply_quick_play_args(
+            &mut neoforge,
+            LoaderKind::NeoForge,
+            Some(BENCHMARK_WORLD_FOLDER),
+        );
+        assert!(!neoforge.iter().any(|arg| arg.contains("earlyBus")));
     }
 
     #[test]

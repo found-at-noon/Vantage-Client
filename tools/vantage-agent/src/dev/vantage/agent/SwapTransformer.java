@@ -8,6 +8,7 @@ import dev.vantage.agent.asm.ClassVisitor;
 import dev.vantage.agent.asm.ClassWriter;
 import dev.vantage.agent.asm.MethodVisitor;
 import dev.vantage.agent.asm.Opcodes;
+import dev.vantage.agent.asm.Type;
 
 /**
  * Adds a single {@code FrameCounters.hit()} call to the per-frame present call
@@ -24,6 +25,8 @@ import dev.vantage.agent.asm.Opcodes;
  */
 public final class SwapTransformer implements ClassFileTransformer {
     private final boolean hud;
+    private final boolean forgeEarlyBus =
+            Boolean.getBoolean("vantage.forge.earlyBus");
 
     public SwapTransformer() {
         this(false);
@@ -38,6 +41,8 @@ public final class SwapTransformer implements ClassFileTransformer {
     private static final String VULKANMOD_RENDERER = "net/vulkanmod/vulkan/Renderer";
     private static final String POLYDIUM_FRAMEPATH =
             "org/polyfrost/polydium/client/perf/FramePath";
+    private static final String FORGE_MINECRAFT =
+            "net/minecraftforge/common/MinecraftForge";
     private static final String COUNTER = "dev/vantage/agent/FrameCounters";
     private static final String BRIDGE = "dev/vantage/agent/HudBridge";
     // {HUD key id, LWJGL 2 key/button, GLFW key/button, is mouse button}
@@ -105,10 +110,13 @@ public final class SwapTransformer implements ClassFileTransformer {
             Class<?> classBeingRedefined,
             ProtectionDomain protectionDomain,
             byte[] classfileBuffer) {
-        if (!GLFW.equals(className)
-                && !DISPLAY.equals(className)
-                && !VULKANMOD_RENDERER.equals(className)
-                && !POLYDIUM_FRAMEPATH.equals(className)) {
+        boolean frameClass = GLFW.equals(className)
+                || DISPLAY.equals(className)
+                || VULKANMOD_RENDERER.equals(className)
+                || POLYDIUM_FRAMEPATH.equals(className);
+        boolean forgeBusClass =
+                (forgeEarlyBus || hud) && FORGE_MINECRAFT.equals(className);
+        if (!frameClass && !forgeBusClass) {
             return null;
         }
         try {
@@ -125,6 +133,44 @@ public final class SwapTransformer implements ClassFileTransformer {
                                 String[] exceptions) {
                             MethodVisitor visitor =
                                     super.visitMethod(access, name, descriptor, signature, exceptions);
+                            if (forgeBusClass) {
+                                if (!"initialize".equals(name)
+                                        || !"()V".equals(descriptor)) {
+                                    return visitor;
+                                }
+                                // Forge 1.21.x leaves its game event bus shut
+                                // down until the loading overlay completes.
+                                // Quick-play joins the world first, so Forge's
+                                // reload listeners are never registered. Start
+                                // the bus right after Forge initializes. Also
+                                // record the game class loader for reflection.
+                                return new MethodVisitor(Opcodes.ASM9, visitor) {
+                                    @Override
+                                    public void visitInsn(int opcode) {
+                                        if (opcode == Opcodes.RETURN) {
+                                            super.visitLdcInsn(
+                                                    Type.getObjectType(FORGE_MINECRAFT));
+                                            super.visitMethodInsn(
+                                                    Opcodes.INVOKESTATIC,
+                                                    BRIDGE,
+                                                    "observeGameClass",
+                                                    "(Ljava/lang/Class;)V",
+                                                    false);
+                                            if (forgeEarlyBus) {
+                                                super.visitLdcInsn(
+                                                        Type.getObjectType(FORGE_MINECRAFT));
+                                                super.visitMethodInsn(
+                                                        Opcodes.INVOKESTATIC,
+                                                        BRIDGE,
+                                                        "startForgeEventBus",
+                                                        "(Ljava/lang/Class;)V",
+                                                        false);
+                                            }
+                                        }
+                                        super.visitInsn(opcode);
+                                    }
+                                };
+                            }
                             final Site site = siteFor(className, name, descriptor);
                             if (site == null) {
                                 return visitor;
